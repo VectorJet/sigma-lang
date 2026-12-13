@@ -14,8 +14,62 @@ implementation status is summarized below and in the architecture documents.
 
 ## Quick start
 
-The supported hosted build and runtime path is Linux on x86-64. Install the
-host build tools for your distribution (alpine, arch, fedora, debian, ubuntu,
+Download the archive for your machine from
+[Releases](https://github.com/VectorJet/sigma-lang/releases) (Linux amd64,
+arm64 or rv64). It needs no other tools: **sig** is the whole toolchain in
+one file.
+
+~~~sh
+tar xzf sigma-VERSION-linux-amd64.tar.gz
+export PATH="$PWD/sigma-VERSION-linux-amd64/bin:$PATH"
+~~~
+
+Save this as **hello.sig**:
+
+~~~sigma
+use[std::io];
+
+func main[] {
+    io::println[["hello, sigma"]];
+}
+~~~
+
+Compile and run it:
+
+~~~sh
+sig hello.sig -o hello
+./hello
+~~~
+
+Expected output:
+
+~~~text
+hello, sigma
+~~~
+
+Read the language reference locally, with a playground that compiles in your
+browser:
+
+~~~sh
+sig doc serve              # http://127.0.0.1:8000/
+~~~
+
+Or read it online at <https://vectorjet.github.io/sigma-lang/>.
+
+Each archive holds:
+
+~~~text
+sigma-VERSION-linux-ARCH/
+  bin/sig                  the whole toolchain in one file
+  lib/libsig/ARCH/         the standard library, prebuilt (libsig.a/.so)
+  share/sigma/reference/   the language reference and playground
+  LICENSE  THIRD_PARTY_NOTICES.md  licenses/
+~~~
+
+## Build from source
+
+You only need this to work on Sigma itself. The supported hosted build and
+runtime path is Linux on x86-64. Install the host build tools for your distribution (alpine, arch, fedora, debian, ubuntu,
 void or gentoo; x86-64 or AArch64): a C compiler, NASM, the amd64/arm64/rv64
 and ARM bare-metal cross toolchains, QEMU user emulation and GDB:
 

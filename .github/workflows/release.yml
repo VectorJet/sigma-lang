@@ -1,0 +1,67 @@
+name: Release
+
+# A tag v* publishes a GitHub release with one archive per Linux arch:
+# bin/sig, lib/libsig/<arch>, share/sigma/reference (`sig doc serve`),
+# LICENSE and notices. tools/release/package.sh builds them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (must exist)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build release archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Install toolchains
+        run: |
+          make install-deps ubuntu
+          sudo apt-get install --no-install-recommends -y llvm qemu-user-binfmt
+
+      - name: Build the compiler
+        run: make
+
+      - name: Cross-build sig for arm64 and rv64
+        run: |
+          SIG_TARGET=arm64 sh tools/sig/link.sh
+          SIG_TARGET=rv64 sh tools/sig/link.sh
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/reference/playground/package-lock.json
+
+      - name: Build the reference site
+        run: |
+          npm ci --prefix docs/reference/playground
+          node tools/reference/site.mjs --run
+          touch build/reference/site/.nojekyll
+
+      - name: Package
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          sh tools/release/package.sh "${tag#v}" amd64 arm64 rv64
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          gh release create "$tag" build/release/*.tar.gz build/release/SHA256SUMS \
+            --title "Sigma ${tag#v}" --generate-notes --verify-tag

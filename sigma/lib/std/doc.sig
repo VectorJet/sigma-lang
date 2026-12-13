@@ -4,6 +4,8 @@
  * std/doc/driver.sig, whose main calls run_args[].
  *
  *   sig doc [paths...] [-o DIR] [--html] [--public] [--all] [--title T]
+ *   sig doc serve [DIR] [--port N]   serve a site, by default the reference
+ *                                    (std/doc/serve.sig)
  *
  *   paths      files and directories (default: .); a directory means every
  *              .sig under it, minus generated files and dot/build dirs
@@ -44,8 +46,9 @@ use[std::fs::stat];
 use[std::build::walk];
 use[std::process::args];
 use[std::process::cmd];
+use[std::doc::serve];
 
-const USAGE: str = "usage: sig doc [paths...] [-o DIR] [--html] [--public] [--all] [--title T]\n";
+const USAGE: str = "usage: sig doc [paths...] [-o DIR] [--html] [--public] [--all] [--title T]\n       sig doc serve [DIR] [--port N] [--host H]\n";
 
 const BATCH: i64 = 200; // files per `sig explain --facts`
 
@@ -868,6 +871,18 @@ func html_page[title: str, md: str, up: str] return[str] {
 
 // sig doc [gen|generate] [paths...] [options]: the arguments as given
 func run_args[] return[i64] {
+    // sig doc serve ...: after the wrapper's --sigc PATH, or after "doc"
+    // when sig runs this in-process
+    mut first: i64 = 1;
+    if[args::count[] > first + 1 && args::get[first] == "--sigc"] {
+        set first += 2;
+    };
+    if[args::count[] > first && args::get[first] == "doc"] {
+        set first += 1;
+    };
+    if[args::count[] > first && args::get[first] == "serve"] {
+        return serve::run[first + 1];
+    };
     cmd::set_echo[false];
     set G_concepts[0] = new_list[];
     set G_index[0]    = new_list[];
