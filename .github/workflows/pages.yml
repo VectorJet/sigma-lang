@@ -15,8 +15,7 @@ concurrency:
 jobs:
   build:
     name: Build the reference site
-    # aarch64: the playground ships build/sig into the guest, which is aarch64.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:

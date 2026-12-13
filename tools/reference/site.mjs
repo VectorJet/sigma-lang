@@ -66,12 +66,12 @@ const runSig = (args, opts) =>
 
 /* Stage the in-browser toolchain at SDK_PATH. */
 function stageSdk() {
-  // The guest is aarch64: an x86 sig would fail there as a "script".
-  const elf = readFileSync(join(root, "build", "sig"));
-  if (elf[18] !== 0xb7 || elf[19] !== 0) throw new Error("build/sig is not aarch64: build the playground SDK on an aarch64 host");
+  if (!existsSync(guestSig)) throw new Error(`${guestSig} missing: run SIG_TARGET=arm64 sh tools/sig/link.sh`);
+  // The guest is aarch64: any other sig fails there as a "script".
+  const elf = readFileSync(guestSig);
+  if (elf[18] !== 0xb7 || elf[19] !== 0) throw new Error(`${guestSig} is not aarch64`);
   rmSync(SDK_PATH, { recursive: true, force: true });
   execFileSync("mkdir", ["-p", `${SDK_PATH}/build`]);
-  if (!existsSync(guestSig)) throw new Error(`${guestSig} missing: run SIG_TARGET=arm64 sh tools/sig/link.sh`);
   execFileSync("cp", [guestSig, `${SDK_PATH}/build/sig`]);
   for (const n of ["sigc", "sigil", "sigld"]) execFileSync("ln", ["-s", "sig", `${SDK_PATH}/build/${n}`]);
   execFileSync("cp", ["-r", join(root, "runtime"), join(root, "SIGMA.toml"), SDK_PATH]);
