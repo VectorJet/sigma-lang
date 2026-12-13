@@ -12,19 +12,45 @@
 set -e
 cd "$(dirname "$0")/../.."
 case "$(uname -m)" in
-    aarch64|arm64) t=arm64 ;;
-    riscv64)       t=rv64 ;;
-    *)             t=amd64 ;;
+    aarch64|arm64) host=arm64 ;;
+    riscv64)       host=rv64 ;;
+    *)             host=amd64 ;;
 esac
+# SIG_TARGET=arm64|amd64|rv64 cross-builds sig (output: SIG_OUT, default
+# build/sig-$SIG_TARGET); the cross binutils/gcc come from the triple.
+t=${SIG_TARGET:-$host}
+OUT=build/sig
+if [ "$t" != "$host" ]; then
+    case "$t" in
+        arm64) triple=aarch64-linux-gnu; qt=arm64 ;;
+        amd64) triple=x86_64-linux-gnu;  qt=amd64_sysv ;;
+        rv64)  triple=riscv64-linux-gnu; qt=rv64 ;;
+        *) echo "build/sig: unknown SIG_TARGET $t" >&2; exit 1 ;;
+    esac
+    CC=${CC:-$triple-gcc} LD=${LD:-$triple-ld} OBJCOPY=${OBJCOPY:-$triple-objcopy} AR=${AR:-$triple-ar}
+    OUT=${SIG_OUT:-build/sig-$t}
+fi
 CC=${CC:-cc}
+HOSTCC=${HOSTCC:-cc}
 LD=${LD:-ld}
 OBJCOPY=${OBJCOPY:-objcopy}
 AR=${AR:-ar}
-D=build/sig.d
+D=build/sig.d${SIG_TARGET:+-$t}
 SD=build/sigil-sigcc/$t
 [ -f sigma/sigil/srcpos/srcpos.gen.s ] && [ ! -f build/sigil.stage0 ] \
     || { echo "build/sig: needs a stage 1 build/sigil (make build/sigc)" >&2; exit 1; }
 rm -rf "$D"; mkdir -p "$D/cc"
+SRCPOS_S=sigma/sigil/srcpos/srcpos.gen.s
+if [ "$t" != "$host" ]; then
+    # sigil's objects for the target (sigcc, as build/sigil's for the host)
+    # shellcheck disable=SC2046
+    MAKEFLAGS= make --no-print-directory -s -f sigma/sigil/sigcc.mk TARGET="$t" \
+        HOST_SIGIL=sigma/sigil/qbe-sigma STAGE=1 "$SD/srcpos/srcpos_rt.o" \
+        $(MAKEFLAGS= make --no-print-directory -s -C sigma/sigil objs 2>/dev/null | tr -s ' ' '\n' \
+            | grep '\.o$' | sed "s|^\.\./zork/c/|zork/|; s|^|$SD/|")
+    SRCPOS_S=$D/srcpos.gen.s
+    sigma/sigil/qbe -t "$qt" sigma/sigil/srcpos/srcpos.gen.sigil > "$SRCPOS_S"
+fi
 
 # tool OUT MAIN OBJ...: one object exporting MAIN only
 tool() {
@@ -37,7 +63,7 @@ tool() {
 
 objs=$(MAKEFLAGS= make --no-print-directory -s -C sigma/sigil objs 2>/dev/null | tr -s ' ' '\n' \
     | grep '\.o$' | sed "s|^\.\./zork/c/|zork/|; s|^|$SD/|")
-"$CC" -c sigma/sigil/srcpos/srcpos.gen.s -o "$D/srcpos.gen.o"
+"$CC" -c "$SRCPOS_S" -o "$D/srcpos.gen.o"
 # shellcheck disable=SC2086
 tool sigil sigil_main $objs "$SD/srcpos/srcpos_rt.o" "$D/srcpos.gen.o"
 
@@ -49,7 +75,7 @@ done
 tool sigcc sigcc_main "$D"/cc/*.o
 
 # the tree sig carries (sigma/sig/tools.c unpacks it)
-"$CC" -O2 -Wall -o "$D/pack" tools/sig/pack.c
+"$HOSTCC" -O2 -Wall -o "$D/pack" tools/sig/pack.c
 # shellcheck disable=SC2046
 set -- $("$D/pack" "$D/tree.pack" runtime sigma/lib sigma/sigcc/include sigma/templates)
 # gzip for now, inflated by std::comp::gzip in cli/sig.sig: switch both to
@@ -63,9 +89,9 @@ gzip -9 -n -c "$D/tree.pack" > "$D/tree.pack.gz"
 files=$(grep -v '^cli/sigc$' sigma/compiler/MODULES | sed 's|^|sigma/compiler/|; s|$|.sig|')
 # shellcheck disable=SC2086
 build/sigc $files sigma/compiler/cli/sig.sig --whole -L sigma/compiler/core -t "$t" -O2 \
-    --libc -L "$D" -l sigtools -o build/sig.tmp
+    --libc -L "$D" -l sigtools -o "$OUT.tmp"
 # build/sig ships without the ELF symbol tables (Sigma's panic traces use
 # sigil's own __sigil_symtab); build/sig.d/sig.full keeps them, for perf
-cp build/sig.tmp "$D/sig.full"
-"$OBJCOPY" --strip-all build/sig.tmp
-mv -f build/sig.tmp build/sig
+cp "$OUT.tmp" "$D/sig.full"
+"$OBJCOPY" --strip-all "$OUT.tmp"
+mv -f "$OUT.tmp" "$OUT"

@@ -36,7 +36,7 @@
 import { readFile, writeFile, mkdir, readdir, copyFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync, existsSync, utimesSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { hl } from "./web/highlight.js";
@@ -56,12 +56,23 @@ const sigFlags = ["-t", "aarch64", "-O1", "--no-receipt"]; // also in web/playgr
 let compiled = 0;
 const examples = []; // every runnable block, for the playground
 let curPage = "";
+/* The guest is aarch64, so play/sdk.tgz needs an aarch64 sig. On another
+   host that is build/sig-arm64 (SIG_TARGET=arm64 sh tools/sig/link.sh),
+   run here under qemu-aarch64 to compile the examples and warm the cache. */
+const armHost = process.arch === "arm64";
+const guestSig = join(root, "build", armHost ? "sig" : "sig-arm64");
+const runSig = (args, opts) =>
+  armHost ? execFileSync(`${SDK_PATH}/build/sig`, args, opts) : execFileSync("qemu-aarch64", [`${SDK_PATH}/build/sig`, ...args], opts);
 
 /* Stage the in-browser toolchain at SDK_PATH. */
 function stageSdk() {
+  // The guest is aarch64: an x86 sig would fail there as a "script".
+  const elf = readFileSync(join(root, "build", "sig"));
+  if (elf[18] !== 0xb7 || elf[19] !== 0) throw new Error("build/sig is not aarch64: build the playground SDK on an aarch64 host");
   rmSync(SDK_PATH, { recursive: true, force: true });
   execFileSync("mkdir", ["-p", `${SDK_PATH}/build`]);
-  execFileSync("cp", [join(root, "build", "sig"), `${SDK_PATH}/build/sig`]);
+  if (!existsSync(guestSig)) throw new Error(`${guestSig} missing: run SIG_TARGET=arm64 sh tools/sig/link.sh`);
+  execFileSync("cp", [guestSig, `${SDK_PATH}/build/sig`]);
   for (const n of ["sigc", "sigil", "sigld"]) execFileSync("ln", ["-s", "sig", `${SDK_PATH}/build/${n}`]);
   execFileSync("cp", ["-r", join(root, "runtime"), join(root, "SIGMA.toml"), SDK_PATH]);
   execFileSync("sh", ["-c", `find sigma/lib \\( -name '*.sig' -o -name SIGMA.toml \\) | cpio -pdm --quiet '${SDK_PATH}'`], {
@@ -94,7 +105,7 @@ function compileExample(code) {
   if (!existsSync(bin)) {
     const sig = join(scratch, `${name}.sig`);
     writeFileSync(sig, code);
-    execFileSync(`${SDK_PATH}/build/sig`, [sig, ...sigFlags, "-o", bin], {
+    runSig([sig, ...sigFlags, "-o", bin], {
       cwd: scratch,
       stdio: ["ignore", "ignore", "inherit"],
     });
@@ -520,7 +531,7 @@ async function repoExamples() {
       if (!/^\s*(export\s+)?func\s+main\b/m.test(code)) continue; // imported modules
       writeFileSync(join(scratch, f), code);
       try {
-        execFileSync(`${SDK_PATH}/build/sig`, [join(scratch, f), ...sigFlags, "-o", join(scratch, "out")], {
+        runSig([join(scratch, f), ...sigFlags, "-o", join(scratch, "out")], {
           cwd: scratch,
           stdio: "ignore",
           timeout: 120000,
