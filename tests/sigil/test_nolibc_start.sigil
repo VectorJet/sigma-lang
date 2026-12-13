@@ -1,0 +1,9 @@
+// No-libc entry point (book 29.5.4, 30.2): compile with `-e main` so the
+// backend emits a `_start` stub that reads argc/argv off the stack, calls
+// main(argc, argv), and exits with main's return value via the exit
+// syscall. Linked with `-nostdlib`, the binary must run with no libc and
+// exit 42. Run with two extra args to also verify argc reaches main.
+pub func i64 @main(i64 %argc) {
+@entry:
+    ret i64 %argc
+}

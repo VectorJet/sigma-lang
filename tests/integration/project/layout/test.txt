@@ -1,0 +1,7 @@
+build
+section kernel .text 0x100000
+section scripted .text 0x300000
+section placed .text 0x200000
+run kernel amd64 5
+run scripted arm64 5
+run placed rv64 5

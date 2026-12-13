@@ -1,0 +1,6 @@
+# Symbols sigc/codegen.sig exports (build.sh localizes every other global).
+codegen_run
+ident_equal
+resolve_ns_alias
+out_path_ptr
+object_mode

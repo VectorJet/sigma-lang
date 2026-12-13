@@ -1,0 +1,43 @@
+// Regression fixture: call arguments must retain their declared type node
+// in the operand's reserved dword [+20] so the semantic verifier can compare
+// it with the callee's parameter type. This file is parsed by the
+// [SIGIL CALL ARG TYPES] driver which resolves +20 for every call argument.
+// Covers primitive, pointer, and named (@Point) type nodes.
+
+type @Point = { i32, i32 };
+
+func void @takes_bool(bool %flag) {
+@entry:
+    ret void
+}
+
+func i8 @takes_i8(i8 %byte) {
+@entry:
+    ret i8 %byte
+}
+
+func i32 @takes_i32(i32 %word) {
+@entry:
+    ret i32 %word
+}
+
+func void @takes_ptr(ptr(i8) %p) {
+@entry:
+    ret void
+}
+
+func void @takes_point(@Point %pt) {
+@entry:
+    ret void
+}
+
+func void @calls() {
+@entry:
+    call void @takes_bool(bool true)
+    call void @takes_bool(bool false)
+    %a = call i32 @takes_i32(i32 7)
+    %b = call i8 @takes_i8(i8 255)
+    call void @takes_ptr(ptr(i8) 0)
+    call void @takes_point(@Point %pt)
+    ret void
+}

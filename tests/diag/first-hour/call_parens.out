@@ -1,0 +1,10 @@
+[Zork][Parse] error[P001]: Syntax error: the expression is complete, so this token cannot continue it, found '('
+ --> tests/diag/first-hour/call_parens.sig:6:14
+   |
+ 6 |     io::print(1);
+   |              ^
+   |
+   = why:  The expression ends before this '(': Sigma calls a function with
+           square brackets.
+   = fix:  Write f[x] instead of f(x).
+   = book: 13.8

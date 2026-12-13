@@ -1,0 +1,227 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/abi8.sigs — print the abi8.ssa test (test/abi8.ssa):
+ * QBE functions taking each argument vector of TVEC, the C functions that
+ * call them back, and main's calls. An argument is w l s d, :name (an
+ * aggregate type), and a leading p prints it.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+func ctype[a: str] return[own str!_] {
+    if[a[0] == 112] {
+        return ctype[a[1 until strings::len[a]] as str];
+    };
+    if[a[0] == 58] {
+        return Ok[text::join[["S", a[1 until strings::len[a]] as str], ""]?];
+    };
+    if[strings::equal[a, "w"]] {
+        return Ok[text::concat["int", ""]?];
+    } elif[strings::equal[a, "l"]] {
+        return Ok[text::concat["long", ""]?];
+    } elif[strings::equal[a, "s"]] {
+        return Ok[text::concat["float", ""]?];
+    };
+    return Ok[text::concat["double", ""]?];
+}
+
+func n[v: i64] return[own str!_] {
+    return Ok[script::pad_num[v, 0]?];
+}
+
+// the arguments of vector t, as words
+func arg_count[t: str] return[i64] {
+    return script::ws_count[t];
+}
+
+func gencfn[o: text::builder, id: str, t: str] return[i64!_] {
+    expr k = arg_count[t];
+    o.append["# extern void qfn"]?;
+    o.append[id]?;
+    o.append["("]?;
+    over[i = 0 until k] {
+        if[i > 0] {
+            o.append[", "]?;
+        };
+        o.append[ctype[script::ws_field[t, i]]?[..]]?;
+    };
+    o.append[");\n# void cfn"]?;
+    o.append[id]?;
+    o.append["("]?;
+    over[i = 0 until k] {
+        if[i > 0] {
+            o.append[", "]?;
+        };
+        o.append[ctype[script::ws_field[t, i]]?[..]]?;
+        o.append[" p"]?;
+        o.append[n[i]?[..]]?;
+    };
+    o.append[") {\n# \tprintf(\"qbe->c(%d)\", "]?;
+    o.append[id]?;
+    o.append[");\n# \t"]?;
+    over[i = 0 until k] {
+        expr a = script::ws_field[t, i];
+        if[a[0] != 112] {
+            continue;
+        };
+        expr ty = a[1 until strings::len[a]] as str;
+        if[ty[0] == 58] {
+            o.append["p"]?;
+            o.append[ty[1 until strings::len[ty]] as str]?;
+            o.append["(&"]?;
+        } else {
+            o.append["p"]?;
+            o.append[ty]?;
+            o.append["("]?;
+        };
+        o.append["p"]?;
+        o.append[n[i]?[..]]?;
+        o.append["); "]?;
+    };
+    o.append["puts(\"\");\n# \tqfn"]?;
+    o.append[id]?;
+    o.append["("]?;
+    over[i = 0 until k] {
+        if[i > 0] {
+            o.append[", "]?;
+        };
+        o.append["p"]?;
+        o.append[n[i]?[..]]?;
+    };
+    o.append[");\n# }\n"]?;
+    return Ok[0];
+}
+
+func genqfn[o: text::builder, id: str, t: str] return[i64!_] {
+    expr k = arg_count[t];
+    o.append["export\nfunction $qfn"]?;
+    o.append[id]?;
+    o.append["("]?;
+    over[i = 0 until k] {
+        expr a = script::ws_field[t, i];
+        if[i > 0] {
+            o.append[", "]?;
+        };
+        if[a[0] == 112] {
+            o.append[a[1 until strings::len[a]] as str]?;
+        } else {
+            o.append[a]?;
+        };
+        o.append[" %p"]?;
+        o.append[n[i]?[..]]?;
+    };
+    o.append[") {\n@start\n\t%r0 =w call $printf(l $ctoqbestr, w "]?;
+    o.append[id]?;
+    o.append[")\n"]?;
+    over[i = 0 until k] {
+        expr a = script::ws_field[t, i];
+        if[a[0] != 112] {
+            continue;
+        };
+        expr ty = a[1 until strings::len[a]] as str;
+        if[ty[0] == 58] {
+            o.append["\tcall $p"]?;
+            o.append[ty[1 until strings::len[ty]] as str]?;
+            o.append["(l %p"]?;
+            o.append[n[i]?[..]]?;
+            o.append[")\n"]?;
+        } else {
+            o.append["\tcall $p"]?;
+            o.append[ty]?;
+            o.append["("]?;
+            o.append[ty]?;
+            o.append[" %p"]?;
+            o.append[n[i]?[..]]?;
+            o.append[")\n"]?;
+        };
+    };
+    o.append["\t%r1 =w call $puts(l $emptystr)\n\tret\n}\n"]?;
+    return Ok[0];
+}
+
+func carg[o: text::builder, i: i64, a: str] return[i64!_] {
+    expr pr     = a[0] == 112;
+    mut ty: str = a;
+    if[pr] {
+        set ty = a[1 until strings::len[a]] as str;
+    };
+    o.append[ty]?;
+    if[ty[0] == 58] {
+        if[pr] {
+            o.append[" $"]?;
+        } else {
+            o.append[" $z"]?;
+        };
+        o.append[ty[1 until strings::len[ty]] as str]?;
+        return Ok[0];
+    };
+    if[!pr] {
+        o.append[" 0"]?;
+        return Ok[0];
+    };
+    expr v = n[i + 1]?;
+    if[strings::equal[ty, "w"] || strings::equal[ty, "l"]] {
+        o.append[" "]?;
+        o.append[v[..]]?;
+        return Ok[0];
+    };
+    o.append[" "]?;
+    o.append[ty]?;
+    o.append["_"]?;
+    o.append[v[..]]?;
+    o.append["."]?;
+    o.append[v[..]]?;
+    return Ok[0];
+}
+
+func genmaincall[o: text::builder, id: str, t: str] return[i64!_] {
+    o.append["\tcall $cfn"]?;
+    o.append[id]?;
+    o.append["("]?;
+    over[i = 0 until arg_count[t]] {
+        if[i > 0] {
+            o.append[", "]?;
+        };
+        carg[o, i, script::ws_field[t, i]]?;
+    };
+    o.append[")\n"]?;
+    return Ok[0];
+}
+
+expr tvec = [
+    "s s s s s s s s ps",
+    "pw ps p:fi1",
+    "pw p:fi2 ps",
+    "pw ps p:fi3",
+    "p:ss",
+    "d d d d d d d p:ss ps pl",
+    "p:lb",
+    "w w w w w w w p:lb",
+    "w w w w w w w w p:lb",
+    "p:big",
+    "w w w w w w w w p:big ps pl",
+];
+mut o = text::builder_new[heap::default_allocator[]];
+over[i = 0 until 11] {
+    expr id = n[i]?;
+    genqfn[o, id[..], tvec[i]]?;
+};
+
+o.append["\n"]?;
+over[i = 0 until 11] {
+    expr id = n[i]?;
+    genmaincall[o, id[..], tvec[i]]?;
+};
+
+o.append["\n"]?;
+over[i = 0 until 11] {
+    expr id = n[i]?;
+    gencfn[o, id[..], tvec[i]]?;
+};
+
+expr all = o.to_owned[]?;
+io::print[all[..]];

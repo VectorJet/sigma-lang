@@ -1,0 +1,9 @@
+# Symbols sigc/lexer.sig exports (build.sh localizes every other global).
+lex_file
+lex_tokens
+is_word_token
+char_class
+lex_overflow
+lex_err_kind
+lex_err_line
+lex_err_col

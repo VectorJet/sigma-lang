@@ -1,0 +1,34 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/ptr32.sigs — 32-bit pointer lowering (sigil -P 4): the
+ * parse and middle end give pointers class w, 4-byte slots and offsets,
+ * and the whole pipeline accepts them; 64-bit values pass as word pairs.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing 32-bit pointer lowering (sigil -P 4)"];
+expr f   = "tests/sigil/ptr32/node.sigil";
+expr out = sigil::all_of[["-t", "amd64_sysv", "-P", "4", "-dP", "-o", "/dev/null", f]]?;
+check::expect[out[..], "=w par", "node: pointer parameter is not class w"]?;
+check::expect[out[..], "alloc4 4", "node: pointer slot is not 4 bytes"]?;
+check::expect[out[..], "add %p, 4", "node: pointer field is not at offset 4"]?;
+sigil::text_of[["-t", "amd64_sysv", "-P", "4", f]]?;
+io::print["PASS tests/sigil/ptr32/node.sigil\n"];
+expr c = sigil::all_of[["-t", "amd64_sysv", "-P", "4", "-dX", "tests/sigil/ptr32/calls.sigil"]]?;
+check::ok[sigil::count[c[..], "=w par"]? == 8, "calls: mix should have 8 parameter words (pairs padded)"]?;
+check::expect[c[..], "call \\$__divdi3", "calls: 64-bit division is not a __divdi3 call"]?;
+check::ok[sigil::count[c[..], "callhi"]? == 2, "calls: expected 2 callhi"]?;
+check::ok[sigil::count[c[..], "rethi"]? == 1, "calls: expected 1 rethi"]?;
+expr flat = script::replace[c[..], "\n", " "]?;
+check::expect[
+    flat[..],
+    "argw 1\\s*argw 0\\s*argw 2\\s*argw 0\\s*argw 3\\s*argw 0\\s*argw 4\\s*argw 0",
+    "calls: main's arguments are not padded to even words",
+]?;
+io::print["PASS tests/sigil/ptr32/calls.sigil\nOK: 32-bit pointer lowering\n"];

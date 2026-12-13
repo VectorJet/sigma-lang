@@ -1,0 +1,10 @@
+// A script's top-level bindings are its body's locals: functions see only
+// declarations.
+// expect-error: C020
+use[std::io];
+
+expr secret = 3;
+func peek[] return[i64] {
+    return secret;
+}
+io::print[peek[], "\n"];

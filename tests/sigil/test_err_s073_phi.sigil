@@ -1,0 +1,11 @@
+// S073 — phi completeness violation (book 28.7): @a has two
+// predecessors (@start and @t) but the phi lists only @start.
+func i64 @main() {
+@start:
+  jmp @a
+@t:
+  jmp @a
+@a:
+  %p = phi i64 @start 1
+  ret i64 %p
+}

@@ -1,0 +1,322 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/zork/gencatalog.sigs [--check] — generate sigma/lib/std/zork/catalog.sig
+ * from the book. Run from the repository root.
+ *
+ * The book is the source of truth for diagnostic codes: Appendix A
+ * (docs/book/parts/33-appa.md) lists every code with its description, and
+ * the chapters that define a rule mention its code inside the section that
+ * states the rule. This tool joins the two into Zork's code catalog:
+ *
+ *   @zork code["S009", error, "Cannot mutate an immutable binding", "8.6,8.9,8.11"];
+ *
+ * severity is error, warning, fatal (internal) or retired. The book sections
+ * are the first three sections outside Appendix A whose text names the code,
+ * in book order, falling back to a "(Section X)" in the description. One
+ * catalog row per code; a range row such as C032-C035 expands to its codes.
+ *
+ * --check exits 1 when catalog.sig is stale instead of rewriting it.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::fmt];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[tools::zork::zorksrc];
+
+const PARTS: str  = "docs/book/parts/";
+const MAX_REFS: i64 = 3;
+const ORDER: str  = "LPSCDRWHKNE";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func domain[l: u8] return[str] {
+    expr i = strings::find_byte["LPSCDRWHKNE", l];
+    if[i < 0] {
+        return "?";
+    };
+    return ["lexer", "parser", "semantic", "codegen", "driver", "runtime", "warnings", "Haul",
+            "linker (sigld)", "sigc nit lints", "fatal internal"][i];
+}
+
+// the description as terminal text: markdown emphasis and code marks removed,
+// whitespace runs collapsed
+func plain[desc: str] return[own str!_] {
+    mut b    = text::builder_new[heap::default_allocator[]];
+    mut sp   = false;
+    mut any  = false;
+    over[i = 0 until slen[desc]] {
+        expr c = desc[i];
+        if[c == 42] {
+            continue;
+        };
+        if[strings::is_space[c]] {
+            set sp = true;
+            continue;
+        };
+        if[sp && any] {
+            b.append[" "]?;
+        };
+        set sp  = false;
+        set any = true;
+        if[c == 96] {
+            b.append["'"]?;
+        } else {
+            b.append[desc[i until i + 1] as str]?;
+        };
+    };
+    expr d = b.to_owned[]?;
+    if[strings::find_byte[d[..], 124] >= 0] {
+        io::eprint[[f"gencatalog: '|' in a description: {d[..]}\n"]];
+        return Err[1];
+    };
+    return Ok[d];
+}
+
+func severity[code: str, desc: str] return[str] {
+    if[strings::starts_with[desc, "*(retired"]] {
+        return "r";
+    };
+    if[code[0] == 87 || code[0] == 78 || strings::starts_with[desc, "*(warning"] || strings::starts_with[desc, "*(note"]] {
+        return "w";
+    };
+    if[code[0] == 69] {
+        return "f";
+    };
+    return "e";
+}
+
+// code -> the book sections naming it, comma-separated, in book order
+func chapter_refs[refs: script::table] return[i64!_] {
+    expr parts   = script::glob["docs/book/parts/*.md"]?;
+    expr ps      = parts[..];
+    mut hre = regex::compile["^#+ (?:Chapter )?(\\d+(?:\\.\\d+)*|[A-D]\\.\\d+(?:\\.\\d+)*)[:\\s]", 0]?;
+    mut cre = regex::compile["\\b([A-Z]\\d{3})\\b", 0]?;
+    mut m   = regex::captures_new[];
+    mut at  = 0;
+    limit[at < slen[ps]] {
+        expr e = script::line_end[ps, at];
+        expr p = ps[at until e] as str;
+        set at = e + 1;
+        if[strings::starts_with[script::basename[p], "33-appa"]] {
+            continue;
+        };
+        expr src         = script::read[p]?;
+        expr s           = src[..];
+        mut sec: str = "";
+        mut q       = 0;
+        limit[q < slen[s]] {
+            expr qe   = script::line_end[s, q];
+            // the line with its newline, as Python's file iteration gives it
+            mut ln_end = qe + 1;
+            if[ln_end > slen[s]] {
+                set ln_end = slen[s];
+            };
+            expr line = s[q until ln_end] as str;
+            set q     = qe + 1;
+            if[hre.search[line, 0, m] && m.start[0] == 0] {
+                set sec = hre.group[line, m, 1];
+                continue;
+            };
+            mut k = 0;
+            limit[cre.search[line, k, m]] {
+                set k     = m.next[];
+                expr code = cre.group[line, m, 1];
+                if[slen[sec] == 0] {
+                    if[!refs.has[code]] {
+                        refs.put[code, ""]?;
+                    };
+                    continue;
+                };
+                expr cur = refs.get[code];
+                if[has_item[cur, sec]] {
+                    continue;
+                };
+                if[slen[cur] == 0] {
+                    refs.put[code, sec]?;
+                } else {
+                    expr nw = text::join[[cur, ",", sec], ""]?;
+                    refs.put[code, nw[..]]?;
+                };
+            };
+        };
+    };
+    return Ok[0];
+}
+
+// is item one of the comma-separated items of list?
+func has_item[list: str, item: str] return[bool] {
+    mut at = 0;
+    limit[at < slen[list]] {
+        mut e = at;
+        limit[e < slen[list] && list[e] != 44][e += 1] {};
+        if[strings::equal[list[at until e] as str, item]] {
+            return true;
+        };
+        set at = e + 1;
+    };
+    return false;
+}
+
+// the first n comma-separated items of list
+func first_items[list: str, n: i64] return[str] {
+    mut k  = 0;
+    mut at = 0;
+    limit[at < slen[list]][at += 1] {
+        if[list[at] == 44] {
+            set k += 1;
+            if[k == n] {
+                return list[0 until at] as str;
+            };
+        };
+    };
+    return list;
+}
+
+func generate[] return[own str!_] {
+    mut refs = script::table_new[];
+    chapter_refs[refs]?;
+    // the appendix rows: letter -> the catalog lines, in order
+    mut by_letter = script::table_new[];
+    mut seen      = script::table_new[];
+    expr appa          = script::read["docs/book/parts/33-appa.md"]?;
+    expr a             = appa[..];
+    mut rre = regex::compile["^\\| ([A-Z]\\d{3})(?:-([A-Z]\\d{3}))? \\| (.*) \\|\\s*$", 0]?;
+    mut sre = regex::compile["Section (\\d+(?:\\.\\d+)*)", 0]?;
+    mut m   = regex::captures_new[];
+    mut m2  = regex::captures_new[];
+    mut at  = 0;
+    limit[at < slen[a]] {
+        expr e    = script::line_end[a, at];
+        expr line = a[at until e] as str;
+        set at    = e + 1;
+        if[!rre.search[line, 0, m] || m.start[0] != 0] {
+            continue;
+        };
+        expr first = rre.group[line, m, 1];
+        expr last  = rre.group[line, m, 2];
+        expr desc  = strings::trim[rre.group[line, m, 3]];
+        mut lo = strings::parse_i64[first[1 until 4] as str]?;
+        mut hi = lo;
+        if[slen[last] > 0] {
+            set hi = strings::parse_i64[last[1 until 4] as str]?;
+        };
+        over[k = lo to hi] {
+            expr kp   = script::pad_num[k, 3]?;
+            expr code = text::concat[first[0 until 1] as str, kp[..]]?;
+            if[seen.has[code[..]]] {
+                io::eprint[[f"gencatalog: {code[..]} listed twice in Appendix A\n"]];
+                return Err[1];
+            };
+            seen.put[code[..], ""]?;
+            mut r: str = first_items[refs.get[code[..]], MAX_REFS];
+            mut fb     = text::builder_new[heap::default_allocator[]];
+            if[slen[r] == 0] {
+                // "(Section X)" in the description
+                mut p = 0;
+                mut n = 0;
+                limit[n < MAX_REFS && sre.search[desc, p, m2]][n += 1] {
+                    if[n > 0] {
+                        fb.append[","]?;
+                    };
+                    fb.append[sre.group[desc, m2, 1]]?;
+                    set p = m2.next[];
+                };
+            } else {
+                fb.append[r]?;
+            };
+            expr rs   = fb.to_owned[]?;
+            expr qc   = zorksrc::quote[code[..]]?;
+            expr pd   = plain[desc]?;
+            expr qd   = zorksrc::quote[pd[..]]?;
+            expr qr   = zorksrc::quote[rs[..]]?;
+            expr row  = text::join[["@zork code[", qc[..], ", ", zorksrc::sev_word[severity[code[..], desc]], ", ", qd[..], ", ", qr[..], "];\n"], ""]?;
+            expr letter = code[0 until 1] as str;
+            expr cur    = by_letter.get[letter];
+            expr nw     = text::concat[cur, row[..]]?;
+            by_letter.put[letter, nw[..]]?;
+        };
+    };
+    mut out = text::builder_new[heap::default_allocator[]];
+    out.append["// std/zork/catalog — every diagnostic code. GENERATED, DO NOT EDIT.\n"]?;
+    out.append["//\n"]?;
+    out.append["// Regenerate with: sigc run tools/zork/gencatalog.sigs\n"]?;
+    out.append["// Source: docs/book/parts/33-appa.md (codes, descriptions) and the chapters\n"]?;
+    out.append["// that name each code (book sections). To change a row, change the book.\n"]?;
+    out.append["//\n"]?;
+    out.append["// One code per line: @zork code[CODE, SEVERITY, TITLE, SECTIONS];\n"]?;
+    out.append["//\n"]?;
+    out.append["//   SEVERITY  error, warning, fatal (internal) or retired\n"]?;
+    out.append["//   SECTIONS  book sections, comma-separated (a capital letter is an appendix), or \"\"\n"]?;
+    out.append["//\n"]?;
+    out.append["// The compiler embeds this file (sigma/zork/registry.sig, book 23.21); a\n"]?;
+    out.append["// library declares its own codes the same way.\n"]?;
+    out.append["\n"]?;
+    out.append["mode[functional];\n"]?;
+    out.append["\n"]?;
+    // ORDER's letters first, then the rest sorted
+    mut letters = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until slen[ORDER]] {
+        expr l = ORDER[i until i + 1] as str;
+        if[by_letter.has[l]] {
+            letters.append[l]?;
+            letters.append["\n"]?;
+        };
+    };
+    mut others = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until by_letter.count[]] {
+        expr l = by_letter.key_at[i];
+        if[strings::find_byte[ORDER, l[0]] < 0] {
+            others.append[l]?;
+            others.append["\n"]?;
+        };
+    };
+    expr ot = others.to_owned[]?;
+    expr os = script::sort_lines[ot[..]]?;
+    letters.append[os[..]]?;
+    expr ls = letters.to_owned[]?;
+    mut p = 0;
+    limit[p < slen[ls[..]]] {
+        expr e = script::line_end[ls[..], p];
+        expr l = ls[p until e] as str;
+        set p  = e + 1;
+        expr head = text::join[["// ── ", l, " (", domain[l[0]], ") ──\n"], ""]?;
+        out.append[head[..]]?;
+        out.append[by_letter.get[l]]?;
+        out.append["\n"]?;
+    };
+    // the text without trailing newlines, then one
+    expr all    = out.to_owned[]?;
+    mut n  = slen[all[..]];
+    limit[n > 0 && all[n - 1] == 10][n -= 1] {};
+    return Ok[text::concat[all[0 until n] as str, "\n"]?];
+}
+
+expr outp  = zorksrc::zpath["catalog"]?;
+// a tree without the book: the checked-in catalog is the source of truth
+if[!script::exists[PARTS]] {
+    if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--check"]] {
+        return 0;
+    };
+    io::eprint[[f"gencatalog: no book at {PARTS}; {outp[..]} left as it is\n"]];
+    return 1;
+};
+expr txt   = generate[]?;
+if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--check"]] {
+    mut cur = text::concat["", ""]?;
+    if[script::exists[outp[..]]] {
+        set cur = script::read[outp[..]]?;
+    };
+    if[!strings::equal[cur[..], txt[..]]] {
+        io::print[f"gencatalog: {outp[..]} is stale\n"];
+        return 1;
+    };
+    return 0;
+};
+script::write[outp[..], txt[..]]?;
+io::print[f"wrote {outp[..]}\n"];

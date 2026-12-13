@@ -1,0 +1,308 @@
+#!/usr/bin/env -S sigc run
+/*
+ * bench/harness/insnprof/insnprof_report.sigs BINARY PROFILE [N] [fn,fn...]
+ * — symbolized flat (SELF), INCLUSIVE, and for each named function its
+ * CALLERS and CALLEES, from an insnprof.sigs profile.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[std::collections::vector];
+
+store prof {
+    mut addrs:  vector::vector[u64];
+    mut lines:  vector::vector[i64]; // offset of each symbol's nm line
+    mut nm:     str;
+    mut nsyms:  i64;
+    mut selfc:  script::table; // name -> count
+    mut inc:    script::table;
+    mut calls:  script::table;
+    mut ein:    script::table; // "a\tb" -> inclusive
+    mut ecalls: script::table;
+    mut total:  i64;
+}
+
+func hex[s: str] return[u64] {
+    mut v: u64 = 0;
+    over[i = 0 until strings::len[s]] {
+        expr c     = s[i] as u64;
+        mut d: u64 = 0;
+        if[c >= 48 && c <= 57] {
+            set d = c - 48;
+        } elif[c >= 97 && c <= 102] {
+            set d = c - 87;
+        } elif[c >= 65 && c <= 70] {
+            set d = c - 55;
+        };
+        set v = (v << 4) | d;
+    };
+    return v;
+}
+
+func name_of[p: prof, a: u64] return[own str!_] {
+    // the last symbol at or below a
+    mut lo = 0;
+    mut hi = p.nsyms;
+    limit[lo < hi] {
+        expr m = (lo + hi) / 2;
+        if[p.addrs.get[m] <= a] {
+            set lo = m + 1;
+        } else {
+            set hi = m;
+        };
+    };
+    if[lo == 0] {
+        mut b = text::builder_new[heap::default_allocator[]];
+        b.append["0x"]?;
+        mut digits = text::builder_new[heap::default_allocator[]];
+        mut x      = a;
+        limit[x > 0] {
+            expr d = (x & 15) as i64;
+            digits.append["0123456789abcdef"[d until d + 1] as str]?;
+            set x = x >> 4;
+        };
+        expr ds = digits.to_owned[]?;
+        over[i = 0 until strings::len[ds[..]]] {
+            expr k = strings::len[ds[..]] - 1 - i;
+            b.append[ds[k until k + 1] as str]?;
+        };
+        return Ok[b.to_owned[]?];
+    };
+    expr o = p.lines.get[lo - 1];
+    expr l = p.nm[o until script::line_end[p.nm, o]] as str;
+    return Ok[text::concat[script::ws_field[l, 2], ""]?];
+}
+
+// an edge's caller: "-" for address 0 (the entry)
+func caller_of[p: prof, f: str] return[own str!_] {
+    if[strings::equal[f, "0"]] {
+        return Ok[text::concat["-", ""]?];
+    };
+    return name_of[p, hex[f]];
+}
+
+func bump[t: script::table, k: str, n: i64] return[i64!_] {
+    mut v = 0;
+    if[t.has[k]] {
+        set v = strings::parse_i64[t.get[k]]?;
+    };
+    t.put[k, script::pad_num[v + n, 0]?[..]]?;
+    return Ok[0];
+}
+
+func val[t: script::table, k: str] return[i64!_] {
+    if[!t.has[k]] {
+        return Ok[0];
+    };
+    return Ok[strings::parse_i64[t.get[k]]?];
+}
+
+func commas[v: i64, w: i64] return[own str!_] {
+    expr s = script::pad_num[v, 0]?;
+    mut b  = text::builder_new[heap::default_allocator[]];
+    expr n = strings::len[s[..]];
+    over[i = 0 until n] {
+        if[i > 0 && (n - i) % 3 == 0] {
+            b.append[","]?;
+        };
+        b.append[s[i until i + 1] as str]?;
+    };
+    expr r = b.to_owned[]?;
+    return Ok[script::pad_left[r[..], w]?];
+}
+
+func pct[x: i64, total: i64] return[own str!_] {
+    expr tenths = (x * 1000 + total / 2) / total;
+    expr s      = text::join[[script::pad_num[tenths / 10, 0]?[..], ".", script::pad_num[tenths % 10, 0]?[..], "%"], ""]?;
+    return Ok[script::pad_left[s[..], 6]?];
+}
+
+// "count\tkey" lines sorted by count, descending, the first n
+func top[t: script::table, n: i64] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until t.count[]] {
+        expr c = strings::parse_i64[t.value_at[i]]?;
+        b.append[script::pad_num[999999999999999 - c, 15]?[..]]?;
+        b.append["\t"]?;
+        b.append[t.key_at[i]]?;
+        b.append["\n"]?;
+    };
+    expr all    = b.to_owned[]?;
+    expr sorted = script::sort_lines[all[..]]?;
+    mut o       = text::builder_new[heap::default_allocator[]];
+    mut at      = 0;
+    mut k       = 0;
+    expr s      = sorted[..];
+    limit[at < strings::len[s] && k < n][k += 1] {
+        expr e = script::line_end[s, at];
+        expr l = s[at until e] as str;
+        o.append[script::pad_num[999999999999999 - strings::parse_i64[l[0 until 15] as str]?, 0]?[..]]?;
+        o.append[l[15 until strings::len[l]] as str]?;
+        o.append["\n"]?;
+        set at = e + 1;
+    };
+    return Ok[o.to_owned[]?];
+}
+
+func print_flat[p: prof, t: script::table, n: i64] return[i64!_] {
+    expr rows = top[t, n]?;
+    expr s    = rows[..];
+    mut at    = 0;
+    limit[at < strings::len[s]] {
+        expr e   = script::line_end[s, at];
+        expr l   = s[at until e] as str;
+        set at   = e + 1;
+        expr tab = strings::find_byte[l, 9];
+        expr c   = strings::parse_i64[l[0 until tab] as str]?;
+        expr nm  = l[tab + 1 until strings::len[l]] as str;
+        io::print[
+            pct[
+                c,
+                p.total,
+            ]?[..],
+            " ",
+            commas[c, 14]?[..],
+            " ",
+            commas[val[p.calls, nm]?, 10]?[..],
+            " calls  ",
+            nm,
+            "\n",
+        ];
+    };
+    return Ok[0];
+}
+
+func print_edges[p: prof, fname: str, callers: bool, n: i64] return[i64!_] {
+    mut sel = script::table_new[];
+    over[i = 0 until p.ein.count[]] {
+        expr k   = p.ein.key_at[i];
+        expr tab = strings::find_byte[k, 9];
+        expr a   = k[0 until tab] as str;
+        expr b   = k[tab + 1 until strings::len[k]] as str;
+        if[(callers && strings::equal[b, fname]) || (!callers && strings::equal[a, fname])] {
+            sel.put[k, p.ein.value_at[i]]?;
+        };
+    };
+    expr rows = top[sel, n]?;
+    expr s    = rows[..];
+    mut at    = 0;
+    limit[at < strings::len[s]] {
+        expr e  = script::line_end[s, at];
+        expr l  = s[at until e] as str;
+        set at  = e + 1;
+        expr t1 = strings::find_byte[l, 9];
+        expr c  = strings::parse_i64[l[0 until t1] as str]?;
+        expr k  = l[t1 + 1 until strings::len[l]] as str;
+        expr t2 = strings::find_byte[k, 9];
+        expr ec = commas[val[p.ecalls, k]?, 10]?;
+        if[callers] {
+            io::print["  ", pct[c, p.total]?[..], " ", ec[..], " calls  from ", k[0 until t2] as str, "\n"];
+        } else {
+            io::print[
+                "  ",
+                pct[c, p.total]?[..],
+                " ",
+                ec[..],
+                " calls  ",
+                k[t2 + 1 until strings::len[k]] as str,
+                "\n",
+            ];
+        };
+    };
+    return Ok[0];
+}
+
+if[script::arg_count[] < 2] {
+    io::eprint[["usage: insnprof_report.sigs BINARY PROFILE [N] [fn,fn...]\n"]];
+    return 2;
+};
+
+mut n = 25;
+if[script::arg_count[] > 2] {
+    set n = strings::parse_i64[script::arg[2]]?;
+};
+
+cmd::set_echo[false];
+// nm, sorted by address
+expr nm = script::output[[
+    "sh",
+    "-c",
+    "nm \"$0\" | awk 'NF == 3 && ($2 == \"T\" || $2 == \"t\") && $3 !~ /^L_/' | sort",
+    script::arg[0],
+]]?;
+expr nms  = nm[..];
+mut addrs = vector::vector_new[u64][heap::default_allocator[]];
+mut offs  = vector::vector_new[i64][heap::default_allocator[]];
+mut ns    = 0;
+mut at    = 0;
+limit[at < strings::len[nms]] {
+    expr e = script::line_end[nms, at];
+    expr l = nms[at until e] as str;
+    addrs.push[hex[script::ws_field[l, 0]]]?;
+    offs.push[at]?;
+    set at = e + 1;
+    set ns += 1;
+};
+
+mut p = prof[
+    addrs = addrs,
+    lines = offs,
+    nm = nms,
+    nsyms = ns,
+    selfc = script::table_new[],
+    inc = script::table_new[],
+    calls = script::table_new[],
+    ein = script::table_new[],
+    ecalls = script::table_new[],
+    total = 1,
+];
+expr pf = script::read[script::arg[1]]?;
+expr ps = pf[..];
+set at  = 0;
+limit[at < strings::len[ps]] {
+    expr e    = script::line_end[ps, at];
+    expr l    = ps[at until e] as str;
+    set at    = e + 1;
+    expr kind = script::ws_field[l, 0];
+    if[strings::equal[kind, "B"]] {
+        expr nmx = name_of[p, hex[script::ws_field[l, 1]]]?;
+        bump[p.selfc, nmx[..], strings::parse_i64[script::ws_field[l, 2]]?]?;
+    } elif[strings::equal[kind, "I"]] {
+        expr nmx = name_of[p, hex[script::ws_field[l, 1]]]?;
+        bump[p.inc, nmx[..], strings::parse_i64[script::ws_field[l, 2]]?]?;
+    } elif[strings::equal[kind, "E"]] {
+        expr a  = caller_of[p, script::ws_field[l, 1]]?;
+        expr b  = name_of[p, hex[script::ws_field[l, 2]]]?;
+        expr k  = text::join[[a[..], "\t", b[..]], ""]?;
+        expr c3 = strings::parse_i64[script::ws_field[l, 3]]?;
+        bump[p.ecalls, k[..], c3]?;
+        bump[p.ein, k[..], strings::parse_i64[script::ws_field[l, 4]]?]?;
+        bump[p.calls, b[..], c3]?;
+    } elif[strings::equal[kind, "T"]] {
+        set p.total = strings::parse_i64[script::ws_field[l, 1]]?;
+    };
+};
+
+expr tot = commas[p.total, 0]?;
+io::print["total instructions ", tot[..], "\n\nSELF\n"];
+print_flat[p, p.selfc, n]?;
+io::print["\nINCLUSIVE\n"];
+print_flat[p, p.inc, n]?;
+if[script::arg_count[] > 3] {
+    expr fl = script::replace[script::arg[3], ",", "\n"]?;
+    expr fs = fl[..];
+    mut q   = 0;
+    limit[q <= strings::len[fs]] {
+        expr e = script::line_end[fs, q];
+        expr f = fs[q until e] as str;
+        set q  = e + 1;
+        io::print["\nCALLERS of ", f, "\n"];
+        print_edges[p, f, true, 10]?;
+        io::print["CALLEES of ", f, "\n"];
+        print_edges[p, f, false, 12]?;
+    };
+};

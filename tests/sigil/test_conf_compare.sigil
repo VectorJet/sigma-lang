@@ -1,0 +1,216 @@
+// Ch29 29.4.4 comparisons (signed/unsigned, int/float).
+// Exit 0 = all checks pass; K = check K failed.
+pub func i64 @main() {
+@entry:
+    %err = alloca i64
+    store i64 0, ptr(i64) %err
+    // check 1
+    %t1_b = copy i64 1
+    %v1 = ceq i64 -1, %t1_b
+    %n1 = cne i1 %v1, 0
+    jnz %n1, @bad1, @ok1
+@bad1:
+    store i64 1, ptr(i64) %err
+    jmp @ok1
+@ok1:
+    // check 2
+    %t2_b = copy i64 1
+    %v2 = cne i64 -1, %t2_b
+    %n2 = cne i1 %v2, 1
+    jnz %n2, @bad2, @ok2
+@bad2:
+    store i64 2, ptr(i64) %err
+    jmp @ok2
+@ok2:
+    // check 3
+    %t3_b = copy i64 1
+    %v3 = cslt i64 -1, %t3_b
+    %n3 = cne i1 %v3, 1
+    jnz %n3, @bad3, @ok3
+@bad3:
+    store i64 3, ptr(i64) %err
+    jmp @ok3
+@ok3:
+    // check 4
+    %t4_b = copy i64 1
+    %v4 = csle i64 -1, %t4_b
+    %n4 = cne i1 %v4, 1
+    jnz %n4, @bad4, @ok4
+@bad4:
+    store i64 4, ptr(i64) %err
+    jmp @ok4
+@ok4:
+    // check 5
+    %t5_b = copy i64 1
+    %v5 = csgt i64 -1, %t5_b
+    %n5 = cne i1 %v5, 0
+    jnz %n5, @bad5, @ok5
+@bad5:
+    store i64 5, ptr(i64) %err
+    jmp @ok5
+@ok5:
+    // check 6
+    %t6_b = copy i64 1
+    %v6 = csge i64 -1, %t6_b
+    %n6 = cne i1 %v6, 0
+    jnz %n6, @bad6, @ok6
+@bad6:
+    store i64 6, ptr(i64) %err
+    jmp @ok6
+@ok6:
+    // check 7
+    %t7_b = copy i64 1
+    %v7 = cult i64 -1, %t7_b
+    %n7 = cne i1 %v7, 0
+    jnz %n7, @bad7, @ok7
+@bad7:
+    store i64 7, ptr(i64) %err
+    jmp @ok7
+@ok7:
+    // check 8
+    %t8_b = copy i64 1
+    %v8 = cule i64 -1, %t8_b
+    %n8 = cne i1 %v8, 0
+    jnz %n8, @bad8, @ok8
+@bad8:
+    store i64 8, ptr(i64) %err
+    jmp @ok8
+@ok8:
+    // check 9
+    %t9_b = copy i64 1
+    %v9 = cugt i64 -1, %t9_b
+    %n9 = cne i1 %v9, 1
+    jnz %n9, @bad9, @ok9
+@bad9:
+    store i64 9, ptr(i64) %err
+    jmp @ok9
+@ok9:
+    // check 10
+    %t10_b = copy i64 1
+    %v10 = cuge i64 -1, %t10_b
+    %n10 = cne i1 %v10, 1
+    jnz %n10, @bad10, @ok10
+@bad10:
+    store i64 10, ptr(i64) %err
+    jmp @ok10
+@ok10:
+    // check 11
+    %t11_b = copy i32 1
+    %v11 = ceq i32 -1, %t11_b
+    %n11 = cne i1 %v11, 0
+    jnz %n11, @bad11, @ok11
+@bad11:
+    store i64 11, ptr(i64) %err
+    jmp @ok11
+@ok11:
+    // check 12
+    %t12_b = copy i32 1
+    %v12 = cne i32 -1, %t12_b
+    %n12 = cne i1 %v12, 1
+    jnz %n12, @bad12, @ok12
+@bad12:
+    store i64 12, ptr(i64) %err
+    jmp @ok12
+@ok12:
+    // check 13
+    %t13_b = copy i32 1
+    %v13 = cslt i32 -1, %t13_b
+    %n13 = cne i1 %v13, 1
+    jnz %n13, @bad13, @ok13
+@bad13:
+    store i64 13, ptr(i64) %err
+    jmp @ok13
+@ok13:
+    // check 14
+    %t14_b = copy i32 1
+    %v14 = csle i32 -1, %t14_b
+    %n14 = cne i1 %v14, 1
+    jnz %n14, @bad14, @ok14
+@bad14:
+    store i64 14, ptr(i64) %err
+    jmp @ok14
+@ok14:
+    // check 15
+    %t15_b = copy i32 1
+    %v15 = csgt i32 -1, %t15_b
+    %n15 = cne i1 %v15, 0
+    jnz %n15, @bad15, @ok15
+@bad15:
+    store i64 15, ptr(i64) %err
+    jmp @ok15
+@ok15:
+    // check 16
+    %t16_b = copy i32 1
+    %v16 = csge i32 -1, %t16_b
+    %n16 = cne i1 %v16, 0
+    jnz %n16, @bad16, @ok16
+@bad16:
+    store i64 16, ptr(i64) %err
+    jmp @ok16
+@ok16:
+    // check 17
+    %t17_b = copy i32 1
+    %v17 = cult i32 -1, %t17_b
+    %n17 = cne i1 %v17, 0
+    jnz %n17, @bad17, @ok17
+@bad17:
+    store i64 17, ptr(i64) %err
+    jmp @ok17
+@ok17:
+    // check 18
+    %t18_b = copy i32 1
+    %v18 = cule i32 -1, %t18_b
+    %n18 = cne i1 %v18, 0
+    jnz %n18, @bad18, @ok18
+@bad18:
+    store i64 18, ptr(i64) %err
+    jmp @ok18
+@ok18:
+    // check 19
+    %t19_b = copy i32 1
+    %v19 = cugt i32 -1, %t19_b
+    %n19 = cne i1 %v19, 1
+    jnz %n19, @bad19, @ok19
+@bad19:
+    store i64 19, ptr(i64) %err
+    jmp @ok19
+@ok19:
+    // check 20
+    %t20_b = copy i32 1
+    %v20 = cuge i32 -1, %t20_b
+    %n20 = cne i1 %v20, 1
+    jnz %n20, @bad20, @ok20
+@bad20:
+    store i64 20, ptr(i64) %err
+    jmp @ok20
+@ok20:
+    // check 21
+    %t21_a = copy f64 1.5
+    %v21 = cslt f64 %t21_a, 2.5
+    %n21 = cne i1 %v21, 1
+    jnz %n21, @bad21, @ok21
+@bad21:
+    store i64 21, ptr(i64) %err
+    jmp @ok21
+@ok21:
+    // check 22
+    %t22_a = copy f64 1.5
+    %v22 = ceq f64 %t22_a, 1.5
+    %n22 = cne i1 %v22, 1
+    jnz %n22, @bad22, @ok22
+@bad22:
+    store i64 22, ptr(i64) %err
+    jmp @ok22
+@ok22:
+    // check 23
+    %t23_a = copy f32 3.0
+    %v23 = csge f32 %t23_a, 2.0
+    %n23 = cne i1 %v23, 1
+    jnz %n23, @bad23, @ok23
+@bad23:
+    store i64 23, ptr(i64) %err
+    jmp @ok23
+@ok23:
+    %r = load i64, ptr(i64) %err
+    ret i64 %r
+}

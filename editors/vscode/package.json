@@ -1,0 +1,55 @@
+{
+  "name": "sigma-lang",
+  "displayName": "Sigma Language",
+  "description": "Sigma language support: syntax highlighting and snippets for .sig and .sigs files.",
+  "version": "0.1.0",
+  "publisher": "sigma-lang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "keywords": [
+    "sigma",
+    "sig",
+    "systems",
+    "language"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "sigma",
+        "aliases": [
+          "Sigma",
+          "sigma"
+        ],
+        "extensions": [
+          ".sig",
+          ".sigs",
+          ".sigma"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/sig.svg",
+          "dark": "./icons/sig.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sigma",
+        "scopeName": "source.sigma",
+        "path": "./syntaxes/sigma.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "sigma",
+        "path": "./snippets/sigma.json"
+      }
+    ]
+  }
+}

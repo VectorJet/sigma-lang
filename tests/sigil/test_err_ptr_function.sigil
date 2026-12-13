@@ -1,0 +1,11 @@
+// S071: function pointers are not data pointers, even though both are words.
+func i64 @target() {
+@entry:
+    ret i64 42
+}
+func void @main() {
+@entry:
+    %fp = addr @target
+    %v = load i64, ptr(i64) %fp
+    ret void
+}

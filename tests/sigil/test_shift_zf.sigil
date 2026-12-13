@@ -1,0 +1,20 @@
+// amd64 branched on the flags of a shift by a variable count. A shift by
+// 0 leaves the flags alone, so the branch saw the compare before it:
+// (b < 128) >> (b < 128) is 0 for every b, yet b = 999 took the nonzero
+// side (docs/security/AUDIT.md). Exit 42.
+data @g = { i32 999 }
+
+pub func i32 @main() {
+@entry:
+    %p = addr @g
+    %b = load i32, ptr(i32) %p
+    %c = cslt i32 %b, 128
+    %z = zext bool %c to i32
+    %v = shr i32 %z, %z
+    %nz = cne i32 %v, 0
+    jnz %nz, @bad, @ok
+@bad:
+    ret i32 7
+@ok:
+    ret i32 42
+}

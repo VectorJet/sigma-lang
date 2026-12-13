@@ -1,0 +1,316 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/zork/genconcepts.sigs [--check] — generate sigma/zork/registry/concepts.reg
+ * from the book. Run from the repository root.
+ *
+ * `sig explain <concept>` answers from this registry: for each concept in
+ * tools/zork/concepts.list, the book section that defines it gives a title, the
+ * section's opening prose, its first table, its first Sigma example and the
+ * titles of its subsections. The prose is the book's own: change the book,
+ * then regenerate.
+ *
+ *   concept provenance
+ *   alias provenance root
+ *   book 5.8
+ *   title Pointer provenance tracking
+ *   text Sigma guarantees memory safety without runtime overhead, ...
+ *   row Provenance | Produced by | Root
+ *   code expr p = addr[x];
+ *   sub 5.9.1 Parameters that accept scoped pointers
+ *   see escape
+ *   end
+ *
+ * --check exits 1 when concepts.reg is stale instead of rewriting it.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+const OUT: str      = "sigma/zork/registry/concepts.reg";
+const MAX_TEXT: i64 = 700; // prose kept per concept (whole paragraphs)
+const MAX_CODE: i64 = 14;  // example lines kept
+const MAX_ROWS: i64 = 8;   // table rows kept
+
+const LIST: str = "tools/zork/concepts.list";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+// the i-th ';' field of a concepts.list row
+func field[row: str, i: i64] return[str] {
+    mut k  = 0;
+    mut at = 0;
+    over[q = 0 to slen[row]] {
+        if[q == slen[row] || row[q] == 59] {
+            if[k == i] {
+                return strings::trim[row[at until q] as str];
+            };
+            set k += 1;
+            set at = q + 1;
+        };
+    };
+    return "";
+}
+
+// is line a heading for section sec ("## 5.8 ..." or "### 5.9.1 ...")?
+// gives the title's offset in line, or -1 when not
+func heading_title[line: str, sec: str] return[i64] {
+    mut h = 0;
+    limit[h < slen[line] && line[h] == 35][h += 1] {};
+    if[h < 2 || h >= slen[line] || line[h] != 32] {
+        return 0 - 1;
+    };
+    expr rest = line[h + 1 until slen[line]] as str;
+    if[!strings::starts_with[rest, sec] || slen[rest] <= slen[sec] || rest[slen[sec]] != 32] {
+        return 0 - 1;
+    };
+    return h + 2 + slen[sec];
+}
+
+func heading_level[line: str] return[i64] {
+    mut h = 0;
+    limit[h < slen[line] && line[h] == 35][h += 1] {};
+    if[h >= slen[line] || line[h] != 32] {
+        return 0;
+    };
+    return h;
+}
+
+// markdown emphasis out (** and *), whitespace runs collapsed; backticks stay
+func plain[b: text::builder, s: str] return[i64!_] {
+    mut sp = false;
+    over[i = 0 until slen[s]] {
+        expr c = s[i];
+        if[c == 42] {
+            continue;
+        };
+        if[strings::is_space[c]] {
+            set sp = true;
+            continue;
+        };
+        if[sp] {
+            b.append[" "]?;
+        };
+        set sp = false;
+        b.append[s[i until i + 1] as str]?;
+    };
+    return Ok[0];
+}
+
+// the concept's record, from the section's heading on; "" when no heading
+func record[parts: str, name: str, sec: str, aliases: str, see: str] return[own str!_] {
+    mut out = text::builder_new[heap::default_allocator[]];
+    mut at  = 0;
+    limit[at < slen[parts]] {
+        expr e   = script::line_end[parts, at];
+        expr p   = parts[at until e] as str;
+        set at   = e + 1;
+        expr src = script::read[p]?;
+        expr s   = src[..];
+        mut q    = 0;
+        mut lvl  = 0;
+        limit[q < slen[s]] {
+            expr qe   = script::line_end[s, q];
+            expr line = s[q until qe] as str;
+            set q     = qe + 1;
+            expr to   = heading_title[line, sec];
+            if[to >= 0] {
+                expr t  = strings::trim[line[to until slen[line]] as str];
+                set lvl = heading_level[line];
+                out.append[text::join[["concept ", name, "\n"], ""]?[..]]?;
+                // aliases
+                mut a0 = 0;
+                over[k = 0 to slen[aliases]] {
+                    if[k == slen[aliases] || aliases[k] == 44] {
+                        expr al = strings::trim[aliases[a0 until k] as str];
+                        if[slen[al] > 0] {
+                            out.append[text::join[["alias ", al, "\n"], ""]?[..]]?;
+                        };
+                        set a0 = k + 1;
+                    };
+                };
+                out.append[text::join[["book ", sec, "\n"], ""]?[..]]?;
+                out.append[text::join[["title ", t, "\n"], ""]?[..]]?;
+                break;
+            };
+        };
+        if[lvl == 0] {
+            continue;
+        };
+        // the body: up to the next heading of the same or a higher level
+        mut ntext     = 0;
+        mut para      = text::builder_new[heap::default_allocator[]];
+        mut in_code   = false;
+        mut code_on   = false; // the first sigma block is being kept
+        mut code_n    = 0;
+        mut code_done = false;
+        mut rows      = 0;
+        mut rows_done = false;
+        mut in_table  = false;
+        mut subs      = text::builder_new[heap::default_allocator[]];
+        mut sub_seen  = false;
+        limit[q < slen[s]] {
+            expr qe   = script::line_end[s, q];
+            expr line = s[q until qe] as str;
+            set q     = qe + 1;
+            if[strings::starts_with[line, "```"]] {
+                if[in_code] {
+                    set in_code = false;
+                    if[code_on] {
+                        set code_on   = false;
+                        set code_done = true;
+                    };
+                } else {
+                    set in_code = true;
+                    if[!code_done && !sub_seen && strings::starts_with[line, "```sigma"]] {
+                        set code_on = true;
+                    };
+                };
+                continue;
+            };
+            if[in_code] {
+                if[code_on && code_n < MAX_CODE] {
+                    out.append[text::join[["code ", line, "\n"], ""]?[..]]?;
+                    set code_n += 1;
+                };
+                continue;
+            };
+            expr hl = heading_level[line];
+            if[hl > 0] {
+                if[hl <= lvl] {
+                    break;
+                };
+                set sub_seen = true;
+                if[hl == lvl + 1] {
+                    expr ht = strings::trim[line[hl + 1 until slen[line]] as str];
+                    subs.append[text::join[["sub ", ht, "\n"], ""]?[..]]?;
+                };
+                continue;
+            };
+            if[sub_seen] {
+                continue;
+            };
+            expr tl = strings::trim[line];
+            if[strings::starts_with[tl, "|"]] {
+                set in_table = true;
+                if[rows_done || rows >= MAX_ROWS || strings::starts_with[tl, "|---"] || strings::starts_with[tl, "| ---"]] {
+                    continue;
+                };
+                mut rb = text::builder_new[heap::default_allocator[]];
+                plain[rb, tl[1 until slen[tl] - 1] as str]?;
+                expr rt = rb.to_owned[]?;
+                out.append[text::join[["row ", strings::trim[rt[..]], "\n"], ""]?[..]]?;
+                set rows += 1;
+                continue;
+            };
+            if[in_table] {
+                set in_table  = false;
+                set rows_done = rows > 0;
+            };
+            if[slen[tl] == 0] {
+                // a paragraph ends
+                if[para.len > 0] {
+                    expr pt = para.to_owned[]?;
+                    if[ntext + slen[pt[..]] <= MAX_TEXT || ntext == 0] {
+                        out.append[text::join[["text ", pt[..], "\n"], ""]?[..]]?;
+                        set ntext += slen[pt[..]];
+                    } else {
+                        set ntext = MAX_TEXT + 1;
+                    };
+                    set para = text::builder_new[heap::default_allocator[]];
+                };
+                continue;
+            };
+            if[ntext > MAX_TEXT] {
+                continue;
+            };
+            if[para.len > 0] {
+                if[strings::starts_with[tl, "- "]] {
+                    // a list item starts its own line of the paragraph
+                    expr pt = para.to_owned[]?;
+                    out.append[text::join[["text ", pt[..], "\n"], ""]?[..]]?;
+                    set ntext += slen[pt[..]];
+                    set para = text::builder_new[heap::default_allocator[]];
+                } else {
+                    para.append[" "]?;
+                };
+            };
+            plain[para, tl]?;
+        };
+        if[para.len > 0 && ntext <= MAX_TEXT] {
+            expr pt = para.to_owned[]?;
+            out.append[text::join[["text ", pt[..], "\n"], ""]?[..]]?;
+        };
+        out.append[subs.to_owned[]?[..]]?;
+        mut s0 = 0;
+        over[k = 0 to slen[see]] {
+            if[k == slen[see] || see[k] == 44] {
+                expr sn = strings::trim[see[s0 until k] as str];
+                if[slen[sn] > 0] {
+                    out.append[text::join[["see ", sn, "\n"], ""]?[..]]?;
+                };
+                set s0 = k + 1;
+            };
+        };
+        out.append["end\n\n"]?;
+        return Ok[out.to_owned[]?];
+    };
+    io::eprint[[f"genconcepts: no section {sec} for {name} in the book\n"]];
+    return Err[1];
+}
+
+func generate[] return[own str!_] {
+    expr parts = script::files["docs/book/parts/*.md"]?;
+    mut out    = text::builder_new[heap::default_allocator[]];
+    out.append["# zork/registry/concepts.reg — `sig explain <concept>`. GENERATED, DO NOT EDIT.\n"]?;
+    out.append["#\n"]?;
+    out.append["# Regenerate with: sig run tools/zork/genconcepts.sigs (the concept list is there).\n"]?;
+    out.append["# Source: the book section named on each `book` line. To change a text, change the book.\n"]?;
+    out.append["#\n"]?;
+    out.append["# concept NAME / alias A / book SEC / title T / text P / row CELLS / code LINE /\n"]?;
+    out.append["# sub SEC TITLE / see NAME / end\n\n"]?;
+    expr cl = script::read[LIST]?;
+    expr cs = cl[..];
+    mut at  = 0;
+    limit[at < slen[cs]] {
+        expr e   = script::line_end[cs, at];
+        expr row = strings::trim[cs[at until e] as str];
+        set at   = e + 1;
+        if[slen[row] == 0 || row[0] == 35] {
+            continue;
+        };
+        expr r = record[parts[..], field[row, 0], field[row, 1], field[row, 2], field[row, 3]]?;
+        out.append[r[..]]?;
+    };
+    return Ok[out.to_owned[]?];
+}
+
+// a tree without the book: the checked-in registry is the source of truth
+if[!script::exists["docs/book/parts"]] {
+    if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--check"]] {
+        return 0;
+    };
+    io::eprint[[f"genconcepts: no book; {OUT} left as it is\n"]];
+    return 1;
+};
+
+expr txt = generate[]?;
+if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--check"]] {
+    if[!script::exists[OUT]] {
+        io::print[f"genconcepts: {OUT} is missing\n"];
+        return 1;
+    };
+    expr cur = script::read[OUT]?;
+    if[!strings::equal[cur[..], txt[..]]] {
+        io::print[f"genconcepts: {OUT} is stale\n"];
+        return 1;
+    };
+    return 0;
+};
+
+script::write[OUT, txt[..]]?;
+io::print[f"wrote {OUT}\n"];

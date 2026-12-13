@@ -1,0 +1,10 @@
+// Test sigIL program for parser testing
+type @Point = { i32, i32 };
+
+data @msg = { b "hello", b 0 };
+
+pub func i32 @main() {
+@entry:
+    %result = add i32 40, 2
+    ret i32 %result
+}

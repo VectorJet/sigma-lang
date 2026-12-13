@@ -1,0 +1,57 @@
+// Panic runtime for the chk ops on arm32 (Linux EABI), no libc: each hook
+// writes a diagnostic to stderr and exits with the Zork runtime error
+// digit (R001 -> 1, R002 -> 2, R003 -> 3, R008 -> 8, R013 -> 13) so tests
+// can assert which check fired. Syscalls by name, so the numbers come from
+// the target's table (write = 4, exit_group = 248). There are no panic
+// backtraces here: they use glibc's backtrace(), which a freestanding ARM
+// program does not have.
+
+data @msg_bounds = { b "Array index out of bounds\n" }
+
+pub func void @__panic_bounds() {
+@entry:
+    %p = addr @msg_bounds
+    %w = syscall write, i64 2, ptr(i64) %p, i64 26
+    %e = syscall exit_group, i64 1
+    ret void
+}
+
+data @msg_null = { b "Null pointer dereference\n" }
+
+pub func void @__panic_null() {
+@entry:
+    %p = addr @msg_null
+    %w = syscall write, i64 2, ptr(i64) %p, i64 25
+    %e = syscall exit_group, i64 2
+    ret void
+}
+
+data @msg_align = { b "Misaligned access\n" }
+
+pub func void @__panic_align() {
+@entry:
+    %p = addr @msg_align
+    %w = syscall write, i64 2, ptr(i64) %p, i64 18
+    %e = syscall exit_group, i64 8
+    ret void
+}
+
+data @msg_union = { b "Union tag mismatch\n" }
+
+pub func void @__panic_union() {
+@entry:
+    %p = addr @msg_union
+    %w = syscall write, i64 2, ptr(i64) %p, i64 19
+    %e = syscall exit_group, i64 3
+    ret void
+}
+
+data @msg_range = { b "Cast range check failed\n" }
+
+pub func void @__panic_range() {
+@entry:
+    %p = addr @msg_range
+    %w = syscall write, i64 2, ptr(i64) %p, i64 24
+    %e = syscall exit_group, i64 13
+    ret void
+}

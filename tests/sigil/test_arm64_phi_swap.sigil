@@ -1,0 +1,22 @@
+// Cyclic parallel-copy regression: the backedge swaps two phi values.
+
+func i32 @main() {
+@entry:
+    jmp @loop
+
+@loop:
+    %a = phi i32 @entry 1, @body %b
+    %b = phi i32 @entry 2, @body %a
+    %i = phi i32 @entry 0, @body %next
+    %done = ceq i32 %i, 1
+    jnz %done, @end, @body
+
+@body:
+    %next = add i32 %i, 1
+    jmp @loop
+
+@end:
+    %tens = mul i32 %a, 10
+    %answer = add i32 %tens, %b
+    ret i32 %answer
+}

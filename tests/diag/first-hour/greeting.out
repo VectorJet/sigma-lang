@@ -1,0 +1,11 @@
+[Zork][Semantic] error[S009]: Cannot mutate an immutable binding
+ --> tests/diag/first-hour/greeting.sig:7:9
+   |
+ 7 |     set name = "there";
+   |         ^^^^ 'name' is not declared mut
+   |
+   = because: name is str because of line 6: expr name = "world";
+   = why:  'name' is a string, was declared without mut at line 6, and cannot
+           change.
+   = fix:  Declare 'name' with mut where it is declared, if it needs to change.
+   = book: 8.6

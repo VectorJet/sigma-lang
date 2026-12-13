@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Fast checks only: keep commits cheap; the complete suite runs before push.
+set -euo pipefail
+
+git diff --cached --check
+
+# Generated binaries should stay out of source commits. The explicit opt-in
+# is useful for intentional binary fixtures; it does not disable whitespace
+# validation above.
+if [ "${ALLOW_BINARY:-0}" = 1 ]; then
+	exit 0
+fi
+
+skipped=()
+while IFS= read -r -d '' rec; do
+	# numstat -z: "<added>\t<deleted>\t<path>"; both counts are "-" for binary.
+	case $rec in
+		-$'\t'-$'\t'*) skipped+=("${rec#-$'\t'-$'\t'}") ;;
+	esac
+done < <(git diff --cached --numstat -z --diff-filter=AM)
+
+if [ ${#skipped[@]} -gt 0 ]; then
+	git reset -q HEAD -- "${skipped[@]}" 2>/dev/null ||
+		git rm -q --cached -- "${skipped[@]}"
+	echo "pre-commit: left out ${#skipped[@]} binary file(s):" >&2
+	printf '  %s\n' "${skipped[@]}" >&2
+fi

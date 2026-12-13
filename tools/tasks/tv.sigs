@@ -1,0 +1,39 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/tv.sigs — translation validation on real code (opt-in, not in
+ * make ci: it doubles sigil's time). sigld and the examples below compile,
+ * std included (--force), with SIGIL_VALIDATE=1; any pass result sigil
+ * rejects fails the task, with its "tv:" lines printed. The quick gate on
+ * sigil's own suite is sigil-validate.
+ *
+ *     build/sigc run tools/tasks/tv.sigs
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::process::cmd];
+use[tools::lib::check];
+
+script::set_echo[false];
+script::run[["mkdir", "-p", "build/tv"]]?;
+
+const SRCS: array[str, 4] = [
+    "sigma/sigld/main.sig",
+    "examples/apps/calculator.sig",
+    "examples/apps/brainfuck.sig",
+    "examples/apps/editor.sig",
+];
+over[i = 0 until 4] {
+    mut c = cmd::new[];
+    c.args_from[["env", "SIGIL_VALIDATE=1", "build/sigc", "-O2", "--force", "-o", "build/tv/prog", SRCS[i]]];
+    c.stdout["/dev/null"];
+    c.stderr["build/tv/real.txt"];
+    expr rc  = c.status[]?;
+    expr err = script::read["build/tv/real.txt"]?;
+    if[rc != 0 || check::grep[err[..], "rejected"]?] {
+        io::print[err[..]];
+        expr w = check::cat[[SRCS[i], ": sigil rejected a pass result (or the build failed)"]]?;
+        check::fail[w[..]]?;
+    };
+    io::print["PASS ", SRCS[i], "\n"];
+};

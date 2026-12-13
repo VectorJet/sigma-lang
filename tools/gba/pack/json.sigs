@@ -1,0 +1,136 @@
+/*
+ * tools/gba/pack/json.sigs — the report as a std::encoding::document tree,
+ * written the way Python's json.dump(obj, f, indent=2) writes it (keys in
+ * insertion order, ensure_ascii strings).
+ */
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[tools::gba::pack::core];
+
+export func obj[d: document::document] return[i64!_] {
+    return d.add_table[];
+}
+
+export func arr[d: document::document] return[i64!_] {
+    return d.add_array[];
+}
+
+// a key's value in a table: one of the helpers below for each kind
+export func put[d: document::document, o: i64, key: str, child: i64] return[i64!_] {
+    d.put_key[o, key, child]?;
+    return Ok[child];
+}
+
+export func put_int[d: document::document, o: i64, key: str, v: i64] return[i64!_] {
+    expr n = d.add_int[v]?;
+    d.put_key[o, key, n]?;
+    return Ok[n];
+}
+
+export func put_str[d: document::document, o: i64, key: str, v: str] return[i64!_] {
+    expr n = d.add_string[v]?;
+    d.put_key[o, key, n]?;
+    return Ok[n];
+}
+
+export func put_bool[d: document::document, o: i64, key: str, v: bool] return[i64!_] {
+    expr n = d.add_bool[v]?;
+    d.put_key[o, key, n]?;
+    return Ok[n];
+}
+
+export func put_obj[d: document::document, o: i64, key: str] return[i64!_] {
+    expr n = d.add_table[]?;
+    d.put_key[o, key, n]?;
+    return Ok[n];
+}
+
+export func put_arr[d: document::document, o: i64, key: str] return[i64!_] {
+    expr n = d.add_array[]?;
+    d.put_key[o, key, n]?;
+    return Ok[n];
+}
+
+// an array of ints
+export func put_ints[d: document::document, o: i64, key: str, v: vector::vector[i64]] return[i64!_] {
+    expr a = put_arr[d, o, key]?;
+    over[i = 0 until v.count[]] {
+        d.append[a, d.add_int[v.get[i]]?];
+    };
+    return Ok[a];
+}
+
+export func push_int[d: document::document, a: i64, v: i64] return[i64!_] {
+    expr n = d.add_int[v]?;
+    d.append[a, n];
+    return Ok[n];
+}
+
+export func push_str[d: document::document, a: i64, v: str] return[i64!_] {
+    expr n = d.add_string[v]?;
+    d.append[a, n];
+    return Ok[n];
+}
+
+export func push_obj[d: document::document, a: i64] return[i64!_] {
+    expr n = d.add_table[]?;
+    d.append[a, n];
+    return Ok[n];
+}
+
+func indent[b: text::builder, level: i64] return[i64!_] {
+    over[i = 0 until level * 2] {
+        b.append[" "]?;
+    };
+    return Ok[0];
+}
+
+export func dump[d: document::document, n: i64, b: text::builder, level: i64] return[i64!_] {
+    expr k = d.kind[n];
+    if[k == 0] {
+        b.append["null"]?;
+    } elif[k == 1] {
+        if[d.as_bool[n]] {
+            b.append["true"]?;
+        } else {
+            b.append["false"]?;
+        };
+    } elif[k == 2] {
+        b.append[core::cat[[d.as_int[n]]]?[..]]?;
+    } elif[k == 4] {
+        core::json_str[b, d.text_of[n]]?;
+    } elif[k == 5 || k == 6] {
+        mut open  = "[";
+        mut close = "]";
+        if[k == 6] {
+            set open  = "{";
+            set close = "}";
+        };
+        if[d.len[n] == 0] {
+            b.append[open]?;
+            b.append[close]?;
+            return Ok[0];
+        };
+        b.append[open]?;
+        b.append["\n"]?;
+        mut c     = d.first[n];
+        mut first = true;
+        limit[c >= 0][c = d.next[c]] {
+            if[!first] {
+                b.append[",\n"]?;
+            };
+            set first = false;
+            indent[b, level + 1]?;
+            if[k == 6] {
+                core::json_str[b, d.key_of[c]]?;
+                b.append[": "]?;
+            };
+            dump[d, c, b, level + 1]?;
+        };
+        b.append["\n"]?;
+        indent[b, level]?;
+        b.append[close]?;
+    };
+    return Ok[0];
+}

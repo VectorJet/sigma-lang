@@ -1,0 +1,7 @@
+// A script with top-level statements has no func main of its own.
+// expect-error: S114
+use[std::io];
+
+io::print["x\n"];
+func main[] {
+}

@@ -1,0 +1,14 @@
+// ptr(void) opaque pointer (book 28.1.2): a raw address with no
+// metadata. chk null accepts the typed ptr(void) form (28.4.10); the
+// opaque pointer must be bitcast to a typed pointer before loading.
+// exit 42.
+data @x = { i64 42 }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @x
+    chk null ptr(void) %p
+    %q = bitcast ptr(void) %p, ptr(i64)
+    %v = load i64, ptr(i64) %q
+    ret i64 %v
+}

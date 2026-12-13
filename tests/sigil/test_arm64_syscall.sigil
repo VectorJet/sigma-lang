@@ -1,0 +1,11 @@
+// Syscall op (book 29.10): Linux AArch64 write(2) via the sigIL syscall
+// instruction. Number in x8, args in x0..x5, result in x0. The test
+// program must print "Hi!" and exit with the byte count (3).
+data @msg = { b "Hi!" }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @msg
+    %n = syscall i64 64, i64 1, ptr(i64) %p, i64 3
+    ret i64 %n
+}

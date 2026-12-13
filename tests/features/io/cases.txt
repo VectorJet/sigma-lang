@@ -1,0 +1,8 @@
+io*
+out*
+println*
+eprint*
+diag_scan_slice
+diag_scan_str
+diag_scan_value
+diag_scan_text_literal

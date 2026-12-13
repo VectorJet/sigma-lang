@@ -1,0 +1,7 @@
+// S074: i7 and u8 both occupy one byte but are not the same type.
+func void @main() {
+@entry:
+    %p = alloca i7
+    store u8 7, ptr(i7) %p
+    ret void
+}

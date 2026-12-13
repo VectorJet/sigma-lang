@@ -1,0 +1,12 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/fe-libsig.sigs — libsig, the platform layer and std::fs on every target
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigc_test["tests/integration/libsig", ""]?;
+task::sigc_test["tests/integration/platform", ""]?;
+task::sigc_test["tests/integration/fs", ""]?;

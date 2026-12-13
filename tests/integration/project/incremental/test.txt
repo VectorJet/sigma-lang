@@ -1,0 +1,27 @@
+# the first build compiles every module
+write SIGMA.toml # isolated scratch project, not the repository root
+sigc main.sig -o main -t amd64 -v
+output sigc: box miss
+output sigc: main miss
+run main amd64 42
+# box[i64] is instantiated in a and in b, and linked once
+symbol-count main box.box.g.i64.get 1
+# nothing changed: every module is a cache hit
+sigc main.sig -o main -t amd64 -v
+no-output miss
+# a comment in box changes its source, not its interface: only box is
+# recompiled (book 18.12.2)
+touch box.sig
+sigc main.sig -o main -t amd64 -v
+output sigc: box miss
+output sigc: a hit
+output sigc: b hit
+output sigc: main hit
+run main amd64 42
+# a new declaration changes a's interface: a and main are recompiled, b is not
+write a.sig use[box from box];\nfunc from_a[] return[i64] {\n    expr b = box[i64][v = 40];\n    return b.get[];\n}\nfunc spare[] return[i64] {\n    return 0;\n}\n
+sigc main.sig -o main -t amd64 -v
+output sigc: a miss
+output sigc: b hit
+output sigc: main miss
+run main amd64 42

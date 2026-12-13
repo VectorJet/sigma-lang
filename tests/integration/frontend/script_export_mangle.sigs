@@ -1,0 +1,10 @@
+// Exports of .sigs modules are module API, not C symbols: two scripts (and
+// the root) may export the same name without a duplicate-symbol link error.
+// expect-out: helpers 1 2 3
+use[std::io];
+use[tests::integration::frontend::mods::scriptdup_a];
+use[tests::integration::frontend::mods::scriptdup_b];
+
+export func helper[] return[i64] { return 3; }
+
+io::print[f"helpers {scriptdup_a::helper[]} {scriptdup_b::helper[]} {helper[]}\n"];

@@ -1,0 +1,9 @@
+// test_lex_basic.sigil — basic sigIL function with arithmetic
+
+pub func i32 @main() {
+@entry:
+    %a = add i32 3, 4
+    %b = sub i32 %a, 1
+    %c = mul i32 %b, 2
+    ret i32 %c
+}

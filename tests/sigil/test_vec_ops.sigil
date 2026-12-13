@@ -1,0 +1,266 @@
+// Ch29 29.15: vec<T, N> and mask<N> instructions (lane-wise ops, splat,
+// extract/insert, shuffle, compare/select/any/all, load/store, phi, calls).
+// Exit 0 = all checks pass; K = check K failed.
+func vec<u16, 8> @twice(vec<u16, 8> %v) {
+@entry:
+    %r = add vec<u16, 8> %v, %v
+    ret vec<u16, 8> %r
+}
+
+// sum of lanes 0..3 of a running vector across a loop: a vector phi
+func i64 @loopsum(i64 %n) {
+@entry:
+    %z = splat vec<i64, 4> 0
+    %one0 = splat vec<i64, 4> 1
+    %one = insert vec<i64, 4> %one0, 2, 3
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @loop %i2
+    %acc = phi vec<i64, 4> @entry %z, @loop %acc2
+    %rot = shuffle vec<i64, 4> %acc, %acc, [1, 2, 3, 0]
+    %acc2 = add vec<i64, 4> %rot, %one
+    %i2 = add i64 %i, 1
+    %c = cslt i64 %i2, %n
+    jnz %c, @loop, @done
+@done:
+    %e0 = extract vec<i64, 4> %acc2, 0
+    %e1 = extract vec<i64, 4> %acc2, 1
+    %e2 = extract vec<i64, 4> %acc2, 2
+    %e3 = extract vec<i64, 4> %acc2, 3
+    %s0 = add i64 %e0, %e1
+    %s1 = add i64 %s0, %e2
+    %s2 = add i64 %s1, %e3
+    ret i64 %s2
+}
+
+pub func i64 @main() {
+@entry:
+    jmp @c1
+@c1:
+    %k1_a = splat vec<i32, 4> 40
+    %k1_b = splat vec<i32, 4> 2
+    %k1_c = add vec<i32, 4> %k1_a, %k1_b
+    %k1_e = extract vec<i32, 4> %k1_c, 3
+    %k1_bad = cne i32 %k1_e, 42
+    jnz %k1_bad, @f1, @c2
+@f1:
+    ret i64 1
+@c2:
+    %k2_z = splat vec<i32, 4> 0
+    %k2_z1 = insert vec<i32, 4> %k2_z, 7, 1
+    %k2_z2 = insert vec<i32, 4> %k2_z1, 9, 2
+    %k2_y = mul vec<i32, 4> %k2_z2, %k2_z2
+    %k2_e1 = extract vec<i32, 4> %k2_y, 1
+    %k2_e2 = extract vec<i32, 4> %k2_y, 2
+    %k2_e0 = extract vec<i32, 4> %k2_y, 0
+    %k2_s = add i32 %k2_e1, %k2_e2
+    %k2_s2 = add i32 %k2_s, %k2_e0
+    %k2_bad = cne i32 %k2_s2, 130
+    jnz %k2_bad, @f2, @c3
+@f2:
+    ret i64 2
+@c3:
+    %k3_a = splat vec<i8, 16> 127
+    %k3_one = splat vec<i8, 16> 1
+    %k3_c = add vec<i8, 16> %k3_a, %k3_one
+    %k3_e = extract vec<i8, 16> %k3_c, 15
+    %k3_bad = cne i8 %k3_e, -128
+    jnz %k3_bad, @f3, @c4
+@f3:
+    ret i64 3
+@c4:
+    %k4_a = splat vec<u8, 8> 3
+    %k4_n = splat vec<u8, 8> 9
+    %k4_c = shl vec<u8, 8> %k4_a, %k4_n
+    %k4_e = extract vec<u8, 8> %k4_c, 5
+    %k4_bad = cne u8 %k4_e, 6
+    jnz %k4_bad, @f4, @c5
+@f4:
+    ret i64 4
+@c5:
+    %k5_a = splat vec<i16, 8> -16
+    %k5_n = splat vec<i16, 8> 2
+    %k5_l = shr vec<i16, 8> %k5_a, %k5_n
+    %k5_r = sar vec<i16, 8> %k5_a, %k5_n
+    %k5_el = extract vec<i16, 8> %k5_l, 0
+    %k5_er = extract vec<i16, 8> %k5_r, 7
+    %k5_wl = sext i16 %k5_el to i64
+    %k5_wr = sext i16 %k5_er to i64
+    %k5_d = sub i64 %k5_wl, %k5_wr
+    %k5_bad = cne i64 %k5_d, 16384
+    jnz %k5_bad, @f5, @c6
+@f5:
+    ret i64 5
+@c6:
+    %k6_a = splat vec<u8, 4> 200
+    %k6_b0 = splat vec<u8, 4> 100
+    %k6_b = insert vec<u8, 4> %k6_b0, 250, 2
+    %k6_m = cugt vec<u8, 4> %k6_a, %k6_b
+    %k6_r = select vec<u8, 4> %k6_m, %k6_a, %k6_b
+    %k6_e2 = extract vec<u8, 4> %k6_r, 2
+    %k6_e0 = extract vec<u8, 4> %k6_r, 0
+    %k6_any = any mask<4> %k6_m
+    %k6_all = all mask<4> %k6_m
+    %k6_x = zext u8 %k6_e2 to i64
+    %k6_y = zext u8 %k6_e0 to i64
+    %k6_s = add i64 %k6_x, %k6_y
+    %k6_bad0 = cne i64 %k6_s, 450
+    %k6_bad1 = cne i1 %k6_any, 1
+    %k6_bad2 = cne i1 %k6_all, 0
+    %k6_o = or i1 %k6_bad0, %k6_bad1
+    %k6_bad = or i1 %k6_o, %k6_bad2
+    jnz %k6_bad, @f6, @c7
+@f6:
+    ret i64 6
+@c7:
+    %k7_a = splat vec<i8, 4> -1
+    %k7_b = splat vec<i8, 4> 1
+    %k7_ms = cslt vec<i8, 4> %k7_a, %k7_b
+    %k7_mu = cult vec<i8, 4> %k7_a, %k7_b
+    %k7_s = all mask<4> %k7_ms
+    %k7_u = any mask<4> %k7_mu
+    %k7_t = xor i1 %k7_s, %k7_u
+    %k7_bad = cne i1 %k7_t, 1
+    jnz %k7_bad, @f7, @c8
+@f7:
+    ret i64 7
+@c8:
+    %k8_a = splat vec<f32, 7> 1.5
+    %k8_b = splat vec<f32, 7> 4.0
+    %k8_c = mul vec<f32, 7> %k8_a, %k8_b
+    %k8_d = div vec<f32, 7> %k8_c, %k8_b
+    %k8_e = sub vec<f32, 7> %k8_c, %k8_d
+    %k8_n = neg vec<f32, 7> %k8_e
+    %k8_x = extract vec<f32, 7> %k8_n, 6
+    %k8_bad = cne f32 %k8_x, -4.5
+    jnz %k8_bad, @f8, @c9
+@f8:
+    ret i64 8
+@c9:
+    %k9_a0 = splat vec<f64, 2> 1.0
+    %k9_a = insert vec<f64, 2> %k9_a0, 3.0, 1
+    %k9_b = splat vec<f64, 2> 2.0
+    %k9_m = cslt vec<f64, 2> %k9_a, %k9_b
+    %k9_r = select vec<f64, 2> %k9_m, %k9_a, %k9_b
+    %k9_x = extract vec<f64, 2> %k9_r, 0
+    %k9_y = extract vec<f64, 2> %k9_r, 1
+    %k9_s = add f64 %k9_x, %k9_y
+    %k9_bad = cne f64 %k9_s, 3.0
+    jnz %k9_bad, @f9, @c10
+@f9:
+    ret i64 9
+@c10:
+    %k10_a0 = splat vec<i32, 4> 0
+    %k10_a1 = insert vec<i32, 4> %k10_a0, 1, 1
+    %k10_a2 = insert vec<i32, 4> %k10_a1, 2, 2
+    %k10_a = insert vec<i32, 4> %k10_a2, 3, 3
+    %k10_b = splat vec<i32, 4> 10
+    %k10_s = shuffle vec<i32, 4> %k10_a, %k10_b, [3, 4, 1]
+    %k10_e0 = extract vec<i32, 3> %k10_s, 0
+    %k10_e1 = extract vec<i32, 3> %k10_s, 1
+    %k10_e2 = extract vec<i32, 3> %k10_s, 2
+    %k10_m0 = mul i32 %k10_e0, 100
+    %k10_m1 = mul i32 %k10_e1, 10
+    %k10_t = add i32 %k10_m0, %k10_m1
+    %k10_t2 = add i32 %k10_t, %k10_e2
+    %k10_bad = cne i32 %k10_t2, 401
+    jnz %k10_bad, @f10, @c11
+@f10:
+    ret i64 10
+@c11:
+    %k11_arr = alloca [i64 x 6]
+    %k11_p0 = elem ptr([i64 x 6]) %k11_arr, i64 0
+    store i64 5, ptr(i64) %k11_p0
+    %k11_p1 = elem ptr([i64 x 6]) %k11_arr, i64 1
+    store i64 6, ptr(i64) %k11_p1
+    %k11_p2 = elem ptr([i64 x 6]) %k11_arr, i64 2
+    store i64 7, ptr(i64) %k11_p2
+    %k11_vp = bitcast ptr(i64) %k11_p0 to ptr(vec<i64, 3>)
+    %k11_v = load vec<i64, 3>, ptr(vec<i64, 3>) %k11_vp
+    %k11_w = add vec<i64, 3> %k11_v, %k11_v
+    %k11_p3 = elem ptr([i64 x 6]) %k11_arr, i64 3
+    %k11_wp = bitcast ptr(i64) %k11_p3 to ptr(vec<i64, 3>)
+    store vec<i64, 3> %k11_w, ptr(vec<i64, 3>) %k11_wp
+    %k11_q = elem ptr([i64 x 6]) %k11_arr, i64 5
+    %k11_r = load i64, ptr(i64) %k11_q
+    %k11_bad = cne i64 %k11_r, 14
+    jnz %k11_bad, @f11, @c12
+@f11:
+    ret i64 11
+@c12:
+    %k12_a = splat vec<u16, 8> 21
+    %k12_r = call vec<u16, 8> @twice(vec<u16, 8> %k12_a)
+    %k12_e = extract vec<u16, 8> %k12_r, 4
+    %k12_bad = cne u16 %k12_e, 42
+    jnz %k12_bad, @f12, @c13
+@f12:
+    ret i64 12
+@c13:
+    %k13_a = splat vec<u32, 4> 4000000000
+    %k13_b = splat vec<u32, 4> 7
+    %k13_q = udiv vec<u32, 4> %k13_a, %k13_b
+    %k13_r = urem vec<u32, 4> %k13_a, %k13_b
+    %k13_eq = extract vec<u32, 4> %k13_q, 0
+    %k13_er = extract vec<u32, 4> %k13_r, 3
+    %k13_bq = cne u32 %k13_eq, 571428571
+    %k13_br = cne u32 %k13_er, 3
+    %k13_x = splat vec<i32, 4> -7
+    %k13_y = splat vec<i32, 4> 2
+    %k13_d = div vec<i32, 4> %k13_x, %k13_y
+    %k13_m = rem vec<i32, 4> %k13_x, %k13_y
+    %k13_ed = extract vec<i32, 4> %k13_d, 1
+    %k13_em = extract vec<i32, 4> %k13_m, 2
+    %k13_bd = cne i32 %k13_ed, -3
+    %k13_bm = cne i32 %k13_em, -1
+    %k13_o1 = or i1 %k13_bq, %k13_br
+    %k13_o2 = or i1 %k13_bd, %k13_bm
+    %k13_bad = or i1 %k13_o1, %k13_o2
+    jnz %k13_bad, @f13, @c14
+@f13:
+    ret i64 13
+@c14:
+    %k14_a = splat vec<i64, 4> 5
+    %k14_b0 = splat vec<i64, 4> 5
+    %k14_b = insert vec<i64, 4> %k14_b0, 6, 0
+    %k14_eq = ceq vec<i64, 4> %k14_a, %k14_b
+    %k14_ne = not mask<4> %k14_eq
+    %k14_both = and mask<4> %k14_eq, %k14_ne
+    %k14_either = or mask<4> %k14_eq, %k14_ne
+    %k14_x = xor mask<4> %k14_eq, %k14_ne
+    %k14_n1 = any mask<4> %k14_both
+    %k14_a1 = all mask<4> %k14_either
+    %k14_a2 = all mask<4> %k14_x
+    %k14_c1 = cne i1 %k14_n1, 0
+    %k14_c2 = cne i1 %k14_a1, 1
+    %k14_c3 = cne i1 %k14_a2, 1
+    %k14_o = or i1 %k14_c1, %k14_c2
+    %k14_bad = or i1 %k14_o, %k14_c3
+    jnz %k14_bad, @f14, @c15
+@f14:
+    ret i64 14
+@c15:
+    %k15_a = splat vec<i16, 4> 12
+    %k15_n = not vec<i16, 4> %k15_a
+    %k15_g = neg vec<i16, 4> %k15_a
+    %k15_b = splat vec<i16, 4> 10
+    %k15_x = and vec<i16, 4> %k15_a, %k15_b
+    %k15_y = or vec<i16, 4> %k15_a, %k15_b
+    %k15_z = xor vec<i16, 4> %k15_x, %k15_y
+    %k15_en = extract vec<i16, 4> %k15_n, 0
+    %k15_eg = extract vec<i16, 4> %k15_g, 1
+    %k15_ez = extract vec<i16, 4> %k15_z, 2
+    %k15_s1 = add i16 %k15_en, %k15_eg
+    %k15_s2 = add i16 %k15_s1, %k15_ez
+    %k15_bad = cne i16 %k15_s2, -19
+    jnz %k15_bad, @f15, @c16
+@f15:
+    ret i64 15
+@c16:
+    %k16_s = call i64 @loopsum(i64 8)
+    %k16_bad = cne i64 %k16_s, 40
+    jnz %k16_bad, @f16, @c17
+@f16:
+    ret i64 16
+@c17:
+    ret i64 0
+}

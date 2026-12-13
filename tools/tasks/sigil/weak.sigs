@@ -1,0 +1,29 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/weak.sigs — weak func linkage across objects (book
+ * 29.3): two objects define the same weak func; sigld links one (exit 12).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing weak func linkage across objects (book 29.3)"];
+const TS: array[str, 3] = ["amd64", "arm64", "rv64"];
+over[i = 0 until 3] {
+    expr t = TS[i];
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        continue;
+    };
+    expr a   = check::cat[["build/weak_a_", t, ".s"]]?;
+    expr b   = check::cat[["build/weak_b_", t, ".s"]]?;
+    expr exe = check::cat[["build/weak_", t]]?;
+    sigil::emit[["-t", sigil::tname[t], "tests/sigil/test_weak_a.sigil"], a[..]]?;
+    sigil::emit[["-t", sigil::tname[t], "tests/sigil/test_weak_b.sigil"], b[..]]?;
+    sigil::link[t, [a[..], b[..]], exe[..], sigil::LIBC]?;
+    sigil::expect_exit[t, [exe[..]], 12, check::cat[["weak on ", t]]?[..]]?;
+};
+
+io::print["OK: weak funcs link once on amd64, arm64, rv64\n"];

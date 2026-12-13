@@ -1,0 +1,20 @@
+// Book 28.8: halt on the bounds-fail path, return on the ok path.
+// The index is a runtime value (loaded from data) so the @fail block
+// survives constant folding; idx=0 < 10 so the ok path runs and exits 10.
+// The backend must still emit the trap (ud2/brk #1000/ebreak) for @fail.
+data @idx = { i64 0 }
+data @arr = { i64 10, i64 20, i64 30 }
+pub func i64 @main() {
+@entry:
+    %i = load i64, ptr(i64) @idx
+    %neg = cslt i64 %i, 0
+    %ge = csge i64 %i, 10
+    %bad = or i1 %neg, %ge
+    jnz %bad, @fail, @ok
+@fail:
+    halt
+@ok:
+    %elem_ptr = elem ptr([i64 x 3]) @arr, i64 %i
+    %val = load i64, ptr(i64) %elem_ptr
+    ret i64 %val
+}

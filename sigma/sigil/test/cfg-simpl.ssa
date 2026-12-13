@@ -1,0 +1,93 @@
+# Single-predecessor branch folded from a range constrained by its incoming
+# edge: x < 10 makes x + 1 unconditionally nonzero.
+export
+function w $cfg_range(w %x) {
+@entry
+	%less =w cultw %x, 10
+	jnz %less, @small, @large
+@small
+	%plus =w add %x, 1
+	jnz %plus, @good, @bad
+@good
+	ret 11
+@bad
+	ret 22
+@large
+	ret 33
+}
+
+# Constant condition in a single-predecessor block.
+export
+function w $cfg_const() {
+@entry
+	jmp @gate
+@gate
+	%zero =w copy 0
+	jnz %zero, @bad, @good
+@good
+	ret 17
+@bad
+	ret 29
+}
+
+# A conditional edge through an empty jump-only trampoline.
+export
+function w $cfg_thread(w %x) {
+@entry
+	%less =w cultw %x, 10
+	jnz %less, @edge, @no
+@edge
+	jmp @yes
+@yes
+	ret 41
+@no
+	ret 42
+}
+
+# Threading both edges to one join is safe when the phi inputs agree.
+export
+function w $cfg_thread_same(w %x) {
+@entry
+	%less =w cultw %x, 10
+	jnz %less, @left, @right
+@left
+	jmp @join
+@right
+	jmp @join
+@join
+	%v =w phi @left 51, @right 51
+	ret %v
+}
+
+# The second edge must not be threaded when it would merge distinct phi
+# values from the same source block.
+export
+function w $cfg_thread_diff(w %x) {
+@entry
+	%less =w cultw %x, 10
+	jnz %less, @left, @right
+@left
+	jmp @join
+@right
+	jmp @join
+@join
+	%v =w phi @left 61, @right 62
+	ret %v
+}
+
+# >>> driver
+# extern int cfg_range(unsigned);
+# extern int cfg_const(void);
+# extern int cfg_thread(unsigned);
+# extern int cfg_thread_same(unsigned);
+# extern int cfg_thread_diff(unsigned);
+# int main(void) {
+#   if (cfg_range(0) != 11 || cfg_range(9) != 11
+#   || cfg_range(10) != 33 || cfg_range(0xffffffffu) != 33) return 1;
+#   if (cfg_const() != 17) return 2;
+#   if (cfg_thread(0) != 41 || cfg_thread(10) != 42) return 3;
+#   if (cfg_thread_same(0) != 51 || cfg_thread_same(10) != 51) return 4;
+#   if (cfg_thread_diff(0) != 61 || cfg_thread_diff(10) != 62) return 5;
+#   return 0;
+# }
+# <<<

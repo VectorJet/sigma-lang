@@ -1,0 +1,10 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/olevels.sigs — the fixtures again at -O0 and -O1, where
+ * QBE's fold pass is gated off and constants reach instruction selection
+ * unfolded (book 29.12).
+ */
+caps[fs, proc, env];
+use[std::script];
+
+script::run[["build/sigc", "run", "tools/tasks/sigil/fixtures.sigs", "olevels"]]?;

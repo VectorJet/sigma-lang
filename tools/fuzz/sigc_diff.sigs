@@ -1,0 +1,478 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/fuzz/sigc_diff.sigs SIGC OUTDIR RUNS SEED [TARGET] — sigc
+ * differential fuzzer (docs/security/AUDIT.md, item 15).
+ *
+ * Random Sigma programs: checked and wrapping arithmetic on i64/i32/u32/u8/
+ * u64, checked and truncating casts, array indexing (in and out of range),
+ * shifts, division, branches and bounded loops, on inputs read from mutable
+ * globals. Each is compiled with sigc at -O0 and -O2; stdout, the first
+ * diagnostic code and the exit code must agree (a trap at -O0 is the same
+ * trap at -O2). TARGET is a sigc -t name (default: the host); amd64 / rv64
+ * run under qemu. The draws are Python's random.seed(SEED) stream.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[std::num::bigint];
+use[tools::lib::pyrandom];
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func eq[a: str, b: str] return[bool] {
+    return strings::equal[a, b];
+}
+
+func ty_name[i: i64] return[str] {
+    return ["i64", "i32", "u32", "u8", "u64"][i];
+}
+
+func ty_index[t: str] return[i64] {
+    over[i = 0 until 5] {
+        if[eq[ty_name[i], t]] {
+            return i;
+        };
+    };
+    return 0;
+}
+
+func ty_width[t: str] return[i64] {
+    return [64, 32, 32, 8, 64][ty_index[t]];
+}
+
+func ty_signed[t: str] return[bool] {
+    return [true, true, false, false, false][ty_index[t]];
+}
+
+func item[list: str, i: i64] return[str] {
+    mut at = 0;
+    over[k = 0 until i] {
+        set at = script::line_end[list, at] + 1;
+    };
+    return list[at until script::line_end[list, at]] as str;
+}
+
+func count[list: str] return[i64] {
+    return strings::count_byte[list, 10];
+}
+
+func has[list: str, v: str] return[bool] {
+    over[i = 0 until count[list]] {
+        if[eq[item[list, i], v]] {
+            return true;
+        };
+    };
+    return false;
+}
+
+store g_state {
+    mut rng:      pyrandom::mt;
+    mut vars:     script::table; // type -> list of names
+    mut k:        i64;
+    mut lines:    text::builder;
+    mut counters: own str;       // list
+}
+
+// an edge value of type t, as decimal
+func edge[g: g_state, t: str] return[own str!_] {
+    expr w = ty_width[t];
+    mut lo = bigint::from_i64[0];
+    mut hi = bigint::ones[w];
+    if[ty_signed[t]] {
+        set lo = bigint::neg[bigint::pow2[w - 1]];
+        set hi = bigint::ones[w - 1];
+    };
+    expr cands = [0, 1, 2, 3, 7, 8, 31, 63, 127, 128, 255];
+    mut ok = text::builder_new[heap::default_allocator[]];
+    mut n  = 0;
+    over[i = 0 until 11] {
+        expr v = bigint::from_i64[cands[i]];
+        if[bigint::cmp[v, lo] >= 0 && bigint::cmp[v, hi] <= 0] {
+            ok.append[bigint::to_str[v]?[..]]?;
+            ok.append["\n"]?;
+            set n += 1;
+        };
+    };
+    expr more = [
+        hi, bigint::sub[hi, bigint::from_i64[1]], lo, bigint::add[lo, bigint::from_i64[1]],
+        bigint::div_floor[bigint::add[hi, lo], bigint::from_i64[2]]?,
+    ];
+    over[i = 0 until 5] {
+        expr v = more[i];
+        if[bigint::cmp[v, lo] >= 0 && bigint::cmp[v, hi] <= 0] {
+            ok.append[bigint::to_str[v]?[..]]?;
+            ok.append["\n"]?;
+            set n += 1;
+        };
+    };
+    expr list = ok.to_owned[]?;
+    return Ok[text::concat[item[list[..], pyrandom::below[g.rng, n]], ""]?];
+}
+
+func lit[g: g_state, t: str] return[own str!_] {
+    expr v = edge[g, t]?;
+    if[!strings::starts_with[v[..], "-"]] {
+        return Ok[cat[["(", v[..], " as ", t, ")"]]?];
+    };
+    if[!eq[v[..], "-9223372036854775808"]] {
+        return Ok[cat[["((0 - ", v[1 until strings::len[v[..]]] as str, ") as ", t, ")"]]?];
+    };
+    return Ok[cat[["((-4611686018427387904 as ", t, ") * 2)"]]?];
+}
+
+func fresh[g: g_state] return[own str!_] {
+    set g.k += 1;
+    return Ok[cat[["v", script::pad_num[g.k, 0]?[..]]]?];
+}
+
+func add_var[g: g_state, t: str, v: str] return[i64!_] {
+    expr cur = g.vars.get[t];
+    expr nw  = cat[[cur, v, "\n"]]?;
+    g.vars.put[t, nw[..]]?;
+    return Ok[0];
+}
+
+func pick_ty[g: g_state] return[str] {
+    return ty_name[pyrandom::below[g.rng, 5]];
+}
+
+func expr_of[g: g_state, t: str, d: i64] return[own str!_] {
+    expr r = pyrandom::random[g.rng];
+    if[d > 3 || r < 0.25] {
+        expr vs = g.vars.get[t];
+        if[count[vs] > 0 && pyrandom::random[g.rng] < 0.7] {
+            return Ok[text::concat[item[vs, pyrandom::below[g.rng, count[vs]]], ""]?];
+        };
+        return lit[g, t];
+    };
+    if[r < 0.55] {
+        expr opn = ["+", "-", "*", "+%", "-%", "*%", "&", "|", "^", "/", "%"][pyrandom::below[g.rng, 11]];
+        expr a   = expr_of[g, t, d + 1]?;
+        expr b   = expr_of[g, t, d + 1]?;
+        return Ok[cat[["(", a[..], " ", opn, " ", b[..], ")"]]?];
+    };
+    if[r < 0.65] {
+        expr w       = ty_width[t];
+        mut cnt = expr_of[g, "u32", d + 1]?;
+        if[pyrandom::random[g.rng] < 0.8] {
+            set cnt = cat[["(", cnt[..], " & ", script::pad_num[w - 1, 0]?[..], ")"]]?;
+        };
+        expr a   = expr_of[g, t, d + 1]?;
+        expr opn = [">>", "<<"][pyrandom::below[g.rng, 2]];
+        return Ok[cat[["(", a[..], " ", opn, " ", cnt[..], ")"]]?];
+    };
+    if[r < 0.85] {
+        // another type, then as or a truncating cast
+        mut others = text::builder_new[heap::default_allocator[]];
+        over[i = 0 until 5] {
+            if[!eq[ty_name[i], t]] {
+                others.append[ty_name[i]]?;
+                others.append["\n"]?;
+            };
+        };
+        expr ol   = others.to_owned[]?;
+        expr u    = text::concat[item[ol[..], pyrandom::below[g.rng, 4]], ""]?;
+        expr kind = ["as", "trunc"][pyrandom::below[g.rng, 2]];
+        expr x    = expr_of[g, u[..], d + 1]?;
+        if[eq[kind, "as"]] {
+            return Ok[cat[["(", x[..], " as ", t, ")"]]?];
+        };
+        return Ok[cat[["(", x[..], " as[truncate, ", t, "])"]]?];
+    };
+    if[r < 0.95 && eq[t, "i64"]] {
+        mut idx = expr_of[g, "i64", d + 1]?;
+        if[pyrandom::random[g.rng] < 0.8] {
+            set idx = cat[["(", idx[..], " & 7)"]]?;
+        };
+        return Ok[cat[["arr[", idx[..], "]"]]?];
+    };
+    return lit[g, t];
+}
+
+func cond[g: g_state] return[own str!_] {
+    expr t   = pick_ty[g];
+    expr a   = expr_of[g, t, 2]?;
+    expr opn = ["<", "<=", ">", ">=", "==", "!="][pyrandom::below[g.rng, 6]];
+    expr b   = expr_of[g, t, 2]?;
+    return Ok[cat[[a[..], " ", opn, " ", b[..]]]?];
+}
+
+// all the variable lists, as one text (for saving and restoring)
+func save_vars[g: g_state] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until 5] {
+        b.append[script::replace[g.vars.get[ty_name[i]], "\n", "\x1f"]?[..]]?;
+        b.append["\n"]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func restore_vars[g: g_state, s: str] return[i64!_] {
+    over[i = 0 until 5] {
+        expr l = script::replace[item[s, i], "\x1f", "\n"]?;
+        g.vars.put[ty_name[i], l[..]]?;
+    };
+    return Ok[0];
+}
+
+func indent[ind: i64] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until ind] {
+        b.append["    "]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func emit[g: g_state, l: str] return[i64!_] {
+    g.lines.append[l]?;
+    g.lines.append["\n"]?;
+    return Ok[0];
+}
+
+func stmt[g: g_state, ind: i64, d: i64] return[i64!_] {
+    expr r = pyrandom::random[g.rng];
+    expr p = indent[ind]?;
+    if[r < 0.5 || d > 2] {
+        expr t = pick_ty[g];
+        expr v = fresh[g]?;
+        expr e = expr_of[g, t, 0]?;
+        expr l = cat[[p[..], "mut ", v[..], ": ", t, " = ", e[..], ";"]]?;
+        emit[g, l[..]]?;
+        add_var[g, t, v[..]]?;
+    } elif[r < 0.65] {
+        // a type with variables (or i64)
+        mut withv = text::builder_new[heap::default_allocator[]];
+        mut nw    = 0;
+        over[i = 0 until 5] {
+            if[count[g.vars.get[ty_name[i]]] > 0] {
+                withv.append[ty_name[i]]?;
+                withv.append["\n"]?;
+                set nw += 1;
+            };
+        };
+        mut t = text::concat["i64", ""]?;
+        if[nw > 0] {
+            expr wl = withv.to_owned[]?;
+            set t = text::concat[item[wl[..], pyrandom::below[g.rng, nw]], ""]?;
+        };
+        expr vs = g.vars.get[t[..]];
+        if[count[vs] == 0] {
+            return Ok[0];
+        };
+        // never a loop counter: the loop would not end
+        mut tg = text::builder_new[heap::default_allocator[]];
+        mut nt = 0;
+        over[i = 0 until count[vs]] {
+            if[!has[g.counters[..], item[vs, i]]] {
+                tg.append[item[vs, i]]?;
+                tg.append["\n"]?;
+                set nt += 1;
+            };
+        };
+        if[nt == 0] {
+            return Ok[0];
+        };
+        expr tl = tg.to_owned[]?;
+        expr v  = item[tl[..], pyrandom::below[g.rng, nt]];
+        expr e  = expr_of[g, t[..], 0]?;
+        expr l  = cat[[p[..], "set ", v, " = ", e[..], ";"]]?;
+        emit[g, l[..]]?;
+    } elif[r < 0.75] {
+        expr i = expr_of[g, "i64", 2]?;
+        expr e = expr_of[g, "i64", 2]?;
+        expr l = cat[[p[..], "set arr[(", i[..], ") & 7] = ", e[..], ";"]]?;
+        emit[g, l[..]]?;
+    } elif[r < 0.9] {
+        expr saved = save_vars[g]?;
+        expr c     = cond[g]?;
+        expr l1    = cat[[p[..], "if[", c[..], "] {"]]?;
+        emit[g, l1[..]]?;
+        over[k = 0 until pyrandom::randint[g.rng, 1, 3]] {
+            stmt[g, ind + 1, d + 1]?;
+        };
+        restore_vars[g, saved[..]]?;
+        expr l2 = cat[[p[..], "} else {"]]?;
+        emit[g, l2[..]]?;
+        over[k = 0 until pyrandom::randint[g.rng, 1, 3]] {
+            stmt[g, ind + 1, d + 1]?;
+        };
+        restore_vars[g, saved[..]]?;
+        expr l3 = cat[[p[..], "};"]]?;
+        emit[g, l3[..]]?;
+    } else {
+        expr saved = save_vars[g]?;
+        expr c     = fresh[g]?;
+        expr l1    = cat[[p[..], "mut ", c[..], ": i64 = 0;"]]?;
+        emit[g, l1[..]]?;
+        expr bound = script::pad_num[pyrandom::randint[g.rng, 1, 9], 0]?;
+        expr l2    = cat[[p[..], "limit[", c[..], " < ", bound[..], "][", c[..], " += 1] {"]]?;
+        emit[g, l2[..]]?;
+        add_var[g, "i64", c[..]]?;
+        set g.counters = cat[[g.counters[..], c[..], "\n"]]?;
+        over[k = 0 until pyrandom::randint[g.rng, 1, 3]] {
+            stmt[g, ind + 1, d + 1]?;
+        };
+        restore_vars[g, saved[..]]?;
+        expr l3 = cat[[p[..], "};"]]?;
+        emit[g, l3[..]]?;
+    };
+    return Ok[0];
+}
+
+func program[g: g_state] return[own str!_] {
+    set g.vars = script::table_new[];
+    over[i = 0 until 5] {
+        g.vars.put[ty_name[i], ""]?;
+    };
+    set g.k        = 0;
+    set g.lines    = text::builder_new[heap::default_allocator[]];
+    set g.counters = text::concat["", ""]?;
+    mut o = text::builder_new[heap::default_allocator[]];
+    o.append["use[std::io];\n"]?;
+    over[i = 0 until 5] {
+        expr t = ty_name[i];
+        expr l = lit[g, t]?;
+        expr s = cat[["mut G_", t, ": ", t, " = ", l[..], ";\n"]]?;
+        o.append[s[..]]?;
+    };
+    o.append["func f[] {\n    mut arr: array[i64, 8];\n    mut z: i64 = 0;\n    limit[z < 8][z += 1] { set arr[z] = z * 5 - 9; };\n"]?;
+    over[i = 0 until 5] {
+        expr t = ty_name[i];
+        expr v = fresh[g]?;
+        expr l = cat[["    mut ", v[..], ": ", t, " = G_", t, ";"]]?;
+        emit[g, l[..]]?;
+        add_var[g, t, v[..]]?;
+    };
+    over[k = 0 until pyrandom::randint[g.rng, 4, 12]] {
+        stmt[g, 1, 0]?;
+    };
+    expr body = g.lines.to_owned[]?;
+    o.append[body[..]]?;
+    over[i = 0 until 5] {
+        expr vs = g.vars.get[ty_name[i]];
+        expr n  = count[vs];
+        mut from = n - 3;
+        if[from < 0] {
+            set from = 0;
+        };
+        over[k = from until n] {
+            expr v = item[vs, k];
+            expr l = cat[["    io::println[[\"", v, " \", ", v, "]];\n"]]?;
+            o.append[l[..]]?;
+        };
+    };
+    o.append["    io::println[[\"arr \", arr[0], \" \", arr[3], \" \", arr[7]]];\n}\nfunc main[] {\n    f[];\n}\n"]?;
+    return Ok[o.to_owned[]?];
+}
+
+// compile at -O o and run: "compile CODE", "timeout", or "ran" + output
+func run_at[sigc: str, outdir: str, tgt: str, src: str, o: str, re: regex::regex, m: regex::captures] return[own str!_] {
+    expr p   = cat[[outdir, "/w0.sig"]]?;
+    script::write[p[..], src]?;
+    expr exe = cat[[outdir, "/w0_", o]]?;
+    expr ol  = cat[["-O", o]]?;
+    mut c = cmd::new[];
+    c.args_from[[sigc, "w0.sig", ol[..], "-o", exe[strings::len[outdir] + 1 until strings::len[exe[..]]] as str]];
+    if[strings::len[tgt] > 0] {
+        c.args_from[["-t", tgt]];
+    };
+    c.cwd[outdir];
+    expr errp = cat[[outdir, "/err.txt"]]?;
+    c.stdout["/dev/null"];
+    c.stderr[errp[..]];
+    if[c.status[]? != 0] {
+        expr err = script::read[errp[..]]?;
+        if[re.search[err[..], 0, m]] {
+            return Ok[cat[["compile ", re.group[err[..], m, 1]]]?];
+        };
+        return Ok[cat[["compile ", strings::trim[err[..]]]]?];
+    };
+    mut r = cmd::new[];
+    r.args_from[["timeout", "30"]];
+    if[eq[tgt, "amd64"]] {
+        r.arg["qemu-x86_64"];
+    } elif[eq[tgt, "rv64"]] {
+        r.arg["qemu-riscv64"];
+    };
+    r.arg[exe[..]];
+    r.stderr[errp[..]];
+    expr out  = r.output_any[]?;
+    expr code = r.exit_code[];
+    if[code == 124] {
+        return Ok[text::concat["timeout", ""]?];
+    };
+    expr err      = script::read[errp[..]]?;
+    mut diag = text::concat["", ""]?;
+    if[re.search[err[..], 0, m]] {
+        set diag = text::concat[re.group[err[..], m, 1], ""]?;
+    };
+    return Ok[cat[["ran ", script::pad_num[code, 0]?[..], " ", diag[..], "\n", out[..]]]?];
+}
+
+if[script::arg_count[] < 4] {
+    io::eprint[["usage: sigc_diff.sigs SIGC OUTDIR RUNS SEED [TARGET]\n"]];
+    return 2;
+};
+expr sigc   = script::arg[0];
+expr outdir = script::arg[1];
+expr n      = strings::parse_i64[script::arg[2]]?;
+expr seed   = strings::parse_i64[script::arg[3]]?;
+mut tgt: str = "";
+if[script::arg_count[] > 4] {
+    set tgt = script::arg[4];
+};
+expr badd = cat[[outdir, "/bad"]]?;
+script::run[["mkdir", "-p", badd[..]]]?;
+cmd::set_echo[false];
+mut re = regex::compile["error\\[(\\w+)\\]", 0]?;
+mut m  = regex::captures_new[];
+mut g  = g_state[rng = pyrandom::new[seed], vars = script::table_new[], k = 0, lines = text::builder_new[heap::default_allocator[]], counters = text::concat["", ""]?];
+mut stats = script::table_new[];
+mut mism  = 0;
+over[it = 0 until n] {
+    expr src = program[g]?;
+    expr a   = run_at[sigc, outdir, tgt, src[..], "0", re, m]?;
+    expr b   = run_at[sigc, outdir, tgt, src[..], "2", re, m]?;
+    mut key = text::concat["ran", ""]?;
+    if[!strings::starts_with[a[..], "ran"] || !strings::starts_with[b[..], "ran"]] {
+        set key = cat[["(", script::ws_field[a[..], 0], ", ", script::ws_field[b[..], 0], ")"]]?;
+    };
+    expr both_reject = strings::starts_with[a[..], "compile"] && strings::equal[a[..], b[..]];
+    if[both_reject] {
+        set key = cat[["(both-reject, ", script::ws_rest[a[..], 1], ")"]]?;
+    };
+    mut k = 0;
+    if[stats.has[key[..]]] {
+        set k = strings::parse_i64[stats.get[key[..]]]?;
+    };
+    stats.put[key[..], script::pad_num[k + 1, 0]?[..]]?;
+    if[!strings::equal[a[..], b[..]] && !both_reject] {
+        set mism += 1;
+        if[mism <= 20] {
+            expr its = script::pad_num[it, 0]?;
+            expr sp  = cat[[badd[..], "/m", its[..], ".sig"]]?;
+            script::write[sp[..], src[..]]?;
+            expr tp  = cat[[badd[..], "/m", its[..], ".txt"]]?;
+            expr txt = cat[["O0: ", a[..], "\nO2: ", b[..], "\n"]]?;
+            script::write[tp[..], txt[..]]?;
+        };
+    };
+};
+mut sb = text::builder_new[heap::default_allocator[]];
+over[i = 0 until stats.count[]] {
+    if[i > 0] {
+        sb.append[", "]?;
+    };
+    sb.append[stats.key_at[i]]?;
+    sb.append[": "]?;
+    sb.append[stats.value_at[i]]?;
+};
+expr st = sb.to_owned[]?;
+io::print[f"runs {n} mismatches {mism} {{{st[..]}}}\n"];

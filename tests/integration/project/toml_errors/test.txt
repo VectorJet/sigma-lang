@@ -1,0 +1,13 @@
+sigc-fail D047 main.sig
+output Invalid SIGMA.toml
+write SIGMA.toml [sigma]\nmode = "sideways"\n
+sigc-fail D047 main.sig -t amd64
+write SIGMA.toml [sigma]\ntarget = "sparc-sun-solaris"\n
+sigc-fail D046 main.sig
+write SIGMA.toml [sigma]\nmode = 3\n
+sigc-fail D047 main.sig -t amd64
+write SIGMA.toml [build]\noptimize = "O9"\n
+sigc-fail D047 main.sig
+write SIGMA.toml # comments, arrays, inline tables and other keys are fine\n[haul]\nname = "x"\nlist = [\n  "a", # one\n  'b',\n]\ndeps = { a = 1, b = "2" }\n[build]\noptimize = "O2"\n
+sigc main.sig -t amd64
+run main amd64 0

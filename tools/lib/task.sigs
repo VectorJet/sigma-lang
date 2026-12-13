@@ -1,0 +1,92 @@
+/*
+ * tools/lib/task.sigs — what the task scripts (tools/tasks) share
+ * (`use[tools::lib::task]`): the job count, `sigc test` over a directory, and
+ * a std::test::harness runner.
+ *
+ *   task::sigc_test["tests/integration/frontend", ""]?;
+ *   task::harness["term"]?;      // tests/harness/term.sig, built and run with -j
+ *
+ * Jobs: SIGMA_TEST_JOBS (gates.sh sets each task's share), else every CPU.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::process::cmd];
+use[std::process::proc];
+use[tools::lib::check];
+
+// the -j each suite runs with
+export func jobs[] return[own str!_] {
+    expr j = script::env["SIGMA_TEST_JOBS"];
+    if[strings::len[j] > 0] {
+        return Ok[check::cat[[j]]?];
+    };
+    return Ok[script::pad_num[proc::nprocs[], 0]?];
+}
+
+// build/sigc test dir -j N [flag]: it must pass
+export func sigc_test[dir: str, flag: str] return[i64!_] {
+    expr j     = jobs[]?;
+    mut c = cmd::new[];
+    c.args_from[["build/sigc", "test", dir, "-j", j[..]]];
+    if[strings::len[flag] > 0] {
+        c.arg[flag];
+    };
+    return Ok[c.run[]?];
+}
+
+// tests/harness/NAME.sig (book 27.11.7): built into build/test/harness-NAME
+// and run with the harness's -j (its own process per case)
+export func harness[name: str] return[i64!_] {
+    expr src = check::cat[["tests/harness/", name, ".sig"]]?;
+    expr exe = check::cat[["build/test/harness-", name]]?;
+    expr j   = jobs[]?;
+    script::run[["mkdir", "-p", "build/test"]]?;
+    script::run[["build/sigc", src[..], "-o", exe[..]]]?;
+    return Ok[script::run[[exe[..], "-q", "-j", j[..]]]?];
+}
+
+// build/sigc run SCRIPT [arg]
+export func sigs[script_path: str, arg: str] return[i64!_] {
+    mut c = cmd::new[];
+    c.args_from[["build/sigc", "run", script_path]];
+    if[strings::len[arg] > 0] {
+        c.arg[arg];
+    };
+    return Ok[c.run[]?];
+}
+
+// argv0 + the lines of list (paths), run; it must succeed
+export func run_list[head: noescape slice[str], list: str] return[i64!_] {
+    mut c = cmd::new[];
+    c.args_from[head];
+    mut at = 0;
+    limit[at < strings::len[list]] {
+        expr e = script::line_end[list, at];
+        if[e > at] {
+            c.arg[list[at until e] as str];
+        };
+        set at = e + 1;
+    };
+    return Ok[c.run[]?];
+}
+
+// a glob's dirs and .sig files, minus those whose path is in skip (a
+// newline-separated list), one per line: the file list run_list takes
+export func sig_paths[pattern: str, skip: str] return[own str!_] {
+    expr g  = script::glob[pattern]?;
+    mut out = "";
+    mut at  = 0;
+    limit[at < strings::len[g[..]]] {
+        expr e = script::line_end[g[..], at];
+        expr p = g[at until e] as str;
+        set at = e + 1;
+        if[strings::len[p] == 0 || strings::contains[skip, p]] {
+            continue;
+        };
+        if[script::is_dir[p] || strings::ends_with[p, ".sig"]] {
+            set out = check::cat[[out, p, "\n"]]?;
+        };
+    };
+    return Ok[out];
+}

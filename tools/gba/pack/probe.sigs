@@ -1,0 +1,475 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/gba/pack/probe.sigs — gba-pack's pieces one at a time, for the unit
+ * tests (tests/gba/pack/sigpack.py): a JSON request file in, a JSON answer
+ * on stdout. Byte strings travel as hex. A PackError is {"error": "..."}.
+ *
+ *     build/sigc run tools/gba/pack/probe.sigs REQUEST.json
+ *
+ * Requests ({"op": ...}):
+ *   png       {"file"}                          -> image
+ *   ase       {"file", "layer"?}                -> w, h, frames, durations, tags, slices
+ *   tags      {"first", "last", "direction"}    -> frames a tag plays
+ *   tiled     {"file"}                          -> the map: size, origin, layers (gids, objects)
+ *   tile      {"file", "gid"}                   -> image of a gid (flips applied)
+ *   props     {"file", "gid"}                   -> a gid's tile properties
+ *   box       {"file", "tx", "ty", "dy"}        -> the top-left of a tile's cell
+ *   render    {"file", "layer", "frames"?}      -> image of a tile layer
+ *   compress  {"fn", "data", "mode"?, "bits"?}  -> {"data"} or choose's {"method", "data"}
+ *   reduce    {"counts": [[c, n] ...], "n"}     -> colours
+ *   banks     {"banks", "reserved", "requests"} -> {"banks": [[bank, colours] ...], "where": [bank ...]}
+ *   tileset   {"flips", "adds": [[hex, bank, unique] ...], "bpp"} -> results, count, data
+ *   cut       {"w", "h", "px"}                  -> cols, rows, tiles
+ *   entry     {"tile", "hf", "vf", "bank"}      -> entry
+ *   adpcm     {"fn": encode|decode|steps, "samples"? | "data", "count"}
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::compress];
+use[tools::gba::pack::png];
+use[tools::gba::pack::aseprite];
+use[tools::gba::pack::tiled];
+use[tools::gba::pack::sound];
+
+func hexs[s: str] return[own str!_] {
+    expr d = "0123456789abcdef";
+    mut b  = core::builder[];
+    over[i = 0 until core::slen[s]] {
+        expr v = s[i] as i64;
+        b.append[d[v >> 4 until (v >> 4) + 1] as str]?;
+        b.append[d[v & 15 until (v & 15) + 1] as str]?;
+    };
+    return b.to_owned[];
+}
+
+func unhex[s: str] return[own str!_] {
+    mut b = core::builder[];
+    mut i = 0;
+    limit[i + 1 < core::slen[s]][i += 2] {
+        core::put8[b, (hv[s[i]] << 4) | hv[s[i + 1]]]?;
+    };
+    return b.to_owned[];
+}
+
+func hv[c: u8] return[i64] {
+    if[c >= 97] {
+        return (c as i64) - 87;
+    };
+    return (c as i64) - 48;
+}
+
+func ints[b: text::builder, v: vector::vector[i64]] return[i64!_] {
+    b.append["["]?;
+    over[i = 0 until v.count[]] {
+        if[i > 0] {
+            b.append[","]?;
+        };
+        core::put[b, [v.get[i]]]?;
+    };
+    b.append["]"]?;
+    return Ok[0];
+}
+
+func img_json[b: text::builder, im: core::Img] return[i64!_] {
+    core::put[b, ["{\"w\":", im.w, ",\"h\":", im.h, ",\"px\":"]]?;
+    ints[b, im.px]?;
+    b.append["}"]?;
+    return Ok[0];
+}
+
+func str_json[b: text::builder, s: str] return[i64!_] {
+    return core::json_str[b, s];
+}
+
+func int_list[d: document::document, n: i64] return[vector::vector[i64]] {
+    mut v = core::ivec[];
+    mut x = d.first[n];
+    limit[x >= 0][x = d.next[x]] {
+        v.push[d.as_int[x]];
+    };
+    return v;
+}
+
+func props_json[b: text::builder, p: tiled::Props] return[i64!_] {
+    b.append["{"]?;
+    over[i = 0 until p.names.count[]] {
+        if[i > 0] {
+            b.append[","]?;
+        };
+        str_json[b, p.names.get[i]]?;
+        b.append[":"]?;
+        expr v = p.vals.get[i];
+        if[v.kind == tiled::P_STR] {
+            str_json[b, v.s]?;
+        } elif[v.kind == tiled::P_BOOL] {
+            if[v.i != 0] {
+                b.append["true"]?;
+            } else {
+                b.append["false"]?;
+            };
+        } elif[v.kind == tiled::P_FLOAT] {
+            core::put[b, [v.f]]?;
+        } else {
+            core::put[b, [v.i]]?;
+        };
+    };
+    b.append["}"]?;
+    return Ok[0];
+}
+
+func answer[d: document::document, q: i64, b: text::builder] return[i64!_] {
+    expr what = d.text_of[d.get[q, "op"]];
+    if[core::eq[what, "png"]] {
+        expr data = script::read[d.text_of[d.get[q, "file"]]]?;
+        return img_json[b, png::decode[data[..], "<png>"]?];
+    };
+    if[core::eq[what, "ase"]] {
+        expr ln        = d.get[q, "layer"];
+        mut layer: str = "";
+        if[ln >= 0 && d.kind[ln] == 4] {
+            set layer = d.text_of[ln];
+        };
+        expr s = aseprite::load[d.text_of[d.get[q, "file"]], layer, ln >= 0 && d.kind[ln] == 4]?;
+        core::put[b, ["{\"w\":", s.w, ",\"h\":", s.h, ",\"frames\":["]]?;
+        over[i = 0 until s.frames.count[]] {
+            if[i > 0] {
+                b.append[","]?;
+            };
+            img_json[b, s.frames.get[i]]?;
+        };
+        b.append["],\"durations\":"]?;
+        ints[b, s.durations]?;
+        b.append[",\"tags\":["]?;
+        over[i = 0 until s.tags.count[]] {
+            expr t = s.tags.get[i];
+            if[i > 0] {
+                b.append[","]?;
+            };
+            b.append["{\"name\":"]?;
+            str_json[b, t.name]?;
+            core::put[
+                b,
+                [
+                    ",\"first\":",
+                    t.first,
+                    ",\"last\":",
+                    t.last,
+                    ",\"direction\":",
+                    t.direction,
+                    ",\"repeat\":",
+                    t.repeat,
+                    "}",
+                ],
+            ]?;
+        };
+        b.append["],\"slices\":["]?;
+        over[i = 0 until s.slices.count[]] {
+            expr x = s.slices.get[i];
+            if[i > 0] {
+                b.append[","]?;
+            };
+            b.append["{\"name\":"]?;
+            str_json[b, x.name]?;
+            core::put[b, [",\"x\":", x.x, ",\"y\":", x.y, ",\"w\":", x.w, ",\"h\":", x.h]]?;
+            if[x.has_center] {
+                core::put[b, [",\"center\":[", x.cx, ",", x.cy, ",", x.cw, ",", x.ch, "]"]]?;
+            } else {
+                b.append[",\"center\":null"]?;
+            };
+            if[x.has_pivot] {
+                core::put[b, [",\"pivot\":[", x.px, ",", x.py, "]"]]?;
+            } else {
+                b.append[",\"pivot\":null"]?;
+            };
+            b.append["}"]?;
+        };
+        b.append["]}"]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "tags"]] {
+        expr t = aseprite::Tag[
+            name = "",
+            first = d.as_int[d.get[q, "first"]],
+            last = d.as_int[d.get[q, "last"]],
+            direction = d.as_int[d.get[q, "direction"]],
+            repeat = 0,
+        ];
+        return ints[b, aseprite::tag_frames[t]];
+    };
+    if[core::eq[what, "tiled"]] {
+        expr m = tiled::load[d.text_of[d.get[q, "file"]]]?;
+        core::put[
+            b,
+            [
+                "{\"w\":",
+                m.w,
+                ",\"h\":",
+                m.h,
+                ",\"tw\":",
+                m.tw,
+                ",\"th\":",
+                m.th,
+                ",\"origin\":[",
+                m.ox,
+                ",",
+                m.oy,
+                "],\"infinite\":",
+                m.infinite,
+                ",\"orientation\":",
+            ],
+        ]?;
+        str_json[b, m.orientation]?;
+        b.append[",\"props\":"]?;
+        props_json[b, m.props]?;
+        b.append[",\"pixel_size\":"]?;
+        ints[b, tiled::pixel_size[m]?]?;
+        b.append[",\"tilesets\":["]?;
+        over[ti = 0 until m.tilesets.count[]] {
+            expr ts = m.tilesets.get[ti];
+            if[ti > 0] {
+                b.append[","]?;
+            };
+            core::put[b, ["{\"firstgid\":", ts.firstgid, ",\"anims\":{"]]?;
+            over[ai = 0 until ts.anim_ids.count[]] {
+                if[ai > 0] {
+                    b.append[","]?;
+                };
+                core::put[b, ["\"", ts.anim_ids.get[ai], "\":"]]?;
+                ints[b, ts.anims.get[ai]]?;
+            };
+            b.append["}}"]?;
+        };
+        b.append["],\"layers\":["]?;
+        over[li = 0 until m.layers.count[]] {
+            expr l = m.layers.get[li];
+            if[li > 0] {
+                b.append[","]?;
+            };
+            b.append["{\"name\":"]?;
+            str_json[b, l.name]?;
+            b.append[",\"kind\":"]?;
+            str_json[b, l.kind]?;
+            core::put[b, [",\"visible\":", l.visible, ",\"props\":"]]?;
+            props_json[b, l.props]?;
+            b.append[",\"gids\":"]?;
+            ints[b, l.gids]?;
+            b.append[",\"objects\":["]?;
+            over[k = 0 until l.objects.count[]] {
+                expr o = l.objects.get[k];
+                if[k > 0] {
+                    b.append[","]?;
+                };
+                b.append["{\"class\":"]?;
+                str_json[b, o.cls]?;
+                b.append[",\"name\":"]?;
+                str_json[b, o.name]?;
+                core::put[
+                    b,
+                    [
+                        ",\"x\":",
+                        o.x,
+                        ",\"y\":",
+                        o.y,
+                        ",\"w\":",
+                        o.w,
+                        ",\"h\":",
+                        o.h,
+                        ",\"gid\":",
+                        o.gid,
+                        ",\"props\":",
+                    ],
+                ]?;
+                props_json[b, o.props]?;
+                b.append["}"]?;
+            };
+            b.append["]}"]?;
+        };
+        b.append["]}"]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "tile"]] {
+        expr m = tiled::load[d.text_of[d.get[q, "file"]]]?;
+        return img_json[b, m.tile_image[d.as_int[d.get[q, "gid"]]]?];
+    };
+    if[core::eq[what, "props"]] {
+        expr m = tiled::load[d.text_of[d.get[q, "file"]]]?;
+        return props_json[b, m.tile_props[d.as_int[d.get[q, "gid"]]]?];
+    };
+    if[core::eq[what, "box"]] {
+        expr m  = tiled::load[d.text_of[d.get[q, "file"]]]?;
+        expr tx = d.as_int[d.get[q, "tx"]];
+        expr ty = d.as_int[d.get[q, "ty"]];
+        expr dy = d.as_int[d.get[q, "dy"]];
+        core::put[b, ["[", m.tile_box_x[tx, ty, dy], ",", m.tile_box_y[tx, ty, dy], "]"]]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "render"]] {
+        expr m  = tiled::load[d.text_of[d.get[q, "file"]]]?;
+        mut fr  = core::map_new[];
+        expr fn = d.get[q, "frames"];
+        if[fn >= 0] {
+            mut x = d.first[fn];
+            limit[x >= 0][x = d.next[x]] {
+                fr.put[d.as_int[d.at[x, 0]], d.as_int[d.at[x, 1]]];
+            };
+        };
+        return img_json[b, tiled::render_layer[m, m.layers.get[d.as_int[d.get[q, "layer"]]], fr]?];
+    };
+    if[core::eq[what, "compress"]] {
+        expr fn   = d.text_of[d.get[q, "fn"]];
+        expr data = unhex[d.text_of[d.get[q, "data"]]]?;
+        if[core::eq[fn, "choose"]] {
+            expr p = compress::choose[data[..], d.text_of[d.get[q, "mode"]]]?;
+            core::put[b, ["{\"method\":", p.method, ",\"data\":\"", hexs[p.data]?[..], "\"}"]]?;
+            return Ok[0];
+        };
+        mut out: str = "";
+        if[core::eq[fn, "lz77"]] {
+            set out = compress::lz77[data[..]]?;
+        } elif[core::eq[fn, "rle"]] {
+            set out = compress::rle[data[..]]?;
+        } elif[core::eq[fn, "huffman"]] {
+            set out = compress::huffman[data[..], d.as_int[d.get[q, "bits"]]]?;
+            if[core::slen[out] == 0] {
+                b.append["{\"data\":null}"]?;
+                return Ok[0];
+            };
+        } elif[core::eq[fn, "unlz77"]] {
+            set out = compress::unlz77[data[..]]?;
+        } elif[core::eq[fn, "unrle"]] {
+            set out = compress::unrle[data[..]]?;
+        } elif[core::eq[fn, "unhuffman"]] {
+            set out = compress::unhuffman[data[..]]?;
+        } else {
+            set out = compress::decompress[data[..]]?;
+        };
+        core::put[b, ["{\"data\":\"", hexs[out]?[..], "\"}"]]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "reduce"]] {
+        mut counts = core::counts_new[];
+        mut x      = d.first[d.get[q, "counts"]];
+        limit[x >= 0][x = d.next[x]] {
+            counts.add[d.as_int[d.at[x, 0]], d.as_int[d.at[x, 1]]];
+        };
+        return ints[b, gfx::reduce_colours[counts, d.as_int[d.get[q, "n"]]]];
+    };
+    if[core::eq[what, "banks"]] {
+        mut pk   = gfx::bank_packer_new[d.as_int[d.get[q, "banks"]], int_list[d, d.get[q, "reserved"]], "palette"];
+        mut keys = vector::vector_new[str][heap::default_allocator[]];
+        mut x    = d.first[d.get[q, "requests"]];
+        limit[x >= 0][x = d.next[x]] {
+            mut c = core::counts_new[];
+            mut y = d.first[x];
+            limit[y >= 0][y = d.next[y]] {
+                c.add[d.as_int[y], 1];
+            };
+            expr k = gfx::set_of[c]?;
+            pk.request[k[..]]?;
+            keys.push[k];
+        };
+        expr banks = gfx::solve[pk]?;
+        b.append["{\"banks\":["]?;
+        over[i = 0 until banks.nums.count[]] {
+            if[i > 0] {
+                b.append[","]?;
+            };
+            core::put[b, ["[", banks.nums.get[i], ","]]?;
+            ints[b, banks.cols.get[i]]?;
+            b.append["]"]?;
+        };
+        b.append["],\"where\":["]?;
+        over[i = 0 until keys.count[]] {
+            if[i > 0] {
+                b.append[","]?;
+            };
+            core::put[b, [banks.where.get_or[keys.get[i], 0 - 1]]]?;
+        };
+        b.append["]}"]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "tileset"]] {
+        mut ts = gfx::tileset_new[d.as_bool[d.get[q, "flips"]]]?;
+        mut rs = core::ivec[];
+        mut x  = d.first[d.get[q, "adds"]];
+        limit[x >= 0][x = d.next[x]] {
+            expr t = unhex[d.text_of[d.at[x, 0]]]?;
+            if[d.as_bool[d.at[x, 2]]] {
+                rs.push[ts.add_unique[t[..], d.as_int[d.at[x, 1]]]?];
+            } else {
+                rs.push[ts.add[t[..], d.as_int[d.at[x, 1]]]?];
+            };
+        };
+        b.append["{\"results\":"]?;
+        ints[b, rs]?;
+        core::put[
+            b,
+            [",\"count\":", ts.count[], ",\"data\":\"", hexs[ts.bytes[d.as_int[d.get[q, "bpp"]]]?[..]]?[..], "\"}"],
+        ]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "cut"]] {
+        expr im = core::img_of[d.as_int[d.get[q, "w"]], d.as_int[d.get[q, "h"]], int_list[d, d.get[q, "px"]]];
+        expr c  = gfx::cut[im, 8, 8];
+        core::put[b, ["{\"cols\":", c.cols, ",\"rows\":", c.rows, ",\"tiles\":["]]?;
+        over[k = 0 until c.count[]] {
+            if[k > 0] {
+                b.append[","]?;
+            };
+            ints[b, c.tile[k]]?;
+        };
+        b.append["]}"]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "entry"]] {
+        expr e = gfx::entry[
+            d.as_int[d.get[
+                q,
+                "tile",
+            ]],
+            d.as_int[d.get[q, "hf"]],
+            d.as_int[d.get[q, "vf"]],
+            d.as_int[d.get[q, "bank"]],
+        ]?;
+        core::put[b, [e]]?;
+        return Ok[0];
+    };
+    if[core::eq[what, "adpcm"]] {
+        expr fn = d.text_of[d.get[q, "fn"]];
+        if[core::eq[fn, "encode"]] {
+            expr e = sound::adpcm_encode[int_list[d, d.get[q, "samples"]]]?;
+            core::put[b, ["\"", hexs[e[..]]?[..], "\""]]?;
+        } elif[core::eq[fn, "decode"]] {
+            expr data = unhex[d.text_of[d.get[q, "data"]]]?;
+            ints[b, sound::adpcm_decode[data[..], d.as_int[d.get[q, "count"]]]]?;
+        } else {
+            core::put[b, ["\"", hexs[sound::steps_blob[]?[..]]?[..], "\""]]?;
+        };
+        return Ok[0];
+    };
+    core::fail[core::cat[["probe: unknown op ", what]]?[..]];
+    return Err[core::failed[]];
+}
+
+script::set_echo[false];
+mut d  = script::document[];
+expr q = script::load_json[d, script::arg[0]]?;
+mut b  = core::builder[];
+match answer[d, q, b] {
+    Ok[x] => { io::print[b.as_str[], "\n"]; },
+    Err[e] => {
+        mut eb = core::builder[];
+        eb.append["{\"error\":"]?;
+        core::json_str[eb, core::error_text[]]?;
+        eb.append["}\n"]?;
+        io::print[eb.as_str[]];
+    },
+};

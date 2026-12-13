@@ -1,0 +1,191 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/formats/roundtrip.sigs [-v] — writer round trips: for every input a
+ * parser accepts in the conformance suites, parse -> write (fmtcheck --emit)
+ * -> parse again must give the same tree (compared as JSON; TOML as
+ * toml-test tagged JSON, so types count). Covers json, toml, yaml (streams)
+ * and xml. -v lists failures; exit 1 on any.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+const R: str = "build/external/formats";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+store fc_result {
+    mut rc: i64;
+}
+
+// fmtcheck kind path mode (stdin from input when it is not ""): stdout
+func fc[bin: str, kind: str, path: str, mode: str, input: str, r: fc_result] return[own str!_] {
+    mut c = cmd::new[];
+    c.args_from[["timeout", "20", bin, kind, path, mode]];
+    if[strings::len[input] > 0] {
+        c.stdin[input];
+    };
+    c.stderr["/dev/null"];
+    expr out = c.output_any[]?;
+    set r.rc = c.exit_code[];
+    return Ok[out];
+}
+
+// a path with no component starting with '.'
+func visible[p: str] return[bool] {
+    return !strings::contains[p, "/."];
+}
+
+expr verbose = script::arg_count[] > 0 && strings::equal[script::arg[0], "-v"];
+mut bin: str = script::env["FMTCHECK"];
+if[strings::len[bin] == 0] {
+    set bin = "build/fmtcheck";
+};
+// the inputs: KIND \t PATH per line, in the original's order
+mut ib = text::builder_new[heap::default_allocator[]];
+{
+    expr js = script::glob["build/external/formats/JSONTestSuite/test_parsing/y_*.json"]?;
+    mut at = 0;
+    limit[at < slen[js[..]]] {
+        expr e = script::line_end[js[..], at];
+        expr l = cat[["json\t", js[at until e] as str, "\n"]]?;
+        ib.append[l[..]]?;
+        set at = e + 1;
+    };
+    expr tl = script::read["build/external/formats/toml-test/tests/files-toml-1.0.0"]?;
+    set at = 0;
+    limit[at < slen[tl[..]]] {
+        expr e    = script::line_end[tl[..], at];
+        expr line = strings::trim[tl[at until e] as str];
+        set at    = e + 1;
+        if[strings::starts_with[line, "valid/"] && strings::ends_with[line, ".toml"]] {
+            expr l = cat[["toml\t", R, "/toml-test/tests/", line, "\n"]]?;
+            ib.append[l[..]]?;
+        };
+    };
+    // yaml: <ydir>/<case>/in.yaml and <ydir>/<case>/<sub>/in.yaml, sorted
+    // together; not the name/ and tags/ aliases, not error cases
+    expr ydir   = "build/external/formats/yaml-test-suite-data";
+    expr all    = script::walk[ydir]?;
+    mut yb = text::builder_new[heap::default_allocator[]];
+    set at = 0;
+    limit[at < slen[all[..]]] {
+        expr e = script::line_end[all[..], at];
+        expr f = all[at until e] as str;
+        set at = e + 1;
+        if[!strings::ends_with[f, "/in.yaml"] || !visible[f]] {
+            continue;
+        };
+        expr rel   = f[slen[ydir] + 1 until slen[f]] as str;
+        expr depth = strings::count_byte[rel, 47];
+        if[depth < 1 || depth > 2 || strings::starts_with[rel, "name/"] || strings::starts_with[rel, "tags/"]] {
+            continue;
+        };
+        expr errp = cat[[script::dirname[f], "/error"]]?;
+        if[script::exists[errp[..]]] {
+            continue;
+        };
+        yb.append[f]?;
+        yb.append["\n"]?;
+    };
+    expr yt = yb.to_owned[]?;
+    expr ys = script::sort_lines[yt[..]]?;
+    set at = 0;
+    limit[at < slen[ys[..]]] {
+        expr e = script::line_end[ys[..], at];
+        expr l = cat[["yaml-stream\t", ys[at until e] as str, "\n"]]?;
+        ib.append[l[..]]?;
+        set at = e + 1;
+    };
+    expr xs = script::walk["build/external/formats/xmlconf"]?;
+    set at = 0;
+    limit[at < slen[xs[..]]] {
+        expr e = script::line_end[xs[..], at];
+        expr f = xs[at until e] as str;
+        set at = e + 1;
+        if[strings::ends_with[f, ".xml"] && visible[f]] {
+            expr l = cat[["xml\t", f, "\n"]]?;
+            ib.append[l[..]]?;
+        };
+    };
+};
+expr inputs = ib.to_owned[]?;
+// counts per kind, in the order the kinds first count
+mut ok_of  = script::table_new[];
+mut all_of = script::table_new[];
+mut fails  = text::builder_new[heap::default_allocator[]];
+mut nfail  = 0;
+mut r      = fc_result[rc = 0];
+expr tmp        = script::temp_dir["roundtrip-"]?;
+expr emitted_p  = cat[[tmp[..], "/emitted"]]?;
+mut at = 0;
+limit[at < slen[inputs[..]]] {
+    expr e    = script::line_end[inputs[..], at];
+    expr line = inputs[at until e] as str;
+    set at    = e + 1;
+    expr tab  = strings::find_byte[line, 9];
+    expr kind = line[0 until tab] as str;
+    expr path = line[tab + 1 until slen[line]] as str;
+    mut mode: str = "--json";
+    if[strings::equal[kind, "toml"]] {
+        set mode = "--tagged";
+    };
+    expr first = fc[bin, kind, path, mode, "", r]?;
+    if[r.rc != 0] {
+        continue; // only inputs the parser accepts
+    };
+    mut good = 0;
+    mut tot  = 0;
+    if[all_of.has[kind]] {
+        set good = strings::parse_i64[ok_of.get[kind]]?;
+        set tot  = strings::parse_i64[all_of.get[kind]]?;
+    };
+    set tot += 1;
+    expr emitted = fc[bin, kind, path, "--emit", "", r]?;
+    if[r.rc != 0] {
+        expr l = cat[["FAIL ", kind, " ", path, ": writer refused\n"]]?;
+        fails.append[l[..]]?;
+        set nfail += 1;
+    } else {
+        script::write[emitted_p[..], emitted[..]]?;
+        expr second = fc[bin, kind, "-", mode, emitted_p[..], r]?;
+        if[r.rc == 0 && script::json_equal[first[..], second[..]]] {
+            set good += 1;
+        } else {
+            expr l = cat[["FAIL ", kind, " ", path, ": reparse failed or tree differs\n"]]?;
+            fails.append[l[..]]?;
+            set nfail += 1;
+        };
+    };
+    ok_of.put[kind, script::pad_num[good, 0]?[..]]?;
+    all_of.put[kind, script::pad_num[tot, 0]?[..]]?;
+};
+script::remove_tree[tmp[..]]?;
+if[verbose] {
+    expr ft = fails.to_owned[]?;
+    io::print[ft[..]];
+};
+mut sb = text::builder_new[heap::default_allocator[]];
+over[i = 0 until all_of.count[]] {
+    if[i > 0] {
+        sb.append[", "]?;
+    };
+    expr k = all_of.key_at[i];
+    expr l = cat[[k, " ", ok_of.get[k], "/", all_of.value_at[i]]]?;
+    sb.append[l[..]]?;
+};
+expr st = sb.to_owned[]?;
+io::print[f"roundtrip: {st[..]}\n"];
+if[nfail > 0] {
+    return 1;
+};

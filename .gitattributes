@@ -1,0 +1,9 @@
+
+
+# lexer fixtures whose whitespace is the point of the test (book 28.7):
+# CRLF and bare CR line endings, a space before a tab
+tests/integration/frontend/lex_crlf.sig -whitespace -text
+tests/integration/frontend/lex_bare_cr.sig -whitespace -text
+tests/integration/frontend/lex_tab_position.sig -whitespace
+# sigc fmt inputs: trailing whitespace the formatter must remove (book 27.12)
+tests/fmt/*.in -whitespace

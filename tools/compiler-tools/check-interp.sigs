@@ -1,0 +1,68 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/check-interp.sigs [compiler] — the interpreter agrees
+ * with the compiled program: each program of tests/interp/LIST runs under
+ * `sigc run` and `sigc run --interp`, and its stdout and exit status must be
+ * the same. Run from the repository root.
+ */
+use[std::io];
+use[std::script];
+use[std::process::cmd];
+use[std::fs::file];
+use[std::fs::path];
+use[std::core::strings];
+
+mut compiler = "build/sigc";
+if[script::arg_count[] > 0] {
+    set compiler = script::arg[0];
+};
+
+cmd::set_echo[false];
+expr tmp      = script::temp_dir["interp-"]?;
+expr list     = file::load["tests/interp/LIST"]?;
+expr s        = list[..];
+mut pass = 0;
+mut fail = 0;
+mut at   = 0;
+limit[at < strings::len[s]] {
+    mut e = at;
+    limit[e < strings::len[s] && s[e] != 10][e += 1] {};
+    expr line = strings::trim[s[at until e] as str];
+    set at    = e + 1;
+    if[strings::len[line] == 0 || strings::starts_with[line, "//"]] {
+        continue;
+    };
+    expr on     = path::join[tmp[..], "native"]?;
+    expr oi     = path::join[tmp[..], "interp"]?;
+    mut cn = cmd::new[];
+    cn.arg[compiler];
+    cn.arg["run"];
+    cn.arg[line];
+    cn.stdout[on[..]];
+    cn.stderr["/dev/null"];
+    expr rn     = cn.status[]?;
+    mut ci = cmd::new[];
+    ci.arg[compiler];
+    ci.arg["run"];
+    ci.arg["--interp"];
+    ci.arg[line];
+    ci.stdout[oi[..]];
+    ci.stderr["/dev/null"];
+    expr ri = ci.status[]?;
+    expr tn = file::load[on[..]]?;
+    expr ti = file::load[oi[..]]?;
+    if[rn == ri && strings::equal[tn[..], ti[..]]] {
+        set pass += 1;
+    } else {
+        io::print[f"FAIL {line}: exit {rn} compiled, {ri} interpreted\n"];
+        set fail += 1;
+    };
+};
+
+script::remove_tree[tmp[..]]?;
+io::print[f"interp: {pass}/{pass + fail} agree with the compiled program\n"];
+if[fail > 0] {
+    return 1;
+};
+
+return 0;

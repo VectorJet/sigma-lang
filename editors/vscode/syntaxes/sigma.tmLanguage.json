@@ -1,0 +1,346 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Sigma",
+  "scopeName": "source.sigma",
+  "fileTypes": ["sig", "sigs", "sigma"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#attributes" },
+    { "include": "#raw-blocks" },
+    { "include": "#strings" },
+    { "include": "#chars" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#variables" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.sigma",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "patterns": [
+            { "include": "#comments" }
+          ]
+        },
+        { "name": "comment.line.double-slash.sigma", "match": "//.*$" }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "comment": "an annotation such as @unsafe, @zork, @embedFile",
+          "name": "meta.attribute.sigma",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "raw-blocks": {
+      "patterns": [
+        {
+          "comment": "@asm [arch] { ... } and @sigil [arch] { ... }: the body is passed through to another language",
+          "name": "meta.embedded.block.sigma",
+          "begin": "\\b(@(?:asm|sigil))\\b\\s*([A-Za-z_][A-Za-z0-9_]*)?\\s*(\\{)",
+          "beginCaptures": {
+            "1": { "name": "keyword.control.directive.sigma" },
+            "2": { "name": "entity.name.tag.architecture.sigma" },
+            "3": { "name": "punctuation.section.block.begin.sigma" }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": { "name": "punctuation.section.block.end.sigma" }
+          },
+          "patterns": [
+            { "include": "#raw-block-comments" },
+            { "name": "string.quoted.double.sigma", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.sigma", "match": "\\\\." }] }
+          ]
+        },
+        {
+          "comment": "internc { ... }: inline C",
+          "name": "meta.embedded.block.c.sigma",
+          "begin": "\\b(internc)\\s*(\\{)",
+          "beginCaptures": {
+            "1": { "name": "keyword.control.directive.sigma" },
+            "2": { "name": "punctuation.section.block.begin.sigma" }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": { "name": "punctuation.section.block.end.sigma" }
+          },
+          "contentName": "source.c.embedded.sigma",
+          "patterns": [
+            { "include": "#raw-block-comments" }
+          ]
+        }
+      ]
+    },
+    "raw-block-comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.sigma", "match": "//.*$" },
+        { "name": "comment.line.number-sign.sigma", "match": "#.*$" },
+        { "name": "comment.block.sigma", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.raw.sigma",
+          "begin": "(?<![A-Za-z0-9_])r(\"\"\")",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "(\"\"\")",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } }
+        },
+        {
+          "name": "string.quoted.double.raw.sigma",
+          "begin": "(?<![A-Za-z0-9_])r(\")",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "(\")",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } }
+        },
+        {
+          "name": "string.quoted.triple.cstring.sigma",
+          "begin": "(?<![A-Za-z0-9_])c(\"\"\")",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "(\"\"\")",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } },
+          "patterns": [{ "include": "#string-escapes" }]
+        },
+        {
+          "name": "string.quoted.double.cstring.sigma",
+          "begin": "(?<![A-Za-z0-9_])c(\")",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "(\")",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } },
+          "patterns": [{ "include": "#string-escapes" }]
+        },
+        {
+          "name": "string.interpolated.triple.sigma",
+          "begin": "(?<![A-Za-z0-9_])f(\"\"\")",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "(\"\"\")",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } },
+          "patterns": [
+            { "include": "#string-escapes" },
+            { "include": "#fstring-interpolation" }
+          ]
+        },
+        {
+          "name": "string.interpolated.sigma",
+          "begin": "(?<![A-Za-z0-9_])f(\")",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "(\")",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } },
+          "patterns": [
+            { "include": "#string-escapes" },
+            { "include": "#fstring-interpolation" }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.sigma",
+          "begin": "\"\"\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "\"\"\"",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } },
+          "patterns": [{ "include": "#string-escapes" }]
+        },
+        {
+          "name": "string.quoted.double.sigma",
+          "begin": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sigma" } },
+          "end": "\"",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.sigma" } },
+          "patterns": [{ "include": "#string-escapes" }]
+        }
+      ]
+    },
+    "string-escapes": {
+      "patterns": [
+        { "name": "constant.character.escape.sigma", "match": "\\\\x[0-9A-Fa-f]{2}" },
+        { "name": "constant.character.escape.sigma", "match": "\\\\[ntr0\\\\\"']" },
+        { "name": "invalid.illegal.unknown-escape.sigma", "match": "\\\\." }
+      ]
+    },
+    "fstring-interpolation": {
+      "patterns": [
+        { "name": "constant.character.escape.sigma", "match": "\\{\\{|\\}\\}" },
+        {
+          "name": "meta.interpolation.sigma",
+          "begin": "\\{",
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.sigma" } },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.sigma" } },
+          "patterns": [{ "include": "source.sigma" }]
+        }
+      ]
+    },
+    "chars": {
+      "patterns": [
+        {
+          "name": "string.quoted.single.byte.sigma",
+          "match": "(?<![A-Za-z0-9_])b'(\\\\.|[^'\\\\])'",
+          "captures": {
+            "0": { "name": "punctuation.definition.string.begin.sigma" }
+          }
+        },
+        {
+          "name": "string.quoted.single.character.sigma",
+          "match": "'(\\\\.|[^'\\\\])'"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.integer.hexadecimal.sigma", "match": "\\b0[xX][0-9A-Fa-f][0-9A-Fa-f_]*(?![A-Za-z0-9_])" },
+        { "name": "constant.numeric.integer.octal.sigma", "match": "\\b0[oO][0-7][0-7_]*(?![A-Za-z0-9_])" },
+        { "name": "constant.numeric.integer.binary.sigma", "match": "\\b0[bB][01][01_]*(?![A-Za-z0-9_])" },
+        {
+          "name": "constant.numeric.float.sigma",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?\\b|\\b[0-9][0-9_]*[eE][+-]?[0-9][0-9_]*\\b"
+        },
+        { "name": "constant.numeric.integer.decimal.sigma", "match": "\\b[0-9][0-9_]*\\b" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "comment": "func name / op name / foreign func name",
+          "match": "\\b(func|op)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.sigma" },
+            "2": { "name": "entity.name.function.sigma" }
+          }
+        },
+        {
+          "comment": "store / union / errset / type / interface / constraint name",
+          "match": "\\b(store|union|errset|type|interface|constraint)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.sigma" },
+            "2": { "name": "entity.name.type.sigma" }
+          }
+        },
+        {
+          "comment": "a constant declaration: const NAME",
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.sigma" },
+            "2": { "name": "constant.other.caps.sigma" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.sigma",
+          "match": "\\b(if|elif|else|match|limit|return|break|continue|guard|halt|over)\\b"
+        },
+        {
+          "name": "keyword.control.flow.sigma",
+          "match": "\\b(use|as|from|until|in|to|where)\\b"
+        },
+        {
+          "name": "storage.type.sigma",
+          "match": "\\b(func|op|store|union|errset|type|effect|closure|complex|matrix|tensor|foreign|expr|mut|set|const)\\b"
+        },
+        {
+          "name": "storage.modifier.sigma",
+          "match": "\\b(export|public|private|pure|readonly|isolated|noescape|inout|own|unsafe|comptime|mode)\\b"
+        },
+        {
+          "name": "keyword.operator.word.sigma",
+          "match": "\\b(addr|deref|and|or|nor|xor|not|as)\\b"
+        },
+        {
+          "comment": "contextual words (soft keywords), highlighted only when they stand alone",
+          "name": "keyword.other.sigma",
+          "match": "\\b(caps|constraint|defaults|defer|derive|env|errdefer|eval|interface|internc|inv|invariant|link|on|onerror|packed|post|pre|pred|predicate|reverse|section|should_fail|skip|step|swap|syntax|take|targets|test|timeline|timeout|wrt|zork)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.sigma",
+          "match": "\\b(int|u1|float|byte|bit|bool|char|str|cstr|ptr|rawptr|voidptr|slice|rawslice|array|tuple|void|any|num|word|logical|container|callable|aggregate|structype|optype|variable|sym|usize|isize)\\b"
+        },
+        {
+          "name": "storage.type.primitive.sigma",
+          "match": "\\b[ifu](?:8|16|32|64|128)\\b"
+        },
+        {
+          "comment": "an arbitrary-width integer spelling such as u[13] or i[256]",
+          "match": "\\b([iu])(\\[)([0-9][0-9_]*)(\\])",
+          "captures": {
+            "1": { "name": "storage.type.primitive.sigma" },
+            "2": { "name": "punctuation.section.brackets.begin.sigma" },
+            "3": { "name": "constant.numeric.integer.sigma" },
+            "4": { "name": "punctuation.section.brackets.end.sigma" }
+          }
+        },
+        {
+          "comment": "a capitalized name is a type (all-caps constants were matched above)",
+          "name": "entity.name.type.sigma",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.sigma",
+          "match": "\\b(true|false|null|infty)\\b"
+        },
+        {
+          "name": "constant.other.caps.sigma",
+          "match": "\\b[A-Z][A-Z0-9_]{1,}\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "comment": "a call: name[...] (the bracket is Sigma's call syntax)",
+          "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\[)",
+          "captures": {
+            "1": { "name": "entity.name.function.sigma" }
+          }
+        }
+      ]
+    },
+    "variables": {
+      "patterns": [
+        {
+          "name": "variable.other.sigma",
+          "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.sigma",
+          "match": "<<\\||>>\\||\\+\\+|\\+%|-%|\\*%|\\+\\||-\\||\\*\\||\\*\\*|<<|>>|==|!=|<=|>=|&&|\\|\\||=>|->|::|\\.\\.|\\^\\^|[-+*/%&|^~!?=<>]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.brackets.sigma",
+          "match": "[\\[\\]{}()]"
+        },
+        {
+          "name": "punctuation.separator.sigma",
+          "match": "[,;:.]"
+        }
+      ]
+    }
+  }
+}

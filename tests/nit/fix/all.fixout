@@ -1,0 +1,27 @@
+// sigc nit --fix: every machine-applicable edit, applied
+use[std::io];
+use[trim from std::core::strings];
+
+// the fixable lints
+func f[done: bool, n: i64, x: i64] return[bool] {
+    mut y: i64 = x;
+    if[!done] {
+        io::print[n, " left\n"];
+    };
+    expr mask = 1 << (n - 1);
+    expr z = y;
+    trim["s"];
+    return mask + z > 0;
+}
+
+// a bare return at the end
+func g[] {
+    io::print["g\n"];
+}
+
+// the entry
+func main[] return[i64] {
+    f[true, 1, 2];
+    g[];
+    return 0;
+}

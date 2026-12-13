@@ -1,0 +1,56 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/gate.sigs [compiler] — the full frontend suite (all
+ * targets) with a compiler built by fe-quick.sigs (default build/sigc_new),
+ * after the source checks (node accessors, the quote clone
+ * mask, the zork registry). Prints the suite's last lines (GATE_TAIL, 5).
+ * Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+
+const CHECKS: array[str, 3] = [
+    "tools/compiler-tools/check-nodes.sigs",
+    "tools/compiler-tools/check-clone-mask.sigs",
+    "tools/zork/checkreg.sigs",
+];
+
+over[i = 0 until 3] {
+    expr argv = script::replace[CHECKS[i], " ", "\n"]?;
+    expr cl   = text_cat["build/sigc\nrun\n", argv[..]]?;
+    if[script::status_lines[cl[..]]? != 0] {
+        return 1;
+    };
+};
+mut c: str = "build/sigc_new";
+if[script::arg_count[] > 0] {
+    set c = script::arg[0];
+};
+expr out  = script::output_all[[c, "test", "tests/integration/frontend", "-j", "6"]]?;
+mut tail = 5;
+if[strings::len[script::env["GATE_TAIL"]] > 0] {
+    set tail = strings::parse_i64[script::env["GATE_TAIL"]]?;
+};
+// the last `tail` lines
+expr o      = out[..];
+mut k  = strings::len[o];
+mut nl = 0;
+if[k > 0 && o[k - 1] == 10] {
+    set k -= 1;
+};
+limit[k > 0][k -= 1] {
+    if[o[k - 1] == 10] {
+        set nl += 1;
+        if[nl == tail] {
+            break;
+        };
+    };
+};
+io::print[o[k until strings::len[o]] as str];
+
+func text_cat[a: str, b: str] return[own str!_] {
+    return Ok[text::concat[a, b]?];
+}

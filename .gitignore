@@ -1,0 +1,37 @@
+build/
+# This is compiler source, not a build-output directory. Keep the source
+# modules visible even though the generic rule above ignores every `build/`.
+!sigma/compiler/features/build/
+!sigma/compiler/features/build/**
+!sigma/lib/std/build/
+!sigma/lib/std/build/**
+debug/
+__pycache__/
+# the reference playground's npm dependency
+docs/reference/playground/node_modules/
+assembly.txt
+
+# Generated at build time from bootstrap/legacy/sigc/zork_error_handlers.h (bootstrap/legacy/tools/gen_zork_ids.c)
+bootstrap/legacy/sigc/zork_ids.inc
+
+
+# Runtime artifacts created by std.fs write tests (the legacy suite runs from bootstrap/legacy/)
+bootstrap/legacy/test_fs_out.txt
+bootstrap/legacy/test_fs_app.txt
+bootstrap/legacy/test_fs_seek.txt
+bootstrap/legacy/test_fs_trunc.txt
+bootstrap/legacy/test_fs_alias.txt
+
+# md-to-pdf (book PDF toolchain)
+tools/documentation/pdf/node_modules/
+
+# sigc --build caches (book 24.5)
+.sigma-cache/
+
+# sigld: incremental link state beside each output, and its temporary output
+.*.sigld
+*.sigld-tmp*
+*.gba
+
+# binary a test run may leave beside its source
+tests/integration/frontend/packed_layout

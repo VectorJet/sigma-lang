@@ -1,0 +1,132 @@
+// Panic runtime (book 29.3.2, ch. 30): __panic_bounds / __panic_null /
+// __panic_align write a diagnostic to stderr (fd 2) and exit with the
+// Zork runtime error digit (R001 -> 1, R002 -> 2, R008 -> 8) so tests
+// can assert which check fired. AArch64 Linux syscall numbers
+// (write=64, exit=93); see rt_amd64.sigil / rt_rv64.sigil for the
+// other targets.
+data @msg_bounds = { b "Array index out of bounds\n" }
+data @msg_null   = { b "Null pointer dereference\n" }
+data @msg_align  = { b "Misaligned access\n" }
+
+// Panic backtrace (book 26.2): when the program is compiled with -g the
+// driver sets __sigil_debug = 1 and the .cfi directives give every
+// function .eh_frame unwind info, so glibc's backtrace() can walk the
+// stack; each return address is resolved against the driver-emitted
+// __sigil_symtab (24-byte entries: name, start, size) and printed as
+// "  0xADDR: NAME+0xOFF". Without -g the flag is 0, the symbols still
+// link, and nothing is printed (the syscall-only behavior is unchanged).
+data @fmt_hit  = { b "  0x%llx: %s+0x%llx\n" }
+data @fmt_miss = { b "  0x%llx\n" }
+
+pub func void @__panic_trace() {
+@entry:
+    %dbgp = addr @__sigil_debug
+    %dbg = load i64, ptr(i64) %dbgp
+    %z = ceq i64 %dbg, 0
+    jnz %z, @done, @walk
+@walk:
+    %buf = alloca i64, i64 512
+    %n = call i32 @backtrace(ptr(i64) %buf, i32 64)
+    %n64 = sext i32 %n to i64
+    jmp @loop
+@loop:
+    %i = phi i64 @walk 0, @next %i1
+    %ilt = cslt i64 %i, %n64
+    jnz %ilt, @body, @done
+@body:
+    %bo = mul i64 %i, 8
+    %bp = offset ptr(i64) %buf, i64 %bo
+    %addr = load i64, ptr(i64) %bp
+    %nsp = addr @__sigil_nsym
+    %ns = load i64, ptr(i64) %nsp
+    jmp @sloop
+@sloop:
+    %j = phi i64 @body 0, @snext %j1
+    %jlt = cslt i64 %j, %ns
+    jnz %jlt, @sbody, @safter
+@sbody:
+    %ent = mul i64 %j, 24
+    %ep = offset ptr(i64) @__sigil_symtab, i64 %ent
+    %ep_name = bitcast ptr(i64) %ep to ptr(ptr(u8))
+    %name = load ptr(u8), ptr(ptr(u8)) %ep_name
+    %ep2 = offset ptr(i64) %ep, i64 8
+    %start = load i64, ptr(i64) %ep2
+    %ep3 = offset ptr(i64) %ep, i64 16
+    %size = load i64, ptr(i64) %ep3
+    %ge = cuge i64 %addr, %start
+    jnz %ge, @ckend, @snext
+@ckend:
+    %end = add i64 %start, %size
+    %in = cult i64 %addr, %end
+    jnz %in, @sfound, @snext
+@sfound:
+    %off = sub i64 %addr, %start
+    %fp = load ptr(void), ptr(ptr(void)) @stderr
+    %fr = call i32 @fprintf(ptr(void) %fp, ptr(u8) @fmt_hit, i64 %addr, ptr(u8) %name, i64 %off)
+    jmp @next
+@safter:
+    %fp2 = load ptr(void), ptr(ptr(void)) @stderr
+    %fr2 = call i32 @fprintf(ptr(void) %fp2, ptr(u8) @fmt_miss, i64 %addr)
+    jmp @next
+@snext:
+    %j1 = add i64 %j, 1
+    jmp @sloop
+@next:
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    ret void
+}
+
+pub func void @__panic_bounds() {
+@entry:
+    %p = addr @msg_bounds
+    %w = syscall i64 64, i64 2, ptr(i64) %p, i64 26
+    call void @__panic_trace()
+    %e = syscall i64 93, i64 1
+    ret void
+}
+
+pub func void @__panic_null() {
+@entry:
+    %p = addr @msg_null
+    %w = syscall i64 64, i64 2, ptr(i64) %p, i64 25
+    call void @__panic_trace()
+    %e = syscall i64 93, i64 2
+    ret void
+}
+
+pub func void @__panic_align() {
+@entry:
+    %p = addr @msg_align
+    %w = syscall i64 64, i64 2, ptr(i64) %p, i64 18
+    call void @__panic_trace()
+    %e = syscall i64 93, i64 8
+    ret void
+}
+
+// __panic_union (R003): a chk union tag check failed. Exits with the
+// Zork runtime error digit 3 so tests can assert which check fired.
+data @msg_union = { b "Union tag mismatch\n" }
+
+pub func void @__panic_union() {
+@entry:
+    %p = addr @msg_union
+    %w = syscall i64 64, i64 2, ptr(i64) %p, i64 19
+    call void @__panic_trace()
+    %e = syscall i64 93, i64 3
+    ret void
+}
+
+// __panic_range (R013): a checked 'as' cast failed its runtime range
+// check (book 7.3, prove-or-pay). Exits with the Zork error code 13.
+data @msg_range = { b "Cast range check failed\n" }
+
+pub func void @__panic_range() {
+@entry:
+    %p = addr @msg_range
+    %w = syscall i64 64, i64 2, ptr(i64) %p, i64 24
+    call void @__panic_trace()
+    %e = syscall i64 93, i64 13
+    ret void
+}

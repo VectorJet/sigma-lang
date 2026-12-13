@@ -1,0 +1,10 @@
+# book 27.11.6: test = true and harness = in a build target
+build
+output unit: program unit
+output custom: program custom
+run unit host 0
+run custom host 5
+# harness names a function
+write build.sig use[std::build::plan];\nfunc main[] { expr x = plan::target["x"]; x.source["lib.sig"]; x.harness[""]; plan::emit[]; }\n
+build-fail D043
+output harness = run_tests

@@ -1,0 +1,40 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/union.sigs — tagged unions (union type, field, chk
+ * union / R003): the ok path exits 42, __panic_union exits 3, and chk union
+ * on a non-union is rejected.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing tagged unions on all targets"];
+
+func run_case[t: str, f: str, name: str, want: i64] return[i64!_] {
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        return Ok[0];
+    };
+    expr src = check::cat[["tests/sigil/", f, ".sigil"]]?;
+    expr s   = check::cat[["build/", name, "_", t, ".s"]]?;
+    expr exe = check::cat[["build/", name, "_", t]]?;
+    sigil::emit[["-t", sigil::tname[t], sigil::rt[t], src[..]], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    expr what = check::cat[[f, " must exit ", script::pad_num[want, 0]?[..], " (", t, ")"]]?;
+    return Ok[sigil::expect_exit[t, [exe[..]], want, what[..]]?];
+}
+
+const TS: array[str, 3] = ["arm64", "amd64", "rv64"];
+over[i = 0 until 3] {
+    run_case[TS[i], "test_types_union", "union", 42]?;
+    run_case[TS[i], "test_arm64_panic_union", "unpan", 3]?;
+};
+
+sigil::rejects[
+    ["-t", "arm64", "tests/sigil/test_err_chk_union.sigil"],
+    "chk union requires a pointer to a union type",
+    "expected chk-union non-union rejection",
+]?;
+io::print["OK: tagged unions (ok path, R003 panic, error rejection) on arm64/amd64/rv64\n"];

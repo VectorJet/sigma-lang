@@ -1,0 +1,79 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/legal64.sigs — 64-bit legalization (sigil -L): every
+ * i64 split into 32-bit halves must exit as the unsplit program does, on
+ * each 64-bit target at -O0 and -O2, and natively on arm32.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing 64-bit legalization (sigil -L)"];
+sigil::raise_obj[]?;
+script::run[["mkdir", "-p", "build/legal64"]]?;
+expr files              = script::glob["tests/sigil/legal64/*.sigil"]?;
+const TS: array[str, 3] = ["amd64", "arm64", "rv64"];
+const OS: array[str, 2] = ["-O0", "-O2"];
+
+func exit_of[t: str, o: str, f: str, split: bool, base: str] return[i64!_] {
+    mut s   = check::cat[[base, ".s"]]?;
+    mut exe = check::cat[[base, ".x"]]?;
+    if[split] {
+        set s   = check::cat[[base, ".L.s"]]?;
+        set exe = check::cat[[base, ".L.x"]]?;
+        sigil::emit[["-t", sigil::tname[t], o, "-L", f], s[..]]?;
+    } else {
+        sigil::emit[["-t", sigil::tname[t], o, f], s[..]]?;
+    };
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    return Ok[sigil::exec[t, [exe[..]]]?];
+}
+
+mut at = 0;
+limit[at < strings::len[files[..]]] {
+    expr e = script::line_end[files[..], at];
+    expr f = files[at until e] as str;
+    set at = e + 1;
+    if[strings::len[f] == 0] {
+        continue;
+    };
+    expr n    = script::stem[f];
+    expr base = check::cat[["build/legal64/", n]]?;
+    mut want  = 0;
+    over[i = 0 until 3] {
+        if[!sigil::usable_or_skip[TS[i], sigil::LIBC]] {
+            continue;
+        };
+        over[j = 0 until 2] {
+            set want = exit_of[TS[i], OS[j], f, false, base[..]]?;
+            expr got = exit_of[TS[i], OS[j], f, true, base[..]]?;
+            if[want != got] {
+                io::print[f"FAIL: {n} {TS[i]} {OS[j]}: unsplit {want}, split {got}\n"];
+                return 1;
+            };
+        };
+        io::print[f"PASS {n} {TS[i]} (exit {want})\n"];
+    };
+    if[!sigil::usable["amd64", sigil::LIBC]] {
+        continue;
+    };
+    set want = exit_of["amd64", "-O2", f, false, base[..]]?;
+    over[j = 0 until 2] {
+        expr s   = check::cat[[base[..], ".a32.s"]]?;
+        expr exe = check::cat[[base[..], ".a32.x"]]?;
+        sigil::emit[["-t", "arm32", OS[j], "-e", "main", f], s[..]]?;
+        sigil::link_arm32[s[..], exe[..]]?;
+        expr got = sigil::exec["arm32", [exe[..]]]?;
+        if[want != got] {
+            io::print[f"FAIL: {n} arm32 {OS[j]}: amd64 {want}, arm32 {got}\n"];
+            return 1;
+        };
+    };
+    io::print[f"PASS {n} arm32 (exit {want})\n"];
+};
+
+io::print["OK: 64-bit legalization\n"];

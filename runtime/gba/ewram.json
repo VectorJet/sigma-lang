@@ -1,0 +1,71 @@
+{
+  "_comment": "The one EWRAM ownership map for GBA programs. Every region is contiguous, non-overlapping and covers all 256 KiB of EWRAM. runtime/gba/ewram.sigil, sigma/lib/gba/ewram.sig and tools/gba/pack/gfx.sigs (gba-pack) are generated from or read this file; do not hard-code EWRAM windows anywhere else.",
+  "start": 33554432,
+  "end": 33816576,
+  "regions": [
+    {
+      "name": "runtime",
+      "start": 33554432,
+      "size": 65536,
+      "align": 4,
+      "owner": "runtime/gba/rt_gba.sigil: __sigma_alloc",
+      "description": "closure environments and other runtime bump allocations"
+    },
+    {
+      "name": "assets",
+      "start": 33619968,
+      "size": 32768,
+      "align": 4,
+      "owner": "tools/gba/gba-pack: [pack] ewram",
+      "description": "compressed map grids, metatile tables and ADPCM sample buffers unpacked by the asset loader"
+    },
+    {
+      "name": "audio_stream",
+      "start": 33652736,
+      "size": 4096,
+      "align": 4,
+      "owner": "sigma/lib/gba/stream.sig and feed.sig",
+      "description": "direct-sound stream buffers, stream state and mixer ring buffers"
+    },
+    {
+      "name": "audio_mixer",
+      "start": 33656832,
+      "size": 8192,
+      "align": 4,
+      "owner": "sigma/lib/gba/mixer.sig",
+      "description": "mixer voices, accumulator and output buffers"
+    },
+    {
+      "name": "audio_sfx",
+      "start": 33665024,
+      "size": 2048,
+      "align": 4,
+      "owner": "sigma/lib/gba/sfx.sig",
+      "description": "sound-effect globals and schedule"
+    },
+    {
+      "name": "audio_music",
+      "start": 33667072,
+      "size": 2048,
+      "align": 4,
+      "owner": "sigma/lib/gba/music.sig",
+      "description": "tracker song state and channels"
+    },
+    {
+      "name": "actors",
+      "start": 33669120,
+      "size": 16384,
+      "align": 4,
+      "owner": "sigma/lib/gba/actor.sig",
+      "description": "actor records, shadow OAM, sheet table and upload queue"
+    },
+    {
+      "name": "heap",
+      "start": 33685504,
+      "size": 131072,
+      "align": 4,
+      "owner": "sigma/lib/gba/alloc.sig",
+      "description": "bounded heap for vector/hashmap/pool/arena and other std allocator users"
+    }
+  ]
+}

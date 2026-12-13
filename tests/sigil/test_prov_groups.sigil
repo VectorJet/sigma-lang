@@ -1,0 +1,50 @@
+// Alias groups (`prov`): pointers tagged with different non-zero groups
+// never overlap, so a store through one does not kill a value known
+// through the other.  Same-group and untagged pointers stay conservative.
+type @Arr = { i64, i64, i64, i64 };
+
+pub func i64 @mix(ptr(u8) %p, ptr(u8) %q, i64 %i, i64 %j) {
+@entry:
+    %a = prov ptr(u8) %p, 1
+    %b = prov ptr(u8) %q, 2
+    %i8 = mul i64 %i, 8
+    %j8 = mul i64 %j, 8
+    %ai8 = offset ptr(u8) %a, i64 %i8
+    %bj8 = offset ptr(u8) %b, i64 %j8
+    %ai = bitcast ptr(u8) %ai8 to ptr(i64)
+    %bj = bitcast ptr(u8) %bj8 to ptr(i64)
+    store i64 30, ptr(i64) %ai
+    store i64 7, ptr(i64) %bj
+    %v = load i64, ptr(i64) %ai
+    %r = add i64 %v, 12
+    ret i64 %r
+}
+
+// the same object through two pointers of one group: the reload must see 7
+pub func i64 @same(ptr(u8) %p, i64 %n) {
+@entry:
+    %a = prov ptr(u8) %p, 3
+    %b = prov ptr(u8) %p, 3
+    %ai = bitcast ptr(u8) %a to ptr(i64)
+    %bi = bitcast ptr(u8) %b to ptr(i64)
+    store i64 1, ptr(i64) %ai
+    store i64 %n, ptr(i64) %bi
+    %v = load i64, ptr(i64) %ai
+    ret i64 %v
+}
+
+pub func i64 @main() {
+@entry:
+    %x = alloca @Arr
+    %y = alloca @Arr
+    %xp = bitcast ptr(@Arr) %x to ptr(u8)
+    %yp = bitcast ptr(@Arr) %y to ptr(u8)
+    %m = call i64 @mix(ptr(u8) %xp, ptr(u8) %yp, i64 1, i64 2)
+    %s = call i64 @same(ptr(u8) %xp, i64 7)
+    %ok = ceq i64 %s, 7
+    jnz %ok, @good, @fail
+@good:
+    ret i64 %m
+@fail:
+    ret i64 1
+}

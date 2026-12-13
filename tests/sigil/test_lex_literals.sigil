@@ -1,0 +1,28 @@
+// test_lex_literals.sigil — various literal types
+
+type @Primes = [i32 x 5];
+
+pub func i32 @the_answer() {
+@entry:
+    ret i32 42
+}
+
+pub func f64 @pi() {
+@entry:
+    ret f64 3.14159
+}
+
+pub func ptr(i8) @get_msg() {
+@entry:
+    %msg = addr @hello_str
+    ret ptr(i8) %msg
+}
+
+pub func bool @flags() {
+@entry:
+    %yes = copy bool true
+    %no = copy bool false
+    ret bool %yes
+}
+
+data @hello_str = { b "Hello, World!", b 0 }

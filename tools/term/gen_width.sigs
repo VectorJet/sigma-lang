@@ -1,0 +1,236 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/term/gen_width.sigs [build/external/ucd] — generate
+ * sigma/lib/term/width_table.sig: the display width of code points. Run from
+ * the repository root after `make build/sigc` (the output is passed through
+ * `sigc fmt`).
+ *
+ * The UCD directory holds Unicode 17.0.0's EastAsianWidth.txt,
+ * DerivedCoreProperties.txt and HangulSyllableType.txt (from
+ * https://www.unicode.org/Public/17.0.0/ucd/). The rules are unicode-width's
+ * per-character ones (unicode-width/scripts/unicode.py), without
+ * its sequence handling (emoji ZWJ sequences, variation selectors):
+ *
+ *   0  Default_Ignorable_Code_Point, Grapheme_Extend, Hangul vowel / trailing
+ *      jamo (U+115F HANGUL CHOSEONG FILLER stays 2)
+ *   2  East_Asian_Width W or F
+ *   1  everything else (controls are text::width's business)
+ *
+ * Output: two sorted, merged range tables, ZERO and WIDE, as flat
+ * [lo0, hi0, lo1, hi1, ...] arrays of i64.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+const OUT: str = "sigma/lib/term/width_table.sig";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func hexv[c: u8] return[i64] {
+    if[strings::is_digit[c]] {
+        return (c as i64) - 48;
+    };
+    return ((strings::to_lower[c] as i64) - 97) + 10;
+}
+
+func parse_hex[s: str] return[i64] {
+    mut v = 0;
+    over[i = 0 until slen[s]] {
+        set v = v * 16 + hexv[s[i]];
+    };
+    return v;
+}
+
+// v in upper-case hex, at least width digits
+func hexw[v: i64, width: i64] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    mut n = 1;
+    limit[(v >> (n * 4)) != 0][n += 1] {};
+    if[n < width] {
+        set n = width;
+    };
+    mut k = n - 1;
+    limit[k >= 0][k -= 1] {
+        b.append[["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"][(v >> (k * 4)) & 15]]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// the ranges of file whose property (field 2) is one of props (" A B "), as
+// "LO HI" lines with 8-digit hex (so they sort numerically), appended to b
+func ranges_of[path: str, props: str, b: text::builder] return[i64!_] {
+    expr src    = script::read[path]?;
+    expr s      = src[..];
+    mut at = 0;
+    limit[at < slen[s]] {
+        expr e     = script::line_end[s, at];
+        mut l = s[at until e] as str;
+        set at     = e + 1;
+        expr hash  = strings::find_byte[l, 35];
+        if[hash >= 0] {
+            set l = l[0 until hash] as str;
+        };
+        set l = strings::trim[l];
+        expr semi = strings::find_byte[l, 59];
+        if[slen[l] == 0 || semi < 0] {
+            continue;
+        };
+        expr cps  = strings::trim[l[0 until semi] as str];
+        mut rest = l[semi + 1 until slen[l]] as str;
+        expr semi2 = strings::find_byte[rest, 59];
+        if[semi2 >= 0] {
+            set rest = rest[0 until semi2] as str;
+        };
+        expr prop = strings::trim[rest];
+        expr key  = text::join[[" ", prop, " "], ""]?;
+        if[!strings::contains[props, key[..]]] {
+            continue;
+        };
+        expr dd = strings::find[cps, ".."];
+        mut lo = parse_hex[cps];
+        mut hi = lo;
+        if[dd >= 0] {
+            set lo = parse_hex[cps[0 until dd] as str];
+            set hi = parse_hex[cps[dd + 2 until slen[cps]] as str];
+        };
+        expr a = hexw[lo, 8]?;
+        expr z = hexw[hi, 8]?;
+        b.append[a[..]]?;
+        b.append[" "]?;
+        b.append[z[..]]?;
+        b.append["\n"]?;
+    };
+    return Ok[0];
+}
+
+// sorted and merged (touching ranges join); minus one code point (-1: none):
+// "LO HI" lines again
+func merge[lines: str, minus: i64] return[own str!_] {
+    expr sorted = script::sort_lines[lines]?;
+    expr s      = sorted[..];
+    mut b  = text::builder_new[heap::default_allocator[]];
+    mut clo = 0 - 1;
+    mut chi = 0 - 1;
+    mut at = 0;
+    limit[at <= slen[s]] {
+        mut lo = 0 - 1;
+        mut hi = 0 - 1;
+        if[at < slen[s]] {
+            expr e = script::line_end[s, at];
+            expr l = s[at until e] as str;
+            set at = e + 1;
+            set lo = parse_hex[script::ws_field[l, 0]];
+            set hi = parse_hex[script::ws_field[l, 1]];
+            if[clo >= 0 && lo <= chi + 1] {
+                if[hi > chi] {
+                    set chi = hi;
+                };
+                continue;
+            };
+        } else {
+            set at = slen[s] + 1;
+        };
+        if[clo >= 0] {
+            // the finished range, without `minus`
+            if[minus >= clo && minus <= chi] {
+                if[clo < minus] {
+                    put_range[b, clo, minus - 1]?;
+                };
+                if[minus < chi] {
+                    put_range[b, minus + 1, chi]?;
+                };
+            } else {
+                put_range[b, clo, chi]?;
+            };
+        };
+        set clo = lo;
+        set chi = hi;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func put_range[b: text::builder, lo: i64, hi: i64] return[i64!_] {
+    expr a = hexw[lo, 8]?;
+    expr z = hexw[hi, 8]?;
+    b.append[a[..]]?;
+    b.append[" "]?;
+    b.append[z[..]]?;
+    b.append["\n"]?;
+    return Ok[0];
+}
+
+// expr NAME: array[i64, N] = [ 0x.., ... ]; eight per line
+func table[name: str, rs: str] return[own str!_] {
+    mut flat = text::builder_new[heap::default_allocator[]];
+    mut n    = 0;
+    mut at   = 0;
+    limit[at < slen[rs]] {
+        expr e = script::line_end[rs, at];
+        expr l = rs[at until e] as str;
+        set at = e + 1;
+        over[k = 0 until 2] {
+            if[n % 8 == 0] {
+                if[n > 0] {
+                    flat.append["\n"]?;
+                };
+                flat.append["    "]?;
+            } else {
+                flat.append[" "]?;
+            };
+            expr v = hexw[parse_hex[script::ws_field[l, k]], 1]?;
+            flat.append["0x"]?;
+            flat.append[v[..]]?;
+            flat.append[","]?;
+            set n += 1;
+        };
+    };
+    expr ft = flat.to_owned[]?;
+    expr ns = script::pad_num[n, 0]?;
+    return Ok[text::join[["expr ", name, ": array[i64, ", ns[..], "] = [\n", ft[..], "\n];\n"], ""]?];
+}
+
+mut ucd: str = "build/external/ucd";
+if[script::arg_count[] > 0] {
+    set ucd = script::arg[0];
+};
+func path_in[d: str, f: str] return[own str!_] {
+    return Ok[text::join[[d, "/", f], ""]?];
+}
+mut zb = text::builder_new[heap::default_allocator[]];
+ranges_of[path_in[ucd, "DerivedCoreProperties.txt"]?[..], " Default_Ignorable_Code_Point Grapheme_Extend ", zb]?;
+ranges_of[path_in[ucd, "HangulSyllableType.txt"]?[..], " V T ", zb]?;
+expr zt   = zb.to_owned[]?;
+expr zero = merge[zt[..], 4447]?;
+mut wb = text::builder_new[heap::default_allocator[]];
+ranges_of[path_in[ucd, "EastAsianWidth.txt"]?[..], " W F ", wb]?;
+expr wt   = wb.to_owned[]?;
+expr wide = merge[wt[..], 0 - 1]?;
+expr eaw  = script::read[path_in[ucd, "EastAsianWidth.txt"]?[..]]?;
+expr first = strings::trim[eaw[0 until script::line_end[eaw[..], 0]] as str];
+mut vs = 0;
+limit[vs < slen[first] && (first[vs] == 35 || first[vs] == 32)][vs += 1] {};
+expr version = first[vs until slen[first]] as str;
+expr nz      = strings::count_byte[zero[..], 10];
+expr nw      = strings::count_byte[wide[..], 10];
+expr zt2     = table["ZERO", zero[..]]?;
+expr wt2     = table["WIDE", wide[..]]?;
+expr out     = text::join[[
+    "// Generated by tools/term/gen_width.sigs from ", version, " and friends; do not edit.\n",
+    "// Flat [lo, hi, lo, hi, ...] code point ranges: ZERO width 0, WIDE width 2.\n\n",
+    "mode[functional];\n\n",
+    "const ZERO_RANGES: i64 = ", script::pad_num[nz, 0]?[..], ";\n",
+    "const WIDE_RANGES: i64 = ", script::pad_num[nw, 0]?[..], ";\n\n",
+    zt2[..], "\n", wt2[..],
+], ""]?;
+script::write[OUT, out[..]]?;
+// the canonical layout (one element per line), so fmt-check stays clean
+if[script::exists["build/sigc"]] {
+    script::run[["build/sigc", "fmt", OUT]]?;
+};
+io::print[f"{OUT}: {nz} zero, {nw} wide ranges\n"];

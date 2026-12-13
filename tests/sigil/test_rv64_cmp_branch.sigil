@@ -1,0 +1,30 @@
+// Signed and unsigned branch-only 64-bit comparisons must preserve their
+// semantics through RV64 instruction selection and register allocation.
+func i64 @signed_less(i64 %a, i64 %b) {
+@entry:
+    %cond = cslt i64 %a, %b
+    jnz %cond, @yes, @no
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+func i64 @unsigned_less(u64 %a, u64 %b) {
+@entry:
+    %cond = cult u64 %a, %b
+    jnz %cond, @yes, @no
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+pub func i64 @main() {
+@entry:
+    %s = call i64 @signed_less(i64 -7, i64 3)
+    %u = call i64 @unsigned_less(u64 1, u64 2)
+    %ten = mul i64 %s, 10
+    %result = add i64 %ten, %u
+    ret i64 %result
+}

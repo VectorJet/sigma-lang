@@ -1,0 +1,222 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/formats/misc-suite.sigs [-v] — CSV and INI conformance for
+ * build/fmtcheck.
+ *
+ * csv: every build/external/formats/csv-spectrum/csvs/<name>.csv parsed as records
+ * must equal its json/<name>.json.
+ * ini: inih's test files (build/external/formats/inih/tests) against its default-build
+ * baseline (baseline_multi.txt): files that parse there must give the same
+ * (section, name, value) entries here, multi-line values split back into
+ * inih's one-entry-per-line form; files inih rejects must be rejected at the
+ * same line. Exit 1 on any failure; -v lists them.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+store run_result {
+    mut rc: i64;
+}
+
+// fmtcheck kind path --json: its stdout (rc in r)
+func run[bin: str, kind: str, path: str, r: run_result] return[own str!_] {
+    mut c = cmd::new[];
+    c.args_from[["timeout", "10", bin, kind, path, "--json"]];
+    c.stderr["/dev/null"];
+    expr out = c.output_any[]?;
+    set r.rc = c.exit_code[];
+    return Ok[out];
+}
+
+// one entry line: section \x1f name \x1f value
+func entry[b: text::builder, sec: str, name: str, value: str] return[i64!_] {
+    b.append[sec]?;
+    b.append["\x1f"]?;
+    b.append[name]?;
+    b.append["\x1f"]?;
+    b.append[value]?;
+    b.append["\n"]?;
+    return Ok[0];
+}
+
+// each line of a multi-line value as its own entry
+func entries_of[b: text::builder, sec: str, name: str, value: str] return[i64!_] {
+    mut at = 0;
+    limit[at <= slen[value]] {
+        expr e = script::line_end[value, at];
+        entry[b, sec, name, value[at until e] as str]?;
+        set at = e + 1;
+    };
+    return Ok[0];
+}
+
+expr verbose = script::arg_count[] > 0 && strings::equal[script::arg[0], "-v"];
+mut bin: str = script::env["FMTCHECK"];
+if[strings::len[bin] == 0] {
+    set bin = "build/fmtcheck";
+};
+mut fails  = text::builder_new[heap::default_allocator[]];
+mut nfail  = 0;
+mut r      = run_result[rc = 0];
+
+// ---- csv
+expr cdir   = "build/external/formats/csv-spectrum";
+mut cpass = 0;
+expr csvs   = script::list_dir["build/external/formats/csv-spectrum/csvs"]?;
+mut at = 0;
+limit[at < slen[csvs[..]]] {
+    expr e = script::line_end[csvs[..], at];
+    expr f = csvs[at until e] as str;
+    set at = e + 1;
+    expr cp  = cat[[cdir, "/csvs/", f]]?;
+    expr out = run[bin, "csv-records", cp[..], r]?;
+    expr jp  = cat[[cdir, "/json/", f[0 until slen[f] - 4] as str, ".json"]]?;
+    mut want = script::read[jp[..]]?;
+    if[strings::equal[f, "location_coordinates.csv"]] {
+        // upstream's expected file is wrong (a bare object, and a phone number
+        // the CSV does not contain); check the field it exists to test
+        expr fixed = script::replace[want[..], "\"1234567890\"", "\"2095257564\""]?;
+        set want = cat[["[", fixed[..], "]"]]?;
+    };
+    if[r.rc == 0 && script::json_equal[out[..], want[..]]] {
+        set cpass += 1;
+    } else {
+        expr l = cat[["FAIL csv ", f, ": got ", strings::trim[out[..]], "\n"]]?;
+        fails.append[l[..]]?;
+        set nfail += 1;
+    };
+};
+
+// ---- ini
+expr idir     = "build/external/formats/inih/tests";
+expr base     = script::read["build/external/formats/inih/tests/baseline_multi.txt"]?;
+mut hre  = regex::compile["^(\\S+): e=(-?\\d+) user=\\d+$", 0]?;
+mut sre  = regex::compile["^\\.\\.\\. \\[(.*)\\]$", 0]?;
+mut kre  = regex::compile["^\\.\\.\\. (.*?)=(.*);$", 0]?;
+mut are  = regex::compile[" at (\\d+):", 0]?;
+mut m    = regex::captures_new[];
+// the blocks: name -> "err \x1e lines", in name order
+mut blocks = script::table_new[];
+mut cur    = text::builder_new[heap::default_allocator[]];
+set at = 0;
+limit[at < slen[base[..]]] {
+    expr e    = script::line_end[base[..], at];
+    expr line = base[at until e] as str;
+    set at    = e + 1;
+    if[hre.full[line, m]] {
+        expr body = cur.to_owned[]?;
+        expr v    = cat[[hre.group[line, m, 2], "\x1e", body[..]]]?;
+        blocks.put[hre.group[line, m, 1], v[..]]?;
+        cur.clear[];
+    } else {
+        cur.append[line]?;
+        cur.append["\n"]?;
+    };
+};
+mut nb = text::builder_new[heap::default_allocator[]];
+over[i = 0 until blocks.count[]] {
+    nb.append[blocks.key_at[i]]?;
+    nb.append["\n"]?;
+};
+expr nt    = nb.to_owned[]?;
+expr names = script::sort_lines[nt[..]]?;
+mut ipass = 0;
+mut p     = 0;
+limit[p < slen[names[..]]] {
+    expr e    = script::line_end[names[..], p];
+    expr name = names[p until e] as str;
+    set p     = e + 1;
+    expr path = cat[[idir, "/", name]]?;
+    // inih artifacts, not INI semantics: long_section.ini shows its 200-byte
+    // line buffer truncating; user_error.ini fails inside the test's callback
+    if[!script::exists[path[..]] || strings::equal[name, "long_section.ini"] || strings::equal[name, "user_error.ini"]] {
+        continue;
+    };
+    expr blk   = blocks.get[name];
+    expr rs    = strings::find_byte[blk, 30];
+    expr err   = strings::parse_i64[blk[0 until rs] as str]?;
+    expr lines = blk[rs + 1 until slen[blk]] as str;
+    expr out   = run[bin, "ini", path[..], r]?;
+    if[err != 0] {
+        if[r.rc == 1 && are.search[out[..], 0, m] && strings::parse_i64[are.group[out[..], m, 1]]? == err] {
+            set ipass += 1;
+        } else {
+            expr l = cat[["FAIL ini ", name, ": inih fails at line ", blk[0 until rs] as str, ", got ", strings::trim[out[..]], "\n"]]?;
+            fails.append[l[..]]?;
+            set nfail += 1;
+        };
+        continue;
+    };
+    // what inih saw
+    mut want = text::builder_new[heap::default_allocator[]];
+    mut section: str = "";
+    mut q = 0;
+    limit[q < slen[lines]] {
+        expr qe = script::line_end[lines, q];
+        expr l  = lines[q until qe] as str;
+        set q   = qe + 1;
+        if[sre.full[l, m]] {
+            set section = sre.group[l, m, 1];
+            continue;
+        };
+        if[kre.full[l, m]] {
+            entry[want, section, kre.group[l, m, 1], kre.group[l, m, 2]]?;
+        };
+    };
+    if[r.rc != 0] {
+        expr l = cat[["FAIL ini ", name, ": rejected: ", strings::trim[out[..]], "\n"]]?;
+        fails.append[l[..]]?;
+        set nfail += 1;
+        continue;
+    };
+    // what fmtcheck gave: a table of values and section tables
+    mut got  = text::builder_new[heap::default_allocator[]];
+    mut d    = script::document[];
+    expr root     = script::load_json_text[d, out[..]]?;
+    mut k    = d.first[root];
+    limit[k >= 0] {
+        if[d.kind[k] == 6] {
+            mut kk = d.first[k];
+            limit[kk >= 0] {
+                entries_of[got, d.key_of[k], d.key_of[kk], d.text_of[kk]]?;
+                set kk = d.next[kk];
+            };
+        } else {
+            entries_of[got, "", d.key_of[k], d.text_of[k]]?;
+        };
+        set k = d.next[k];
+    };
+    expr gt = got.to_owned[]?;
+    expr wt = want.to_owned[]?;
+    expr gs = script::sort_lines[gt[..]]?;
+    expr ws = script::sort_lines[wt[..]]?;
+    if[strings::equal[gs[..], ws[..]]] {
+        set ipass += 1;
+    } else {
+        expr l = cat[["FAIL ini ", name, ": entries differ\n"]]?;
+        fails.append[l[..]]?;
+        set nfail += 1;
+    };
+};
+if[verbose] {
+    expr ft = fails.to_owned[]?;
+    io::print[ft[..]];
+};
+io::print[f"csv: {cpass} passed; ini: {ipass} passed; {nfail} failed\n"];
+if[nfail > 0] {
+    return 1;
+};

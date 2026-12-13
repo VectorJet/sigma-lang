@@ -1,0 +1,20 @@
+// A ptr(void) slot can merge concrete pointer values. Promotion must keep
+// the opaque type on the synthesized phi instead of guessing a pointee.
+func i1 @main() {
+@entry:
+    %slot = alloca ptr(void)
+    %cond = copy i1 1
+    jnz %cond, @left, @right
+@left:
+    %a = alloca i32
+    store ptr(void) %a, ptr(ptr(void)) %slot
+    jmp @join
+@right:
+    %b = alloca u32
+    store ptr(void) %b, ptr(ptr(void)) %slot
+    jmp @join
+@join:
+    %p = load ptr(void), ptr(ptr(void)) %slot
+    %is_null = ceq ptr(void) %p, null
+    ret i1 %is_null
+}

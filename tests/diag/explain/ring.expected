@@ -1,0 +1,104 @@
+[Zork][Explain] module tests/diag/explain/ring.sig
+
+  ring — a fixed-capacity ring buffer of bytes.
+
+  It declares 4 functions, 1 store and 1 other declaration (private ones not
+  counted).
+
+[Zork][Explain] store Ring
+   --> tests/diag/explain/ring.sig:7
+
+    store Ring { buf: array[u8, 64]; len: i64; cap: i64; }
+
+  A ring of bytes; pushes past the capacity fail.
+
+  Ring is a store with 3 fields, buf (an array of 64 unsigned 8-bit integers),
+  len (a signed 64-bit integer) and cap (a signed 64-bit integer). It always
+  holds that its length is between 0 and its capacity: every op checks this when
+  it returns. Its operations are push and count.
+
+  See also: store-invariants, ops, stores (sig explain NAME)
+
+[Zork][Explain] op Ring.push
+   --> tests/diag/explain/ring.sig:14
+
+    op push[self: Ring, x: u8] return[bool];
+
+  Append one byte.
+
+  push is an operation that takes self (a Ring value) and x (an unsigned 8-bit
+  integer), and returns a boolean. It keeps Ring's invariant.
+
+  See also: store-invariants (sig explain NAME)
+
+[Zork][Explain] op Ring.count
+   --> tests/diag/explain/ring.sig:17
+
+    op count[self: Ring] return[i64];
+
+  count is an operation that takes self (a Ring value), and returns a signed
+  64-bit integer. It keeps Ring's invariant.
+
+  See also: store-invariants (sig explain NAME)
+
+[Zork][Explain] func fill
+   --> tests/diag/explain/ring.sig:24
+
+    export func fill[n: i64, out: noescape mut slice[u8], r: inout Ring] return[i64];
+
+  Copy n bytes into out.
+
+  fill is an exported function that takes n (a signed 64-bit integer), out (a
+  non-escaping, mutable slice of unsigned 8-bit integers) and r (an in-out Ring
+  value), and returns a signed 64-bit integer. It only borrows out: no pointer
+  into it outlives the call. It may change r in place: the caller sees the new
+  value after the call. It requires that n is positive and at most the length of
+  out, and it ensures that the result is between 0 and n. It never allocates,
+  never panics and uses a stack of bounded size.
+
+  See also: noescape, exclusivity, pre, post, profiles (sig explain NAME)
+
+[Zork][Explain] func median
+   --> tests/diag/explain/ring.sig:30
+
+    pure func median[v: slice[i64]] return[i64];
+
+  median is a pure function that takes v (a slice of signed 64-bit integers),
+  and returns a signed 64-bit integer. Being pure, it reads only its arguments
+  and constants, writes only its own locals and does no I/O, so a call with
+  constant arguments can run at compile time. It requires that either v is
+  sorted or the length of v is less than 2, and that v is not empty.
+
+  See also: purity, pre (sig explain NAME)
+
+[Zork][Explain] errset RingError
+   --> tests/diag/explain/ring.sig:34
+
+  RingError is an error set: a function returning T!RingError fails with one of
+  Full and Empty.
+
+  See also: result (sig explain NAME)
+
+[Zork][Explain] func ct_eq
+   --> tests/diag/explain/ring.sig:37
+
+    func ct_eq[a: slice[u8], b: slice[u8], n: i64] return[bool];
+
+  ct_eq is a function that takes a (a slice of unsigned 8-bit integers), b (a
+  slice of unsigned 8-bit integers) and n (a signed 64-bit integer), and returns
+  a boolean. It runs in time that does not depend on its secret inputs and
+  treats n as public, not secret.
+
+  See also: profiles (sig explain NAME)
+
+[Zork][Explain] func take
+   --> tests/diag/explain/ring.sig:39
+
+    func take[s: own slice[u8]];
+
+  take is a function that takes s (an owned slice of unsigned 8-bit integers),
+  and returns nothing. It takes ownership of s: the caller's binding is moved
+  and cannot be used after the call.
+
+  See also: own (sig explain NAME)
+

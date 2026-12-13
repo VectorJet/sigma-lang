@@ -1,0 +1,33 @@
+#!/usr/bin/env -S sigc run
+/*
+ * bench/programs/noalias_heap.sigs — build noalias_heap.sig as written and
+ * with `noalias` stripped, check the outputs agree, and time both. Run from
+ * the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+
+expr t    = script::temp_dir["noalias"]?;
+expr on   = text::join[[t[..], "/on"], ""]?;
+expr off  = text::join[[t[..], "/off"], ""]?;
+expr offs = text::join[[t[..], "/off.sig"], ""]?;
+script::run[["build/sigc", "bench/programs/noalias_heap.sig", "-O2", "-o", on[..]]]?;
+expr src = script::read["bench/programs/noalias_heap.sig"]?;
+expr s2  = script::replace[src[..], "\nnoalias func", "\nfunc"]?;
+script::write[offs[..], s2[..]]?;
+script::run[["build/sigc", offs[..], "-O2", "-o", off[..]]]?;
+expr t0 = script::millis[];
+expr a  = script::output[[on[..]]]?;
+expr t1 = script::millis[];
+expr b  = script::output[[off[..]]]?;
+expr t2 = script::millis[];
+script::remove_tree[t[..]]?;
+if[!strings::equal[a[..], b[..]]] {
+    io::print["FAIL: outputs differ\n"];
+    return 1;
+};
+
+io::print[f"noalias on: {t1 - t0} ms\nnoalias off: {t2 - t1} ms\n"];

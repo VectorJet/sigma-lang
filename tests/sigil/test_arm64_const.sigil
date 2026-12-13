@@ -1,0 +1,12 @@
+// Manifest constants: int, negative, and use in arithmetic.
+const i32 @C = 42;
+const i64 @NEG = -7;
+const f64 @HALF = 0.5;
+
+pub func i32 @main() {
+@entry:
+    %a = add i32 @C, 1
+    %n = trunc i64 @NEG to i32
+    %s = add i32 %a, %n
+    ret i32 %s
+}

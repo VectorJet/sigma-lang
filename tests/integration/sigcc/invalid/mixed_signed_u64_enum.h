@@ -1,0 +1,4 @@
+enum mixed_signed_u64_enum {
+    MIXED_NEGATIVE = -1,
+    MIXED_UNSIGNED_MAX = 18446744073709551615ULL
+};

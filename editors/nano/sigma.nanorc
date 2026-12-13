@@ -1,0 +1,49 @@
+## Sigma syntax for GNU nano.
+## Install as ~/.config/nano/sigma.nanorc (or /usr/share/nano/sigma.nanorc)
+## and add: include "~/.config/nano/sigma.nanorc" to ~/.nanorc.
+## start=/end= rules need nano 5.0 or newer.
+
+syntax "sigma" "\.(sig|sigs|sigma)$"
+comment "//"
+
+# comments
+color brightblack "//.*"
+color brightblack start="/\*" end="\*/"
+
+# attributes and intrinsics
+color magenta "@[A-Za-z_][A-Za-z0-9_]*"
+
+# strings and characters
+color white start="\"\"\"" end="\"\"\""
+color white start="\""
+color white start="r\"" end="\""
+color white start="c\"" end="\""
+color white start="f\"" end="\""
+color white "'(\\.|[^'\\])'"
+color white "b'(\\.|[^'\\])'"
+color brightblue "\\x[0-9A-Fa-f]{2}"
+color brightblue "\\[ntr0\\\"']"
+
+# numbers
+color yellow "\<0[xX][0-9A-Fa-f][0-9A-Fa-f_]*\>"
+color yellow "\<0[oO][0-7][0-7_]*\>"
+color yellow "\<0[bB][01][01_]*\>"
+color yellow "\<[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?\>"
+color yellow "\<[0-9][0-9_]*\>"
+
+# keywords
+color green "\<(if|elif|else|match|limit|return|break|continue|guard|halt|over)\>"
+color green "\<(use|until|in|to|where|as)\>"
+color brightgreen "\<(func|op|store|union|errset|type|effect|closure|complex|matrix|tensor|foreign|expr|mut|set|const)\>"
+color cyan "\<(export|public|private|pure|readonly|isolated|noescape|inout|own|unsafe|comptime|mode)\>"
+color cyan "\<(caps|constraint|defaults|defer|derive|env|errdefer|eval|from|interface|internc|inv|invariant|link|on|onerror|packed|post|pre|pred|predicate|reverse|section|should_fail|skip|step|swap|syntax|take|targets|test|timeline|timeout|wrt|zork)\>"
+color cyan "\<(addr|deref|and|or|nor|xor|not)\>"
+
+# types and constants
+color brightcyan "\<(int|u1|float|byte|bit|bool|char|str|cstr|ptr|rawptr|voidptr|slice|rawslice|array|tuple|void|any|num|word|logical|container|callable|aggregate|structype|optype|variable|sym|usize|isize|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64)\>"
+color brightcyan "\<[A-Z][A-Za-z0-9_]*\>"
+color brightyellow "\<[A-Z][A-Z0-9_]{1,}\>"
+color brightyellow "\<(true|false|null|infty)\>"
+
+# function calls are written name[...]; nano has no look-ahead, so the
+# identifier itself is left in the default colour.

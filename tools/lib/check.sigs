@@ -1,0 +1,98 @@
+/*
+ * tools/lib/check.sigs — helpers for test scripts that run a tool and look at
+ * what it printed (`use[tools::lib::check]`): the SigScript form of
+ * `cmd > f; grep -q PATTERN f || { echo FAIL: ...; exit 1; }`.
+ *
+ *   expr h = check::out[["readelf", "-h", obj]]?;     // stdout + stderr
+ *   check::expect[h[..], "Type:.*REL", "not a relocatable"]?;
+ *   check::expect_not[asm[..], "xorl", "-O0 must keep movl $0"]?;
+ *   check::exit_is[["qemu-aarch64", exe], 42, "wrong exit"]?;
+ *
+ * A failed expectation prints "FAIL: <what>" and returns Err, so `?` ends
+ * the script with a failure. Patterns are std::text::regex, MULTILINE.
+ */
+use[std::io];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::process::cmd];
+
+store[enum] CheckError {
+    Failed,
+}
+
+// does pattern match somewhere in s?
+export func grep[s: str, pattern: str] return[bool!_] {
+    mut re = regex::compile[pattern, regex::MULTILINE]?;
+    mut m  = regex::captures_new[];
+    expr found  = re.search[s, 0, m];
+    re.deinit[];
+    return Ok[found];
+}
+
+export func fail[what: str] return[i64!CheckError] {
+    io::print["FAIL: ", what, "\n"];
+    return Err[CheckError.Failed];
+}
+
+export func expect[s: str, pattern: str, what: str] return[i64!_] {
+    if[!grep[s, pattern]?] {
+        return Ok[fail[what]?];
+    };
+    return Ok[0];
+}
+
+export func expect_not[s: str, pattern: str, what: str] return[i64!_] {
+    if[grep[s, pattern]?] {
+        return Ok[fail[what]?];
+    };
+    return Ok[0];
+}
+
+export func ok[cond: bool, what: str] return[i64!_] {
+    if[!cond] {
+        return Ok[fail[what]?];
+    };
+    return Ok[0];
+}
+
+// run argv; its stdout and stderr together, whatever its exit status
+export func out[argv: noescape slice[str]] return[own str!_] {
+    mut c = cmd::new[];
+    c.args_from[argv];
+    c.stderr_to_stdout[];
+    return Ok[c.output_any[]?];
+}
+
+// run argv (output discarded); its exit code
+export func code[argv: noescape slice[str]] return[i64!_] {
+    mut c = cmd::new[];
+    c.args_from[argv];
+    c.stdout["/dev/null"];
+    c.stderr["/dev/null"];
+    return Ok[c.status[]?];
+}
+
+export func exit_is[argv: noescape slice[str], want: i64, what: str] return[i64!_] {
+    return Ok[ok[code[argv]? == want, what]?];
+}
+
+// run argv; it must exit 0
+export func runs[argv: noescape slice[str], what: str] return[i64!_] {
+    return Ok[exit_is[argv, 0, what]?];
+}
+
+// is name on PATH?
+export func have[name: str] return[bool] {
+    mut c = cmd::new[];
+    c.args_from[["sh", "-c", "command -v \"$0\" >/dev/null 2>&1", name]];
+    match c.status[] {
+        Ok[st] => { return st == 0; },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+export func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}

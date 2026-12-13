@@ -1,0 +1,13 @@
+# a build.sig with func main is compiled to .sigma-cache/build/build.runner
+# and run; its plan is executed like an evaluated build file's
+build
+output app: program app
+output msg: sh -c mkdir -p out && echo hello > out/msg.txt
+exists .sigma-cache/build/build.runner
+run app host 7
+build
+output app: up to date
+output msg: up to date
+# an error found by the runner fails the build with its code
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["nope.sig"]; plan::emit[]; }\n
+build-fail D039

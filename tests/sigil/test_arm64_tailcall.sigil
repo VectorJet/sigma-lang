@@ -1,0 +1,39 @@
+// Tail calls and frameless functions (arm64 -O2): @wrap ends in a direct
+// call whose result it returns and keeps nothing on the stack, so it is
+// `b @add3` with no frame record; @add3 is a leaf with nothing on the stack,
+// also frameless. @keep passes a pointer to its own stack slot, so its call
+// stays a call. Exit 42 on every target.
+noinline func i64 @add3(i64 %a, i64 %b, i64 %c) {
+@entry:
+    %s = add i64 %a, %b
+    %t = add i64 %s, %c
+    ret i64 %t
+}
+
+noinline func i64 @wrap(i64 %x) {
+@entry:
+    %r = call i64 @add3(i64 %x, i64 10, i64 20)
+    ret i64 %r
+}
+
+noinline func i64 @deref(ptr(i64) %p) {
+@entry:
+    %v = load i64, ptr(i64) %p
+    ret i64 %v
+}
+
+noinline func i64 @keep(i64 %x) {
+@entry:
+    %slot = alloca i64
+    store i64 %x, ptr(i64) %slot
+    %r = call i64 @deref(ptr(i64) %slot)
+    ret i64 %r
+}
+
+pub func i64 @main() {
+@entry:
+    %a = call i64 @wrap(i64 2)
+    %b = call i64 @keep(i64 10)
+    %r = add i64 %a, %b
+    ret i64 %r
+}

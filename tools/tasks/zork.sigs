@@ -1,0 +1,19 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/zork.sigs — Zork's regressions: single-mistake programs give no follow-on errors, imported diagnostics name their source, idioms, coverage
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+const DIRS: array[str, 6] = ["cascade", "reasons", "idioms", "names", "provenance", "first-hour"];
+over[i = 0 until 6] {
+    expr d = script::join["tests/diag", DIRS[i]]?;
+    task::sigc_test[d[..], "--fix-check"]?;
+};
+
+task::harness["zork"]?;
+task::sigs["tools/zork/idioms-test.sigs", ""]?;
+task::sigs["tools/compiler-tools/feature-test.sigs", "io"]?;
+task::sigs["tools/zork/coverage.sigs", ""]?;

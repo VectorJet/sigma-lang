@@ -1,0 +1,11 @@
+[Zork][Semantic] error[S007]: Argument of type str does not match parameter type i64
+  --> tests/diag/provenance/binding_type.sig:10:22
+    |
+ 10 |     return takes_i64[name];
+    |                      ^^^^
+    |
+    = because: name is str because of line 9: mut name = "";
+    = why:  'takes_i64' needs a signed 64-bit integer for 'x', but this argument
+            is a string, which is read-only text.
+    = fix:  Convert the argument with as, or change the parameter type.
+    = book: 2.2.3

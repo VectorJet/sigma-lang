@@ -1,0 +1,27 @@
+// Range analysis: a branch on the low 32 bits of x says nothing about x.
+// x = 2^32 + 3: trunc x < 5 holds, x < 5 does not. -O2 used to apply the
+// i32 fact to the i64 value and fold x < 5 to true, deleting the checks
+// that safe code depends on (docs/security/AUDIT.md). Exit 42.
+data @g = { i64 0x100000003 }
+
+func i32 @f(i64 %x) {
+@entry:
+    %t = trunc i64 %x to i32
+    %c = cult i32 %t, 5
+    jnz %c, @yes, @no
+@yes:
+    %w = cult i64 %x, 5
+    %r = zext bool %w to i32
+    ret i32 %r
+@no:
+    ret i32 7
+}
+
+pub func i32 @main() {
+@entry:
+    %p = addr @g
+    %x = load i64, ptr(i64) %p
+    %r = call i32 @f(i64 %x)
+    %s = add i32 %r, 42
+    ret i32 %s
+}

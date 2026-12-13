@@ -1,0 +1,20 @@
+{
+  "name": "tree-sitter-sigma",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for Sigma (.sig, .sigs)",
+  "license": "MIT",
+  "keywords": ["tree-sitter", "sigma", "parser"],
+  "files": ["grammar.js", "src/**", "queries/**", "tree-sitter.json"],
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.sigma",
+      "file-types": ["sig", "sigs", "sigma"],
+      "highlights": ["queries/highlights.scm"],
+      "injection-regex": "^(sig|sigs|sigma)$"
+    }
+  ]
+}

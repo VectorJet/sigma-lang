@@ -1,0 +1,164 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/check-clone-mask.sigs — quote_child_mask
+ * (features/comptime/quote.sig) against what the parsers really store in
+ * each node field. Run from the repository root.
+ *
+ * quote_clone copies quoted code deeply: the fields its mask marks are walked
+ * as node lists. A field the mask marks that a parser fills with a token's
+ * text, a string constant or a number is read as a node pointer, and the
+ * compiler crashes far from the cause. N_ATTR's layout comment once said "a
+ * expr list" while every parser stored the attribute's name there. Layout
+ * comments are not evidence; the parsers' stores are.
+ *
+ * The check: in every parse file, a node made by node_at / node_text /
+ * mk_node[N_KIND, ...] and bound to a name, then given a field with
+ * node_set_a..f[name, value] (or a feature accessor that the generated ast.sig
+ * maps to one), where value is token text (deref of +% 8 / +% 16), a "..." literal
+ * string or an integer literal: that field is not a child. Exits 1 when the
+ * mask claims it is.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+
+const C: str = "sigma/compiler";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+// kind name -> mask, from quote_child_mask's if-chains
+func mask_table[table: script::table] return[i64!_] {
+    expr src  = script::read["sigma/compiler/features/comptime/quote.sig"]?;
+    expr s    = src[..];
+    expr a    = strings::find[s, "export func quote_child_mask"];
+    expr from = s[a until slen[s]] as str;
+    expr body = from[0 until strings::find[from, "\n}\n"]] as str;
+    // each if-chain arm; a nested if (N_USE / N_RAWBLOCK) names its own kind
+    mut arm  = regex::compile["if\\[((?:k == N_\\w+(?: \\|\\| )?)+)\\] \\{\\s*(.*?)\\n    \\};", regex::DOTALL]?;
+    mut kre  = regex::compile["N_\\w+", 0]?;
+    mut sre  = regex::compile["if\\[k == (N_\\w+)\\] \\{\\s*return (\\d+);", 0]?;
+    mut rre  = regex::compile["return (\\d+);", 0]?;
+    mut m    = regex::captures_new[];
+    mut m2   = regex::captures_new[];
+    mut at   = 0;
+    limit[arm.search[body, at, m]] {
+        set at      = m.next[];
+        expr kinds  = arm.group[body, m, 1];
+        expr inner  = arm.group[body, m, 2];
+        // the last return in the arm
+        mut last: str = "";
+        mut p         = 0;
+        limit[rre.search[inner, p, m2]] {
+            set last = rre.group[inner, m2, 1];
+            set p    = m2.next[];
+        };
+        set p = 0;
+        limit[kre.search[kinds, p, m2]] {
+            table.put[kre.group[kinds, m2, 0], last]?;
+            set p = m2.next[];
+        };
+        set p = 0;
+        limit[sre.search[inner, p, m2]] {
+            table.put[sre.group[inner, m2, 1], sre.group[inner, m2, 2]]?;
+            set p = m2.next[];
+        };
+    };
+    return Ok[0];
+}
+
+// feature accessor name -> field letter (from the generated ast.sig files)
+func accessor_fields[acc: script::table] return[i64!_] {
+    expr files = script::walk["sigma/compiler/features"]?;
+    expr fs    = files[..];
+    mut re = regex::compile["export func (\\w+)\\[n: i64, v: i64\\] \\{\\s*unsafe \\{\\s*set deref\\[bitcast\\[n \\+% (N[A-F]), rawptr\\], i64\\] = v;", 0]?;
+    mut m  = regex::captures_new[];
+    mut at = 0;
+    limit[at < slen[fs]] {
+        expr e = script::line_end[fs, at];
+        expr f = fs[at until e] as str;
+        set at = e + 1;
+        if[!strings::ends_with[f, "/ast.sig"]] {
+            continue;
+        };
+        expr src   = script::read[f]?;
+        expr s     = src[..];
+        mut p = 0;
+        limit[re.search[s, p, m]] {
+            expr off = re.group[s, m, 2];
+            expr lo  = text::concat[["a", "b", "c", "d", "e", "f"][(off[1] as i64) - 65], ""]?;
+            acc.put[re.group[s, m, 1], lo[..]]?;
+            set p = m.next[];
+        };
+    };
+    return Ok[0];
+}
+
+mut mask = script::table_new[];
+mask_table[mask]?;
+mut acc = script::table_new[];
+accessor_fields[acc]?;
+
+mut bind_re = regex::compile["expr (\\w+)\\s*=\\s*(?:node_at|node_text|mk_node)\\[(N_\\w+),", 0]?;
+mut set_re  = regex::compile["^\\s*(node_set_([a-f])|\\w+)\\[(\\w+), (.*)\\];\\s*$", 0]?;
+mut scalar  = regex::compile["^(deref\\[bitcast\\[\\w+ \\+% (8|16|24), rawptr\\], i64\\]( \\+% 1)?|_cs\\[\".*\"\\]|-?\\d+|\\w+_len\\[.*\\])$", 0]?;
+mut m       = regex::captures_new[];
+mut m2      = regex::captures_new[];
+mut bad     = 0;
+
+expr files = script::walk[C]?;
+expr fs    = files[..];
+mut at = 0;
+limit[at < slen[fs]] {
+    expr e = script::line_end[fs, at];
+    expr f = fs[at until e] as str;
+    set at = e + 1;
+    if[strings::contains[f, "frozen"] || !strings::ends_with[f, ".sig"]] {
+        continue;
+    };
+    expr src       = script::read[f]?;
+    expr s         = src[..];
+    mut binds = script::table_new[];
+    mut ln    = 1;
+    mut p     = 0;
+    limit[p <= slen[s]][ln += 1] {
+        expr q    = script::line_end[s, p];
+        expr line = s[p until q] as str;
+        set p     = q + 1;
+        if[bind_re.search[line, 0, m]] {
+            binds.put[bind_re.group[line, m, 1], bind_re.group[line, m, 2]]?;
+            continue;
+        };
+        if[!set_re.search[line, 0, m] || !binds.has[set_re.group[line, m, 3]]] {
+            continue;
+        };
+        mut field = set_re.group[line, m, 2];
+        if[slen[field] == 0] {
+            set field = acc.get[set_re.group[line, m, 1]];
+        };
+        if[slen[field] == 0] {
+            continue;
+        };
+        expr value = strings::trim[set_re.group[line, m, 4]];
+        expr kind  = binds.get[set_re.group[line, m, 3]];
+        expr bit   = 1 << ((field[0] as i64) - 97);
+        mut km = 0;
+        if[mask.has[kind]] {
+            set km = strings::parse_i64[mask.get[kind]]?;
+        };
+        if[scalar.full[value, m2] && (km & bit) != 0] {
+            io::print[f"{f}:{ln}: {kind} field {field} holds {value}, but quote_child_mask walks it as nodes\n"];
+            set bad += 1;
+        };
+    };
+    binds.deinit[];
+};
+if[bad > 0] {
+    return 1;
+};
+io::print[f"ok: quote_child_mask walks no field a parser fills with text or numbers ({mask.count[]} kinds)\n"];

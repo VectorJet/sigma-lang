@@ -1,0 +1,11 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/gba.sigs — GBA ROMs run in mGBA (headless, gdb stub), VRAM/IWRAM checked; skips without the tooling. Not in test/ci: it needs a virtual display and TCP port 2345
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigs["tools/tasks/gba-pack.sigs", ""]?;
+script::run[["tools/gba/test_gba.sh"]]?;

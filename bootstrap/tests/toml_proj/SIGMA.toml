@@ -1,0 +1,6 @@
+# SIGMA.toml - project configuration for the toml_proj fixture.
+# Every use[a.b] resolves root-absolute as <root>/a/b.sig, so sigc can be
+# invoked from any subdirectory of the project.
+
+[sigma]
+root = "src"

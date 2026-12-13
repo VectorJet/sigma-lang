@@ -1,0 +1,267 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/ci-profile.sigs [make args...] — run `make ci` (or the
+ * given targets) while sampling once a second into build/ci-profile.csv:
+ * load, memory, swap, swap-in/out pages per second, PSI (some + full), and a
+ * responsiveness probe (how late a 50 ms sleep wakes up). Top-5 RSS
+ * processes go to build/ci-profile-rss.txt. Prints a summary at the end.
+ * Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+
+const OUT: str = "build/ci-profile.csv";
+const RSS: str = "build/ci-profile-rss.txt";
+const LAT: str = "build/ci-profile-lat.txt";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func num[s: str] return[i64] {
+    match strings::parse_i64[s] {
+        Ok[v] => { return v; },
+        Err[e] => { return 0; },
+    };
+}
+
+// "8.92" -> 892 (hundredths; a missing fraction is .00)
+func hundredths[s: str] return[i64] {
+    expr dot = strings::find_byte[s, 46];
+    if[dot < 0] {
+        return num[s] * 100;
+    };
+    mut frac = s[dot + 1 until slen[s]] as str;
+    mut f    = 0;
+    if[slen[frac] >= 2] {
+        set f = num[frac[0 until 2] as str];
+    } elif[slen[frac] == 1] {
+        set f = num[frac] * 10;
+    };
+    return num[s[0 until dot] as str] * 100 + f;
+}
+
+// hundredths as "%.1f" (half up)
+func tenths_of[h: i64] return[own str!_] {
+    expr t = (h + 5) / 10;
+    expr w = script::pad_num[t / 10, 0]?;
+    expr d = script::pad_num[t % 10, 0]?;
+    return Ok[text::join[[w[..], ".", d[..]], ""]?];
+}
+
+// the value of key in a "Key: value kB" file such as /proc/meminfo
+func kv[t: str, key: str] return[i64] {
+    mut at = 0;
+    limit[at < slen[t]] {
+        expr e    = script::line_end[t, at];
+        expr line = t[at until e] as str;
+        set at    = e + 1;
+        if[strings::equal[script::ws_field[line, 0], key]] {
+            return num[script::ws_field[line, 1]];
+        };
+    };
+    return 0;
+}
+
+// avg10 of the some / full line of /proc/pressure/<what>, as text
+func psi[what: str, which: str] return[own str!_] {
+    expr p = text::concat["/proc/pressure/", what]?;
+    if[!script::exists[p[..]]] {
+        return Ok[text::concat["0", ""]?];
+    };
+    expr t      = script::read[p[..]]?;
+    mut at = 0;
+    limit[at < slen[t[..]]] {
+        expr e    = script::line_end[t[..], at];
+        expr line = t[at until e] as str;
+        set at    = e + 1;
+        if[strings::equal[script::ws_field[line, 0], which]] {
+            expr f  = script::ws_field[line, 1];
+            expr eq = strings::find_byte[f, 61];
+            return Ok[text::concat[f[eq + 1 until slen[f]] as str, ""]?];
+        };
+    };
+    return Ok[text::concat["0", ""]?];
+}
+
+func vmstat[t: str, key: str] return[i64] {
+    return kv[t, key];
+}
+
+script::run[["mkdir", "-p", "build"]]?;
+mut csv = text::builder_new[heap::default_allocator[]];
+csv.append["t,load1,mem_avail_mb,swap_used_mb,swapin_ps,swapout_ps,psi_cpu,psi_cpu_full,psi_mem,psi_mem_full,psi_io,lat_ms\n"]?;
+mut rss = text::builder_new[heap::default_allocator[]];
+mut lats = vector::vector_new[i64][heap::default_allocator[]];
+
+expr mi0   = script::read["/proc/meminfo"]?;
+expr swap0 = (kv[mi0[..], "SwapTotal:"] - kv[mi0[..], "SwapFree:"]) / 1024;
+expr vm0   = script::read["/proc/vmstat"]?;
+mut pin  = vmstat[vm0[..], "pswpin"];
+mut pout = vmstat[vm0[..], "pswpout"];
+expr t0       = script::millis[];
+
+// make, with the given targets (default ci)
+mut argv = text::builder_new[heap::default_allocator[]];
+argv.append["make\n"]?;
+if[script::arg_count[] == 0] {
+    argv.append["ci\n"]?;
+};
+over[i = 0 until script::arg_count[]] {
+    argv.append[script::arg[i]]?;
+    argv.append["\n"]?;
+};
+expr al  = argv.to_owned[]?;
+mut c = script::cmd_of_lines[al[..]];
+expr pid = c.spawn[]?;
+
+// peaks for the summary
+mut peak_load = 0;
+mut min_mem   = 0 - 1;
+mut peak_swap = 0;
+mut si        = 0;
+mut peak_si   = 0;
+mut pc        = 0;
+mut pcf       = 0;
+mut pm        = 0;
+mut rc        = 0 - 1;
+limit {
+    // the latency probe for a second: 20 sleeps of 50 ms, each one's lateness
+    mut worst = 0;
+    over[k = 0 until 20] {
+        expr a = script::millis[];
+        script::sleep_ms[50];
+        expr late = script::millis[] - a - 50;
+        lats.push[late];
+        if[late > worst] {
+            set worst = late;
+        };
+    };
+    expr st = script::poll[pid]?;
+    expr t  = (script::millis[] - t0) / 1000;
+    expr la = script::read["/proc/loadavg"]?;
+    expr mi = script::read["/proc/meminfo"]?;
+    expr vm = script::read["/proc/vmstat"]?;
+    expr nin  = vmstat[vm[..], "pswpin"];
+    expr nout = vmstat[vm[..], "pswpout"];
+    expr l1   = script::ws_field[la[..], 0];
+    expr mem  = kv[mi[..], "MemAvailable:"] / 1024;
+    expr swap = (kv[mi[..], "SwapTotal:"] - kv[mi[..], "SwapFree:"]) / 1024;
+    expr cs   = psi["cpu", "some"]?;
+    expr cf   = psi["cpu", "full"]?;
+    expr ms   = psi["memory", "some"]?;
+    expr mf   = psi["memory", "full"]?;
+    expr ios  = psi["io", "some"]?;
+    expr row  = text::join[[
+        script::pad_num[t, 0]?[..], ",", l1, ",", script::pad_num[mem, 0]?[..], ",",
+        script::pad_num[swap, 0]?[..], ",", script::pad_num[nin - pin, 0]?[..], ",",
+        script::pad_num[nout - pout, 0]?[..], ",", cs[..], ",", cf[..], ",", ms[..], ",", mf[..], ",",
+        ios[..], ",", script::pad_num[worst, 0]?[..], "\n",
+    ], ""]?;
+    csv.append[row[..]]?;
+    if[hundredths[l1] > peak_load] {
+        set peak_load = hundredths[l1];
+    };
+    if[min_mem < 0 || mem < min_mem] {
+        set min_mem = mem;
+    };
+    if[swap > peak_swap] {
+        set peak_swap = swap;
+    };
+    set si += nin - pin;
+    if[nin - pin > peak_si] {
+        set peak_si = nin - pin;
+    };
+    if[hundredths[cs[..]] > pc] { set pc = hundredths[cs[..]]; };
+    if[hundredths[cf[..]] > pcf] { set pcf = hundredths[cf[..]]; };
+    if[hundredths[ms[..]] > pm] { set pm = hundredths[ms[..]]; };
+    set pin  = nin;
+    set pout = nout;
+    // the five largest processes
+    expr ps    = script::output[["ps", "-eo", "rss=,args=", "--sort=-rss"]]?;
+    mut q = 0;
+    mut n = 0;
+    limit[q < slen[ps[..]] && n < 5][n += 1] {
+        expr e    = script::line_end[ps[..], q];
+        expr line = strings::trim[ps[q until e] as str];
+        set q     = e + 1;
+        expr kb   = num[script::ws_field[line, 0]];
+        mut args: str = script::ws_rest[line, 1];
+        if[slen[args] > 100] {
+            set args = args[0 until 100] as str;
+        };
+        expr r = text::join[[script::pad_num[t, 0]?[..], " ", script::pad_num[kb / 1024, 0]?[..], " ", args, "\n"], ""]?;
+        rss.append[r[..]]?;
+    };
+    if[st != 0 - 2] {
+        set rc = st;
+        break;
+    };
+};
+expr ct = csv.to_owned[]?;
+script::write[OUT, ct[..]]?;
+expr rt = rss.to_owned[]?;
+script::write[RSS, rt[..]]?;
+mut lb = text::builder_new[heap::default_allocator[]];
+over[i = 0 until lats.count[]] {
+    lb.append[script::pad_num[lats.get[i], 0]?[..]]?;
+    lb.append["\n"]?;
+};
+expr lt = lb.to_owned[]?;
+script::write[LAT, lt[..]]?;
+
+expr wall = (script::millis[] - t0) / 1000;
+expr pl   = tenths_of[peak_load]?;
+io::print[f"wall {wall}s  peak load {pl[..]}  min MemAvailable {min_mem} MB  swap +{peak_swap - swap0} MB\n"];
+expr pcs  = tenths_of[pc]?;
+expr pcfs = tenths_of[pcf]?;
+expr pms  = tenths_of[pm]?;
+io::print[f"swap-in {si} pages total, peak {peak_si}/s  peak PSI cpu {pcs[..]}% (full {pcfs[..]}%) mem {pms[..]}%\n"];
+// the probe's percentiles: sort the latencies (insertion sort is fine at CI lengths)
+expr nl = lats.count[];
+over[i = 1 until nl] {
+    expr v     = lats.get[i];
+    mut j = i - 1;
+    limit[j >= 0 && lats.get[j] > v][j -= 1] {
+        lats.put[j + 1, lats.get[j]];
+    };
+    lats.put[j + 1, v];
+};
+if[nl > 0] {
+    mut p99 = (nl * 99) / 100;
+    if[p99 >= nl] {
+        set p99 = nl - 1;
+    };
+    io::print[f"probe lateness ms: p50 {lats.get[nl / 2]}  p99 {lats.get[p99]}  max {lats.get[nl - 1]}  (n={nl})\n"];
+};
+// the top RSS seen, one line per command (its first word), largest first
+io::print["top RSS (MB) seen:\n"];
+mut seen = script::table_new[];
+mut shown = 0;
+limit[shown < 8][shown += 1] {
+    mut best      = 0 - 1;
+    mut bline: str = "";
+    mut q         = 0;
+    expr r             = rt[..];
+    limit[q < slen[r]] {
+        expr e    = script::line_end[r, q];
+        expr line = r[q until e] as str;
+        set q     = e + 1;
+        expr mb   = num[script::ws_field[line, 1]];
+        if[mb > best && !seen.has[script::ws_field[line, 2]]] {
+            set best  = mb;
+            set bline = line;
+        };
+    };
+    if[best < 0] {
+        break;
+    };
+    seen.put[script::ws_field[bline, 2], ""]?;
+    io::print["  ", bline, "\n"];
+};
+return rc;

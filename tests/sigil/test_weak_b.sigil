@@ -1,0 +1,13 @@
+// the second object of the weak-linkage test (see test_weak_a.sigil)
+weak func i64 @twice(i64 %x) {
+@start:
+    %r = mul i64 %x, 2
+    ret i64 %r
+}
+pub func i64 @main() {
+@start:
+    %a = call i64 @from_a()
+    %b = call i64 @twice(i64 1)
+    %r = add i64 %a, %b
+    ret i64 %r
+}

@@ -1,0 +1,7 @@
+func runaway[n: i64] return[i64] {
+    return runaway[n + 1] + 1;
+}
+runaway[0]
+"after a stack overflow"
+expr k = 6
+k * 7

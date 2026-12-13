@@ -1,0 +1,6 @@
+func i32 @broken(i32 %value) {
+@entry:
+    %value = add i32 %missing, 1
+    jmp @nowhere
+    ret i32 %value
+}

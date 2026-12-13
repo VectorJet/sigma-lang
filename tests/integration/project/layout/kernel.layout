@@ -1,0 +1,12 @@
+ENTRY(_start)
+SECTIONS
+{
+  /* GNU ld versions differ on where this orphan lands. This fixture does not
+     test build IDs, so discard it to keep the fixed text address deterministic. */
+  /DISCARD/ : { *(.note.gnu.build-id) }
+  . = 0x300000;
+  .text : { *(.text*) }
+  .rodata : { *(.rodata*) }
+  .data : { *(.data*) }
+  .bss : { *(.bss*) *(COMMON) }
+}

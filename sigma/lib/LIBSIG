@@ -1,0 +1,15 @@
+# The modules libsig packages (sigc build lib --only / --exclude), by
+# canonical-name prefix: one "only PREFIX" or "exclude PREFIX" per line.
+# Read by build.sig (libsig_<arch>) and the Makefile (make install).
+# The tool drivers stay out: sigc build/fmt/nit/test compile them on their own.
+only std.
+only term.
+exclude std.syntax.
+exclude std.fmt.source
+exclude std.nit.check
+exclude std.build.driver
+exclude std.build.executor
+exclude std.test.driver
+exclude std.nit.driver
+exclude std.nit.runner
+exclude std.fmt.driver

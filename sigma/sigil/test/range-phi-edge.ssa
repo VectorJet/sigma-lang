@@ -1,0 +1,49 @@
+# A critical incoming edge narrows the phi input even though the target
+# has multiple predecessors and the predecessor has multiple successors.
+export
+function w $test(w %x) {
+@start
+	%c =w cultw %x, 10
+	jnz %c, @join, @other
+@other
+	jmp @join
+@join
+	%v =w phi @start %x, @other 5
+	%same =w phi @start 7, @other 7
+	%c2 =w cultw %v, 10
+	%c3 =w ceqw %same, 7
+	jnz %c2, @check, @no
+@check
+	jnz %c3, @yes, @no
+@yes
+	ret 0
+@no
+	hlt
+}
+
+# A conditional with a shared destination does not identify a specific
+# incoming edge: neither its true nor false fact may narrow the phi input.
+export
+function w $test_same(w %x) {
+@start
+	%c =w cultw %x, 10
+	jnz %c, @join, @join
+@join
+	%v =w phi @start %x
+	%c2 =w cultw %v, 10
+	jnz %c2, @yes, @no
+@yes
+	ret 0
+@no
+	ret 1
+}
+
+# >>> driver
+# extern int test(unsigned x);
+# extern int test_same(unsigned x);
+# int main(void) {
+#   return test(0) || test(9) || test(10) || test(0xffffffffu)
+#       || test_same(0) || test_same(9)
+#       || (test_same(10) != 1) || (test_same(0xffffffffu) != 1);
+# }
+# <<<

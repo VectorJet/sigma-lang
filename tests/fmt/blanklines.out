@@ -1,0 +1,16 @@
+// blank lines: runs become one; none after { or before }
+const A: i64 = 1;
+const B: i64 = 2;
+
+const C: i64 = 3;
+func f[] {
+    g[];
+
+    h[];
+}
+
+func g[] {
+}
+
+func h[] {
+}

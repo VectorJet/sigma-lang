@@ -1,0 +1,973 @@
+/*
+ * tools/gba/pack/bg.sigs — [[background]] (a picture shown by one hardware
+ * background, text or affine), [[panel]] (a nine-patch frame drawn with
+ * background tiles) and [[patch]] (a nine-patch drawn with sprites, stored
+ * once per object shape it can be tiled with).
+ */
+use[std::core::strings];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::ctx];
+use[tools::gba::pack::json];
+use[tools::gba::pack::aseprite];
+
+export func size_name[code: i64] return[str] {
+    return ["32x32", "64x32", "32x64", "64x64"][code];
+}
+
+func size_upper[code: i64] return[str] {
+    return ["32X32", "64X32", "32X64", "64X64"][code];
+}
+
+// ---- backgrounds ----
+
+store Background {
+    mut r:            ctx::Res;
+    mut affine:       bool;
+    mut dynamic:      bool;
+    mut cols:         i64;
+    mut rows:         i64;
+    mut affine_tiles: i64;
+    mut size_code:    i64;
+    mut tiles:        vector::vector[vector::vector[i64]];
+    mut keys:         vector::vector[str];
+    mut ntiles:       i64; // distinct tiles (the TileSet)
+    mut tile_slots:   i64;
+    mut map_slots:    i64;
+    mut tile_base:    i64;
+    mut start:        i64;
+    mut char_block:   i64;
+    mut screen_block: i64;
+    mut tiles_blob:   i64;
+    mut map_blob:     i64;
+}
+
+export func background_new[c: ctx::Ctx, idx: i64, spec: i64, base_dir: str] return[Background!_] {
+    return Ok[Background[
+        r = ctx::res_new[c, idx, "background", spec, base_dir]?,
+        affine = false,
+        dynamic = false,
+        cols = 0,
+        rows = 0,
+        affine_tiles = 0,
+        size_code = 0,
+        tiles = vector::vector_new[vector::vector[i64]][heap::default_allocator[]],
+        keys = vector::vector_new[str][heap::default_allocator[]],
+        ntiles = 0,
+        tile_slots = 0,
+        map_slots = 0,
+        tile_base = 0,
+        start = 0,
+        char_block = 0,
+        screen_block = 0,
+        tiles_blob = 0 - 1,
+        map_blob = 0 - 1,
+    ]];
+}
+
+export func background_analyse[c: ctx::Ctx, b: Background] return[i64!_] {
+    expr d        = c.d;
+    expr spec     = b.r.spec;
+    expr path     = ctx::path_of[c, b.r, "source"]?;
+    expr fr       = ctx::load_frames[c, b.r, path[..]]?;
+    expr img      = fr.frames.get[0];
+    set b.affine  = ctx::sbool[d, spec, "affine", false];
+    set b.dynamic = ctx::sbool[d, spec, "dynamic", false];
+    if[b.affine] {
+        set b.r.bpp = 8;
+        if[ctx::sint[d, spec, "bpp", 8] != 8] {
+            core::fail[core::cat[["background ", b.r.name, ": affine backgrounds are always 8-bit"]]?[..]];
+            return Err[core::failed[]];
+        };
+    } else {
+        set b.r.bpp = ctx::bpp_of[c, b.r]?;
+    };
+    expr cut   = gfx::cut[img, 8, 8];
+    set b.cols = cut.cols;
+    set b.rows = cut.rows;
+    if[b.affine] {
+        expr side = core::imax[b.cols, b.rows];
+        if[side > 128] {
+            core::fail[core::cat[[
+                "background ",
+                b.r.name,
+                " is ",
+                b.cols * 8,
+                "x",
+                b.rows * 8,
+                " pixels; an affine background is at most 1024x1024",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        mut n    = 16;
+        mut code = 0;
+        limit[n < side][n *= 2] {
+            set code += 1;
+        };
+        set b.affine_tiles = n;
+        set b.size_code    = code;
+    } else {
+        if[b.cols > 64 || b.rows > 64] {
+            core::fail[core::cat[[
+                "background ",
+                b.r.name,
+                " is ",
+                b.cols * 8,
+                "x",
+                b.rows * 8,
+                " pixels; a hardware background is at most 512x512 (use a [[map]] for bigger worlds)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        mut code = 0;
+        if[b.cols > 32] {
+            set code += 1;
+        };
+        if[b.rows > 32] {
+            set code += 2;
+        };
+        set b.size_code = code;
+    };
+    over[k = 0 until cut.count[]] {
+        expr f = ctx::fit_tile[c, b.r, cut.tile[k], b.r.bpp, 0]?;
+        b.tiles.push[f.t];
+        b.keys.push[f.key];
+    };
+    return Ok[0];
+}
+
+func build_affine[c: ctx::Ctx, b: Background] return[i64!_] {
+    mut ts  = gfx::tileset_new[false]?;
+    mut ids = core::ivec[];
+    expr sb = ctx::slots_for[c, b.r, 0, 8, ""]?;
+    over[i = 0 until b.tiles.count[]] {
+        expr ix = gfx::index_tile[b.tiles.get[i], sb.m]?;
+        ids.push[ts.add[ix[..], 0]? & 1048575];
+    };
+    if[ts.count[] > 256] {
+        core::fail[core::cat[[
+            "background ",
+            b.r.name,
+            " needs ",
+            ts.count[],
+            " distinct tiles; an affine background holds at most 256 (including the blank tile)",
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    set b.ntiles     = ts.count[];
+    expr n           = b.affine_tiles;
+    set b.tile_slots = ts.count[] * 2;
+    set b.map_slots  = 64 * core::imax[1, (n * n + 2047) / 2048];
+    set b.tile_base  = 0;
+    if[b.dynamic] {
+        set b.start        = 0;
+        set b.char_block   = 0;
+        set b.screen_block = 0;
+    } else {
+        set b.start        = c.bgmem.alloc[b.tile_slots, b.r.name, 512, 0, 0, 0, 0]?;
+        set b.char_block   = b.start / 512;
+        expr mapname       = core::cat[[b.r.name, " map"]]?;
+        set b.screen_block = c.bgmem.alloc[b.map_slots, mapname[..], 64, 0, 0, 0, 0]? / 64;
+    };
+    mut grid = core::ivec_n[n * n, 0];
+    over[i = 0 until ids.count[]] {
+        expr y = i / b.cols;
+        expr x = i % b.cols;
+        grid.put[y * n + x, ids.get[i]];
+    };
+    mut gb = core::builder[];
+    over[i = 0 until grid.count[]] {
+        core::put8[gb, grid.get[i]]?;
+    };
+    set b.tiles_blob = ctx::res_blob[c, b.r, core::cat[[b.r.name, "_tiles"]]?[..], ts.bytes[8]?[..]]?;
+    set b.map_blob   = ctx::res_blob[c, b.r, core::cat[[b.r.name, "_map"]]?[..], gb.as_str[]]?;
+    mut bl           = core::ivec[];
+    bl.push[b.tiles_blob];
+    bl.push[b.map_blob];
+    set b.r.blobs = bl;
+    ctx::finish_dpal[c, b.r]?;
+    return Ok[0];
+}
+
+export func background_build[c: ctx::Ctx, b: Background] return[i64!_] {
+    if[b.affine] {
+        return build_affine[c, b];
+    };
+    mut ts   = gfx::tileset_new[ctx::sbool[c.d, b.r.spec, "flips", true]]?;
+    mut ents = core::ivec[]; // tile | hflip << 20 | vflip << 21, bank
+    over[i = 0 until b.tiles.count[]] {
+        mut key: str = "";
+        if[b.r.bpp == 4] {
+            set key = b.keys.get[i];
+        };
+        expr sb = ctx::slots_for[c, b.r, 0, b.r.bpp, key]?;
+        expr ix = gfx::index_tile[b.tiles.get[i], sb.m]?;
+        ents.push[ts.add[ix[..], sb.bank]?];
+        ents.push[sb.bank];
+    };
+    set b.ntiles = ts.count[];
+    mut tbytes   = 32;
+    if[b.r.bpp == 8] {
+        set tbytes = 64;
+    };
+    expr slots_n = ts.count[] * tbytes / 32;
+    expr per     = tbytes / 32;
+    mut w        = 32;
+    mut h        = 32;
+    if[b.size_code == 1 || b.size_code == 3] {
+        set w = 64;
+    };
+    if[b.size_code >= 2] {
+        set h = 64;
+    };
+    expr nblocks     = (w / 32) * (h / 32);
+    set b.tile_slots = slots_n;
+    set b.map_slots  = 64 * nblocks;
+    if[b.dynamic] {
+        set b.start        = 0;
+        set b.char_block   = 0;
+        set b.screen_block = 0;
+        set b.tile_base    = 0;
+    } else {
+        set b.start        = c.bgmem.alloc[slots_n, b.r.name, per, 0, gfx::ACCEPT_BG, per, ts.count[]]?;
+        set b.char_block   = b.start / 512;
+        set b.tile_base    = (b.start % 512) / per;
+        expr mapname       = core::cat[[b.r.name, " map"]]?;
+        set b.screen_block = c.bgmem.alloc[b.map_slots, mapname[..], 64, 0, 0, 0, 0]? / 64;
+    };
+    // cells the picture does not cover show this background's own blank tile
+    mut grid = core::ivec_n[w * h, gfx::entry[b.tile_base, 0, 0, 0]?];
+    over[i = 0 until b.tiles.count[]] {
+        expr y = i / b.cols;
+        expr x = i % b.cols;
+        expr e = ents.get[i * 2];
+        grid.put[
+            y * w + x,
+            gfx::entry[b.tile_base + (e & 1048575), (e >> 20) & 1, (e >> 21) & 1, ents.get[i * 2 + 1]]?,
+        ];
+    };
+    mut out = core::ivec[];
+    over[by = 0 until h / 32] {
+        over[bx = 0 until w / 32] {
+            over[y = 0 until 32] {
+                over[x = 0 until 32] {
+                    out.push[grid.get[(by * 32 + y) * w + bx * 32 + x]];
+                };
+            };
+        };
+    };
+    set b.tiles_blob = ctx::res_blob[c, b.r, core::cat[[b.r.name, "_tiles"]]?[..], ts.bytes[b.r.bpp]?[..]]?;
+    set b.map_blob   = ctx::res_blob[c, b.r, core::cat[[b.r.name, "_map"]]?[..], gfx::pack_u16[out]?[..]]?;
+    mut bl           = core::ivec[];
+    bl.push[b.tiles_blob];
+    bl.push[b.map_blob];
+    set b.r.blobs = bl;
+    ctx::finish_dpal[c, b.r]?;
+    return Ok[0];
+}
+
+export func background_sigma[c: ctx::Ctx, b: Background, L: text::builder] return[i64!_] {
+    expr N       = b.r.big;
+    expr n       = b.r.name;
+    expr dyn     = b.dynamic;
+    expr tb      = c.blobs.get[b.tiles_blob];
+    expr mb      = c.blobs.get[b.map_blob];
+    mut what     = core::builder[];
+    mut sizenote = core::builder[];
+    if[b.affine] {
+        expr side = b.affine_tiles * 8;
+        core::put[
+            what,
+            [f"affine background {n}: {b.cols * 8}x{b.rows * 8} pixels in a {side}x{side} map, 8-bit, {b.ntiles} tiles"],
+        ]?;
+        core::put[sizenote, [f"{side}x{side} pixels"]]?;
+    } else {
+        core::put[
+            what,
+            [f"background {n}: {b.cols * 8}x{b.rows * 8} pixels, {b.r.bpp}-bit, {b.ntiles} tiles ({b.tiles.count[]} tiles in the picture)"],
+        ]?;
+        core::put[sizenote, ["tile::SIZE_", size_upper[b.size_code]]]?;
+    };
+    if[dyn] {
+        core::line[L, [f"// {what.as_str[]}, video memory from the run-time allocator"]]?;
+    } else {
+        core::line[L, [f"// {what.as_str[]}, char block {b.char_block}, screen block {b.screen_block}"]]?;
+    };
+    core::line[L, [f"const {N}_SIZE: u16 = {b.size_code};     // {sizenote.as_str[]}"]]?;
+    core::line[L, [f"const {N}_BPP: u16 = {b.r.bpp};"]]?;
+    core::line[L, [f"const {N}_TILES: u32 = {b.ntiles};"]]?;
+    if[b.affine] {
+        core::line[L, [f"const {N}_WIDTH: u32 = {b.cols * 8};"]]?;
+        core::line[L, [f"const {N}_HEIGHT: u32 = {b.rows * 8};"]]?;
+    };
+    expr tlen    = core::slen[tb.raw];
+    expr mlen    = core::slen[mb.raw];
+    expr dpal    = b.r.dpal;
+    expr dpal8   = dpal && b.r.bpp == 8;
+    expr entries = mlen / 2;
+    expr ret     = dyn || dpal;
+    mut head     = core::cat[["func ", n, "_load[] {"]]?;
+    if[ret] {
+        set head = core::cat[["func ", n, "_load[] return[bool] {"]]?;
+    };
+    if[dpal] {
+        ctx::dpal_sigma[c, b.r, false, L]?;
+    };
+    mut body = core::builder[];
+    if[dpal] {
+        core::line[body, [f"    if[{n}_pal_load[] == false] {{"]]?;
+        core::line[body, ["        return false;"]]?;
+        core::line[body, ["    };"]]?;
+    };
+    mut cb = core::builder[];
+    mut sb = core::builder[];
+    if[dyn] {
+        core::line[L, [f"const {N}_TILE_SLOTS: u32 = {b.tile_slots};     // 32-byte slots of a character block"]]?;
+        core::line[L, [f"const {N}_MAP_SLOTS: u32 = {b.map_slots};"]]?;
+        core::line[L, [f"mut {n}_char_block: u32;     // set by {n}_load[]"]]?;
+        core::line[L, [f"mut {n}_screen_block: u32;"]]?;
+        core::line[L, [""]]?;
+        core::line[body, [f"    expr t: i32 = vram::alloc_bg[{N}_TILE_SLOTS, 512];"]]?;
+        core::line[body, ["    if[t < 0] {"]]?;
+        if[dpal] {
+            core::line[body, [f"        {n}_pal_free[];"]]?;
+        };
+        core::line[body, ["        return false;"]]?;
+        core::line[body, ["    };"]]?;
+        core::line[body, [f"    expr m: i32 = vram::alloc_bg[{N}_MAP_SLOTS, 64];"]]?;
+        core::line[body, ["    if[m < 0] {"]]?;
+        core::line[body, [f"        vram::free_bg[t as u32, {N}_TILE_SLOTS];"]]?;
+        if[dpal] {
+            core::line[body, [f"        {n}_pal_free[];"]]?;
+        };
+        core::line[body, ["        return false;"]]?;
+        core::line[body, ["    };"]]?;
+        core::line[body, [f"    set {n}_char_block = (t as u32) / 512;"]]?;
+        core::line[body, [f"    set {n}_screen_block = (m as u32) / 64;"]]?;
+        core::line[body, [f"    packed::unpack[{tb.off}, {tb.method}, {tlen}, regs::VRAM + {n}_char_block * 16384];"]]?;
+        core::line[
+            body,
+            [f"    packed::unpack[{mb.off}, {mb.method}, {mlen}, regs::VRAM + {n}_screen_block * 2048];"],
+        ]?;
+        if[dpal8] {
+            core::line[
+                body,
+                [f"    packed::remap_pixels8[regs::VRAM + {n}_char_block * 16384, {tlen}, {n}_pal_table[]];"],
+            ]?;
+        } elif[dpal] {
+            core::line[
+                body,
+                [f"    packed::remap_banks[regs::VRAM + {n}_screen_block * 2048, {entries}, {n}_pal_table[]];"],
+            ]?;
+        };
+        core::put[cb, [n, "_char_block"]]?;
+        core::put[sb, [n, "_screen_block"]]?;
+        if[dpal] {
+            core::line[
+                L,
+                ["// take a character block, screen block(s) and palette banks from gba::vram and copy the picture there; false if there is no room"],
+            ]?;
+        } else {
+            core::line[
+                L,
+                ["// take a character block and screen block(s) from gba::vram and copy the picture there; false if there is no room"],
+            ]?;
+        };
+        L.append[head[..]]?;
+        L.append["\n"]?;
+        L.append[body.as_str[]]?;
+        core::line[L, ["    return true;"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// give the video memory back"]]?;
+        core::line[L, [f"func {n}_free[] {{"]]?;
+        core::line[L, [f"    vram::free_bg[{n}_char_block * 512, {N}_TILE_SLOTS];"]]?;
+        core::line[L, [f"    vram::free_bg[{n}_screen_block * 64, {N}_MAP_SLOTS];"]]?;
+        if[dpal] {
+            core::line[L, [f"    {n}_pal_free[];"]]?;
+        };
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } else {
+        core::line[L, [f"const {N}_CHAR_BLOCK: u32 = {b.char_block};"]]?;
+        core::line[L, [f"const {N}_SCREEN_BLOCK: u32 = {b.screen_block};"]]?;
+        core::line[L, [""]]?;
+        core::line[body, [f"    packed::unpack[{tb.off}, {tb.method}, {tlen}, regs::VRAM + {b.start * 32}];"]]?;
+        core::line[
+            body,
+            [f"    packed::unpack[{mb.off}, {mb.method}, {mlen}, regs::VRAM + {N}_SCREEN_BLOCK * 2048];"],
+        ]?;
+        if[dpal8] {
+            core::line[body, [f"    packed::remap_pixels8[regs::VRAM + {b.start * 32}, {tlen}, {n}_pal_table[]];"]]?;
+        } elif[dpal] {
+            core::line[
+                body,
+                [f"    packed::remap_banks[regs::VRAM + {N}_SCREEN_BLOCK * 2048, {entries}, {n}_pal_table[]];"],
+            ]?;
+        };
+        if[dpal] {
+            core::line[body, ["    return true;"]]?;
+            core::line[
+                L,
+                ["// copy the tiles and the map into VRAM; takes palette banks at run time, false if none are free"],
+            ]?;
+        } else {
+            core::line[L, ["// copy the tiles and the map into VRAM"]]?;
+        };
+        L.append[head[..]]?;
+        L.append["\n"]?;
+        L.append[body.as_str[]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        if[dpal] {
+            core::line[L, ["// give the palette banks back"]]?;
+            core::line[L, [f"func {n}_free[] {{"]]?;
+            core::line[L, [f"    {n}_pal_free[];"]]?;
+            core::line[L, ["}"]]?;
+            core::line[L, [""]]?;
+        };
+        core::put[cb, [N, "_CHAR_BLOCK"]]?;
+        core::put[sb, [N, "_SCREEN_BLOCK"]]?;
+    };
+    if[b.affine] {
+        mut wrap = 0;
+        if[ctx::sbool[c.d, b.r.spec, "wrap", false]] {
+            set wrap = 1;
+        };
+        core::line[
+            L,
+            ["// program background `bg` (2, or 3 in mode 2) to show it; set its matrix with gba::affine_bg"],
+        ]?;
+        core::line[L, [f"func {n}_show[bg: u32, priority: u16] {{"]]?;
+        core::line[
+            L,
+            [f"    regs::write16[regs::IO + 8 + bg * 2, priority | (({cb.as_str[]} as u16) << 2) | (({sb.as_str[]} as u16) << 8) | ({wrap} << 13) | ({N}_SIZE << 14)];"],
+        ]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } else {
+        core::line[L, ["// program hardware background `bg` (0..3) to show it; enable it with video::mode0"]]?;
+        core::line[L, [f"func {n}_show[bg: u32, priority: u16] {{"]]?;
+        core::line[L, [f"    tile::configure[bg, priority, {cb.as_str[]}, {sb.as_str[]}, {N}_SIZE, {N}_BPP];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    };
+    return Ok[0];
+}
+
+export func background_info[c: ctx::Ctx, b: Background, d: document::document, o: i64] return[i64!_] {
+    if[b.affine] {
+        json::put_int[d, o, "width", b.cols * 8]?;
+        json::put_int[d, o, "height", b.rows * 8]?;
+        json::put_int[d, o, "bpp", 8]?;
+        json::put_bool[d, o, "affine", true]?;
+        json::put_int[d, o, "unique_tiles", b.ntiles]?;
+        json::put_int[d, o, "char_block", b.char_block]?;
+        json::put_int[d, o, "screen_block", b.screen_block]?;
+        json::put_str[d, o, "size", core::cat[[b.affine_tiles * 8, "x", b.affine_tiles * 8]]?[..]]?;
+        return Ok[0];
+    };
+    json::put_int[d, o, "width", b.cols * 8]?;
+    json::put_int[d, o, "height", b.rows * 8]?;
+    json::put_int[d, o, "bpp", b.r.bpp]?;
+    json::put_int[d, o, "tiles_in_picture", b.tiles.count[]]?;
+    json::put_int[d, o, "unique_tiles", b.ntiles]?;
+    json::put_int[d, o, "char_block", b.char_block]?;
+    json::put_int[d, o, "screen_block", b.screen_block]?;
+    json::put_str[d, o, "size", size_name[b.size_code]]?;
+    return Ok[0];
+}
+
+// ---- nine-patches ----
+
+/*
+ * A scalable frame (window, menu, speech bubble) cut from a picture: an
+ * Aseprite slice with a centre, or rect/center in the manifest. Corners are
+ * drawn as they are, edges repeat along the sides, the middle repeats over
+ * the inside. All edges lie on 8-pixel boundaries.
+ */
+store Panel {
+    mut r:          ctx::Res;
+    mut patch:      bool; // drawn with sprites
+    mut gw:         i64;
+    mut gh:         i64;
+    mut left:       i64;
+    mut top:        i64;
+    mut mid_w:      i64;
+    mut mid_h:      i64;
+    mut right:      i64;
+    mut bottom:     i64;
+    mut tiles:      vector::vector[vector::vector[i64]];
+    mut keys:       vector::vector[str];
+    mut key:        str;
+    mut ntiles:     i64;
+    mut start:      i64;
+    mut char_block: i64;
+    mut tile_base:  i64;
+    mut tiles_blob: i64;
+    mut cells:      i64;
+    mut bank:       i64;
+    mut first_tile: i64;
+    mut vtab:       i64;
+}
+
+export func panel_new[c: ctx::Ctx, idx: i64, spec: i64, base_dir: str, patch: bool] return[Panel!_] {
+    mut kind = "panel";
+    if[patch] {
+        set kind = "patch";
+    };
+    return Ok[Panel[
+        r = ctx::res_new[c, idx, kind, spec, base_dir]?,
+        patch = patch,
+        gw = 0,
+        gh = 0,
+        left = 0,
+        top = 0,
+        mid_w = 0,
+        mid_h = 0,
+        right = 0,
+        bottom = 0,
+        tiles = vector::vector_new[vector::vector[i64]][heap::default_allocator[]],
+        keys = vector::vector_new[str][heap::default_allocator[]],
+        key = "",
+        ntiles = 0,
+        start = 0,
+        char_block = 0,
+        tile_base = 0,
+        tiles_blob = 0 - 1,
+        cells = 0 - 1,
+        bank = 0,
+        first_tile = 0,
+        vtab = 0 - 1,
+    ]];
+}
+
+// the picture and the nine-patch rectangle: sets the grid and margins,
+// returns the cropped picture
+func read_patch[c: ctx::Ctx, p: Panel] return[core::Img!_] {
+    expr d    = c.d;
+    expr spec = p.r.spec;
+    expr path = ctx::path_of[c, p.r, "source"]?;
+    expr fr   = ctx::load_frames[c, p.r, path[..]]?;
+    expr img  = fr.frames.get[0];
+    mut x     = 0;
+    mut y     = 0;
+    mut w     = 0;
+    mut h     = 0;
+    mut cx    = 0;
+    mut cy    = 0;
+    mut cw    = 0;
+    mut ch    = 0;
+    expr rect = ctx::sget[d, spec, "rect"];
+    if[rect >= 0 && ctx::truthy[d, rect]] {
+        set x   = ctx::as_int[d, d.at[rect, 0]];
+        set y   = ctx::as_int[d, d.at[rect, 1]];
+        set w   = ctx::as_int[d, d.at[rect, 2]];
+        set h   = ctx::as_int[d, d.at[rect, 3]];
+        expr cn = ctx::sget[d, spec, "center"];
+        if[cn < 0 || !ctx::truthy[d, cn]] {
+            core::fail[core::cat[[
+                "panel ",
+                p.r.name,
+                ": give center = [x, y, w, h] (relative to rect) with rect",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        set cx = ctx::as_int[d, d.at[cn, 0]];
+        set cy = ctx::as_int[d, d.at[cn, 1]];
+        set cw = ctx::as_int[d, d.at[cn, 2]];
+        set ch = ctx::as_int[d, d.at[cn, 3]];
+    } else {
+        mut k = 0 - 1;
+        if[ctx::has_str[d, spec, "slice"] && core::slen[ctx::sstr[d, spec, "slice", ""]] > 0] {
+            expr want = ctx::sstr[d, spec, "slice", ""];
+            over[i = 0 until fr.slices.count[]] {
+                if[k < 0 && strings::equal[fr.slices.get[i].name, want]] {
+                    set k = i;
+                };
+            };
+        } elif[fr.slices.count[] == 1] {
+            set k = 0;
+        };
+        if[k < 0] {
+            mut names = core::builder[];
+            over[i = 0 until fr.slices.count[]] {
+                if[i > 0] {
+                    names.append[", "]?;
+                };
+                names.append[fr.slices.get[i].name]?;
+            };
+            if[names.count[] == 0] {
+                names.append["none"]?;
+            };
+            core::fail[core::cat[[
+                "panel ",
+                p.r.name,
+                ": name the slice to use (slice = \"...\"); the file has: ",
+                names.as_str[],
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr sl = fr.slices.get[k];
+        if[!sl.has_center] {
+            core::fail[core::cat[[
+                "panel ",
+                p.r.name,
+                ": slice ",
+                core::repr[sl.name]?[..],
+                " has no centre (enable 9-slice in Aseprite)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        set x  = sl.x;
+        set y  = sl.y;
+        set w  = sl.w;
+        set h  = sl.h;
+        set cx = sl.cx;
+        set cy = sl.cy;
+        set cw = sl.cw;
+        set ch = sl.ch;
+    };
+    expr vals = [x, y, w, h, cx, cy, cw, ch, w - cx - cw, h - cy - ch];
+    expr whats = [
+        "x",
+        "y",
+        "width",
+        "height",
+        "centre x",
+        "centre y",
+        "centre width",
+        "centre height",
+        "right margin",
+        "bottom margin",
+    ];
+    over[i = 0 until 10] {
+        expr v = vals[i];
+        if[core::pmod[v, 8] != 0 || v < 0] {
+            core::fail[core::cat[[
+                "panel ",
+                p.r.name,
+                ": ",
+                whats[i],
+                " = ",
+                v,
+                " is not a multiple of 8 (panels are drawn with 8x8 tiles)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+    };
+    if[cw <= 0 || ch <= 0] {
+        core::fail[core::cat[["panel ", p.r.name, ": the centre must not be empty"]]?[..]];
+        return Err[core::failed[]];
+    };
+    set p.gw     = w / 8;
+    set p.gh     = h / 8;
+    set p.left   = cx / 8;
+    set p.top    = cy / 8;
+    set p.mid_w  = cw / 8;
+    set p.mid_h  = ch / 8;
+    set p.right  = p.gw - p.left - p.mid_w;
+    set p.bottom = p.gh - p.top - p.mid_h;
+    return Ok[img.crop[x, y, w, h]];
+}
+
+export func panel_analyse[c: ctx::Ctx, p: Panel] return[i64!_] {
+    expr crop   = read_patch[c, p]?;
+    set p.r.bpp = 4;
+    expr cut    = gfx::cut[crop, 8, 8];
+    if[!p.patch] {
+        over[k = 0 until cut.count[]] {
+            expr f = ctx::fit_tile[c, p.r, cut.tile[k], 4, 0]?;
+            p.tiles.push[f.t];
+            p.keys.push[f.key];
+        };
+        return Ok[0];
+    };
+    mut counts = core::counts_new[];
+    over[k = 0 until cut.count[]] {
+        counts.add_all[cut.tile[k]];
+    };
+    mut tiles = vector::vector_new[vector::vector[i64]][heap::default_allocator[]];
+    over[k = 0 until cut.count[]] {
+        tiles.push[cut.tile[k]];
+    };
+    if[counts.count[] > 15] {
+        if[!ctx::sbool[c.d, p.r.spec, "quantize", true]] {
+            core::fail[core::cat[[
+                "patch ",
+                p.r.name,
+                " uses ",
+                counts.count[],
+                " colours (a sprite bank holds 15 plus transparent)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr mp    = gfx::remap_to[counts, gfx::reduce_colours[counts, 15]];
+        mut t2     = vector::vector_new[vector::vector[i64]][heap::default_allocator[]];
+        set counts = core::counts_new[];
+        over[k = 0 until tiles.count[]] {
+            expr t = tiles.get[k];
+            mut n  = core::ivec[];
+            over[i = 0 until t.count[]] {
+                if[t.get[i] >= 0] {
+                    n.push[mp.get[t.get[i]]];
+                } else {
+                    n.push[0 - 1];
+                };
+            };
+            counts.add_all[n];
+            t2.push[n];
+        };
+        set tiles = t2;
+    };
+    set p.tiles = tiles;
+    set p.key   = ctx::req[c, p.r, 1, 4, counts]?;
+    return Ok[0];
+}
+
+export func panel_build[c: ctx::Ctx, p: Panel] return[i64!_] {
+    if[p.patch] {
+        return patch_build[c, p];
+    };
+    mut ts   = gfx::tileset_new[ctx::sbool[c.d, p.r.spec, "flips", true]]?;
+    mut ents = core::ivec[];
+    over[i = 0 until p.tiles.count[]] {
+        expr sb = ctx::slots_for[c, p.r, 0, 4, p.keys.get[i]]?;
+        expr ix = gfx::index_tile[p.tiles.get[i], sb.m]?;
+        ents.push[ts.add[ix[..], sb.bank]?];
+        ents.push[sb.bank];
+    };
+    set p.ntiles     = ts.count[];
+    set p.start      = c.bgmem.alloc[ts.count[], p.r.name, 1, 0, gfx::ACCEPT_PANEL, ts.count[], 0]?;
+    set p.char_block = p.start / 512;
+    set p.tile_base  = p.start % 512;
+    mut grid         = core::ivec[];
+    over[i = 0 until p.tiles.count[]] {
+        expr e = ents.get[i * 2];
+        grid.push[gfx::entry[p.tile_base + (e & 1048575), (e >> 20) & 1, (e >> 21) & 1, ents.get[i * 2 + 1]]?];
+    };
+    set p.tiles_blob = ctx::res_blob[c, p.r, core::cat[[p.r.name, "_tiles"]]?[..], ts.bytes[4]?[..]]?;
+    set p.cells      = ctx::res_blob_mode[c, p.r, core::cat[[p.r.name, "_cells"]]?[..], gfx::pack_u16[grid]?[..], "none"]?;
+    mut bl           = core::ivec[];
+    bl.push[p.tiles_blob];
+    bl.push[p.cells];
+    set p.r.blobs = bl;
+    ctx::finish_dpal[c, p.r]?;
+    return Ok[0];
+}
+
+// object lengths (in cells) a source cell can take along one axis: 1, 2
+// and 4 for a one-cell middle, else 1
+func widths_ok[cell: i64, lo: i64, mid: i64, len: i64] return[bool] {
+    expr in_mid = lo <= cell && cell < lo + mid;
+    if[in_mid && mid == 1] {
+        return true;
+    };
+    return len == 1;
+}
+
+func patch_build[c: ctx::Ctx, p: Panel] return[i64!_] {
+    expr sb    = ctx::slots_for[c, p.r, 1, 4, p.key]?;
+    set p.bank = sb.bank;
+    mut cell   = vector::vector_new[str][heap::default_allocator[]];
+    over[i = 0 until p.tiles.count[]] {
+        expr ix = gfx::index_tile[p.tiles.get[i], sb.m]?;
+        cell.push[gfx::tile_bytes[ix[..], 4]?];
+    };
+    mut data    = core::builder[];
+    mut table   = core::ivec[];
+    mut n       = 0;
+    expr shapes = [1, 2, 4];
+    over[sy = 0 until p.gh] {
+        over[sx = 0 until p.gw] {
+            // shapes: hc in 1,2,4 then wc in 1,2,4
+            over[hi = 0 until 3] {
+                over[wi = 0 until 3] {
+                    expr wc = shapes[wi];
+                    expr hc = shapes[hi];
+                    if[widths_ok[sx, p.left, p.mid_w, wc] && widths_ok[sy, p.top, p.mid_h, hc]] {
+                        table.push[n];
+                        over[k = 0 until wc * hc] {
+                            data.append[cell.get[sy * p.gw + sx]]?;
+                        };
+                        set n += wc * hc;
+                    } else {
+                        table.push[65535];
+                    };
+                };
+            };
+        };
+    };
+    set p.ntiles     = n;
+    set p.first_tile = c.objmem.alloc[n, p.r.name, 1, 0, 0, 0, 0]?;
+    set p.tiles_blob = ctx::res_blob[c, p.r, core::cat[[p.r.name, "_tiles"]]?[..], data.as_str[]]?;
+    set p.vtab = ctx::res_blob_mode[
+        c,
+        p.r,
+        core::cat[[p.r.name, "_variants"]]?[..],
+        gfx::pack_u16[table]?[..],
+        "none",
+    ]?;
+    mut bl = core::ivec[];
+    bl.push[p.tiles_blob];
+    bl.push[p.vtab];
+    set p.r.blobs = bl;
+    ctx::finish_dpal[c, p.r]?;
+    return Ok[0];
+}
+
+export func panel_sigma[c: ctx::Ctx, p: Panel, L: text::builder] return[i64!_] {
+    if[p.patch] {
+        return patch_sigma[c, p, L];
+    };
+    expr N  = p.r.big;
+    expr n  = p.r.name;
+    expr tb = c.blobs.get[p.tiles_blob];
+    if[p.r.dpal] {
+        ctx::dpal_sigma[c, p.r, false, L]?;
+    };
+    mut entry = core::cat[[f"packed::table16[{N}_CELLS, packed::patch_index[(i as u32), w, {p.left}, {p.right}, {p.mid_w}, {p.gw}, (j as u32), h, {p.top}, {p.bottom}, {p.mid_h}, {p.gh}]]"]]?;
+    if[p.r.dpal] {
+        set entry = core::cat[["packed::remap_entry[", entry[..], ", ", n, "_pal_table[]]"]]?;
+    };
+    core::line[
+        L,
+        [f"// panel {n}: a {p.gw}x{p.gh} tile nine-patch (margins {p.left}/{p.right}/{p.top}/{p.bottom} tiles), {p.ntiles} tiles, char block {p.char_block}, tile numbers from {p.tile_base}"],
+    ]?;
+    core::line[
+        L,
+        [f"const {N}_CHAR_BLOCK: u32 = {p.char_block};      // the background that draws it must use this character block"],
+    ]?;
+    core::line[L, [f"const {N}_MIN_W: u32 = {p.left + p.right + 1};           // smallest panel, in tiles"]]?;
+    core::line[L, [f"const {N}_MIN_H: u32 = {p.top + p.bottom + 1};"]]?;
+    core::line[L, [f"const {N}_CELLS: u32 = {c.blobs.get[p.cells].off};"]]?;
+    core::line[L, [""]]?;
+    if[p.r.dpal] {
+        core::line[
+            L,
+            ["// copy the panel's tiles into VRAM; takes palette banks at run time, false if none are free"],
+        ]?;
+        core::line[L, [f"func {n}_load[] return[bool] {{"]]?;
+        core::line[L, [f"    if[{n}_pal_load[] == false] {{"]]?;
+        core::line[L, ["        return false;"]]?;
+        core::line[L, ["    };"]]?;
+    } else {
+        core::line[L, ["// copy the panel's tiles into VRAM"]]?;
+        core::line[L, [f"func {n}_load[] {{"]]?;
+        core::line[L, ["    // (the tiles)"]]?;
+    };
+    core::line[L, [f"    packed::unpack[{tb.off}, {tb.method}, {core::slen[tb.raw]}, regs::VRAM + {p.start * 32}];"]]?;
+    if[p.r.dpal] {
+        core::line[L, ["    return true;"]]?;
+    } else {
+        core::line[L, ["    // done"]]?;
+    };
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    if[p.r.dpal] {
+        core::line[L, [f"func {n}_free[] {{"]]?;
+        core::line[L, [f"    {n}_pal_free[];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } else {
+        core::line[L, [""]]?;
+    };
+    core::line[L, ["// draw the panel into a background map (screen block base address, map size in tiles) with its"]]?;
+    core::line[L, [f"// top-left tile at (tx, ty), w x h tiles; at least {N}_MIN_W x {N}_MIN_H"]]?;
+    core::line[L, [f"func {n}_draw[map_base: u32, map_w: u32, map_h: u32, tx: u32, ty: u32, w: u32, h: u32] {{"]]?;
+    core::line[L, ["    limit[j = 0][j < h as i64][j += 1] {"]]?;
+    core::line[L, ["        limit[i = 0][i < w as i64][i += 1] {"]]?;
+    core::line[
+        L,
+        [f"            tile::put_at[map_base, map_w, map_h, tx + (i as u32), ty + (j as u32), {entry[..]} as u16];"],
+    ]?;
+    core::line[L, ["        };"]]?;
+    core::line[L, ["    };"]]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    return Ok[0];
+}
+
+func patch_sigma[c: ctx::Ctx, p: Panel, L: text::builder] return[i64!_] {
+    expr N  = p.r.big;
+    expr n  = p.r.name;
+    expr g  = c.blobs.get[p.tiles_blob];
+    mut bk  = core::cat[[N, "_BANK"]]?;
+    mut bkn = core::cat[[p.bank]]?;
+    if[p.r.dpal] {
+        set bk  = core::cat[[n, "_bank"]]?;
+        set bkn = core::cat[["from the allocator"]]?;
+    };
+    core::line[
+        L,
+        [f"// sprite panel {n}: a {p.gw}x{p.gh} tile nine-patch (margins {p.left}/{p.right}/{p.top}/{p.bottom}), {p.ntiles} OBJ tiles from {p.first_tile}, palette bank {bkn[..]}"],
+    ]?;
+    core::line[L, [f"const {N}_TILE: u32 = {p.first_tile};"]]?;
+    core::line[L, [f"const {N}_MIN_W: u32 = {p.left + p.right + 1};      // smallest panel, in tiles"]]?;
+    core::line[L, [f"const {N}_MIN_H: u32 = {p.top + p.bottom + 1};"]]?;
+    if[p.r.dpal] {
+        core::line[L, [f"mut {n}_bank: u16;      // set by {n}_palette_load[]"]]?;
+        ctx::dpal_sigma[c, p.r, true, L]?;
+        core::line[L, ["// take a palette bank and load the colours; false if none is free"]]?;
+        core::line[L, [f"func {n}_palette_load[] return[bool] {{"]]?;
+        core::line[L, [f"    if[{n}_pal_load[] == false] {{"]]?;
+        core::line[L, ["        return false;"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, [f"    set {n}_bank = {n}_pal[0] as u16;"]]?;
+        core::line[L, ["    return true;"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } else {
+        core::line[L, [f"const {N}_BANK: u16 = {p.bank};"]]?;
+    };
+    core::line[L, [""]]?;
+    core::line[L, ["// copy the panel's tiles into OBJ video memory"]]?;
+    core::line[L, [f"func {n}_load[] {{"]]?;
+    core::line[
+        L,
+        [f"    packed::unpack[{g.off}, {g.method}, {core::slen[g.raw]}, sprite::OBJ_TILES + {N}_TILE * 32];"],
+    ]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    core::line[
+        L,
+        [f"// Draw the panel with OAM entries from `first` (w x h tiles, at least {N}_MIN_W x {N}_MIN_H), its top-left corner"],
+    ]?;
+    core::line[
+        L,
+        ["// at (x, y); returns how many entries it used (0: too small, or OAM full). Writes OAM directly."],
+    ]?;
+    core::line[L, [f"func {n}_draw[first: u32, x: i32, y: i32, w: u32, h: u32] return[u32] {{"]]?;
+    core::line[
+        L,
+        [f"    return patch::draw[{c.blobs.get[p.vtab].off}, {N}_TILE, {bk[..]}, {p.gw}, {p.gh}, {p.left}, {p.right}, {p.mid_w}, {p.top}, {p.bottom}, {p.mid_h}, first, x, y, w, h];"],
+    ]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    return Ok[0];
+}
+
+export func panel_info[c: ctx::Ctx, p: Panel, d: document::document, o: i64] return[i64!_] {
+    json::put_int[d, o, "tiles", p.ntiles]?;
+    mut g = core::ivec[];
+    g.push[p.gw];
+    g.push[p.gh];
+    json::put_ints[d, o, "grid", g]?;
+    mut m = core::ivec[];
+    m.push[p.left];
+    m.push[p.right];
+    m.push[p.top];
+    m.push[p.bottom];
+    json::put_ints[d, o, "margins", m]?;
+    if[p.patch] {
+        json::put_int[d, o, "obj_tile", p.first_tile]?;
+        json::put_int[d, o, "palette_bank", p.bank]?;
+    } else {
+        json::put_int[d, o, "char_block", p.char_block]?;
+    };
+    return Ok[0];
+}

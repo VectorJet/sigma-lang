@@ -1,0 +1,52 @@
+// Exact typed-pointer invariants that must remain valid:
+// transparent aliases, explicit bitcasts, nested pointers, aggregate fields,
+// opaque-pointer round trips, and function pointers.
+type @Word = i32;
+type @Box = { @Word, ptr(@Word) };
+data @fn_slot = { i64 0 }
+
+func i64 @read_word(ptr(@Word) %p) {
+@entry:
+    %v = load @Word, ptr(@Word) %p
+    %r = sext @Word %v to i64
+    ret i64 %r
+}
+
+func i64 @answer() {
+@entry:
+    ret i64 42
+}
+
+pub func i64 @main() {
+@entry:
+    %p = alloca @Word
+    store @Word 42, ptr(@Word) %p
+    %as_u32 = bitcast ptr(@Word) %p to ptr(u32)
+    %opaque = bitcast ptr(u32) %as_u32 to ptr(void)
+    %typed_again = bitcast ptr(void) %opaque to ptr(@Word)
+
+    %box = alloca @Box
+    %value_field = field ptr(@Box) %box, i32 0
+    store @Word 42, ptr(@Word) %value_field
+    %field_value = load @Word, ptr(@Word) %value_field
+
+    %slot = alloca ptr(@Word)
+    store ptr(@Word) %typed_again, ptr(ptr(@Word)) %slot
+    %loaded_ptr = load ptr(@Word), ptr(ptr(@Word)) %slot
+    %value = call i64 @read_word(ptr(@Word) %loaded_ptr)
+    %field64 = sext @Word %field_value to i64
+    %same = ceq i64 %value, %field64
+    jnz %same, @call_indirect, @bad
+@bad:
+    ret i64 1
+@call_indirect:
+    %fn_slot_addr = addr @fn_slot
+    %fn_slot_typed = bitcast ptr(void) %fn_slot_addr to ptr(ptr(func))
+    %fn_slot_opaque = bitcast ptr(ptr(func)) %fn_slot_typed to ptr(ptr(void))
+    %fn_initial = addr @answer
+    %fn_erased = bitcast ptr(func) %fn_initial to ptr(void)
+    store ptr(void) %fn_erased, ptr(ptr(void)) %fn_slot_opaque
+    %fn = load ptr(func), ptr(ptr(func)) %fn_slot_typed
+    %result = call i64 ptr(func) %fn()
+    ret i64 %result
+}

@@ -1,0 +1,17 @@
+# book 24.19: debug, bounds and contracts set per file
+build
+output app: program app
+run app host 127
+# without the rules each check is back: the bounds check traps first
+write build.sig use[std::build::plan];\nfunc main[] { expr app = plan::target["app"]; app.compile["main.sig"]; app.mode["release"]; plan::emit[]; }\n
+build
+run app host 1
+# a file's @build gives the same settings
+write chk/idx.sig @build[bounds = Unchecked]\nexport func probe[i: i64] return[i64] { mut a: array[i64, 4]; expr x = a[i]; return 7; }\n
+write ctr/pos.sig @build[contracts = Off]\npre[x > 0]\nexport func half[x: i64] return[i64] { return 20; }\n
+build
+run app host 27
+# unknown values list every setting std::build defines
+write dbg/info.sig @build[debug = Yes]\nexport func flag[] return[i64] { return 0; }\n
+build-fail D052
+output std::build defines opt = O0 | O1 | O2; debug = On | Off; bounds = Checked | Unchecked; contracts = On | Off; simd = Base | Avx2

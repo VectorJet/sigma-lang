@@ -1,0 +1,52 @@
+// Indirect calls (book 28.4.9): `call <ret> ptr(func) %fp(...)` and
+// `call void ptr(func) %fp(...)`. The callee is selected by a
+// data-loaded flag so the optimizer cannot fold it into a direct call —
+// the backends must emit the true indirect form (callq *%reg / blr /
+// jalr). flag=1 picks @add40: 2+40 = 42; the void indirect call then
+// runs and main returns 42.
+data @flag = { i64 1 }
+func i64 @add2(i64 %a) {
+@entry:
+    %r = add i64 %a, 2
+    ret i64 %r
+}
+func i64 @add40(i64 %a) {
+@entry:
+    %r = add i64 %a, 40
+    ret i64 %r
+}
+func void @touch(i64 %a) {
+@entry:
+    ret void
+}
+func void @unused(i64 %a) {
+@entry:
+    ret void
+}
+pub func i64 @main() {
+@entry:
+    %f = load i64, ptr(i64) @flag
+    %c = ceq i64 %f, 0
+    jnz %c, @use_add2, @use_add40
+@use_add2:
+    %fp1 = copy ptr(func) @add2
+    jmp @callv
+@use_add40:
+    %fp2 = copy ptr(func) @add40
+    jmp @callv
+@callv:
+    %fp = phi ptr(func) @use_add2 %fp1, @use_add40 %fp2
+    %res = call i64 ptr(func) %fp(i64 2)
+    %c2 = ceq i64 %f, 0
+    jnz %c2, @use_touch, @use_unused
+@use_touch:
+    %vp1 = copy ptr(func) @touch
+    jmp @callv2
+@use_unused:
+    %vp2 = copy ptr(func) @unused
+    jmp @callv2
+@callv2:
+    %vp = phi ptr(func) @use_touch %vp1, @use_unused %vp2
+    call void ptr(func) %vp(i64 7)
+    ret i64 %res
+}

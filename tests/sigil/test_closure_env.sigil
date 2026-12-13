@@ -1,0 +1,21 @@
+// Closure environments (book 29.9): `env ptr(void) %e` is a hidden first
+// parameter/argument carried in the target's env register, for direct and
+// indirect (code pointer) calls. Exit 42.
+func i64 @adder(env ptr(void) %e, i64 %x) {
+@entry:
+    %n = load i64, ptr(i64) %e
+    %r = add i64 %n, %x
+    ret i64 %r
+}
+
+pub func i64 @main() {
+@entry:
+    %env = alloca i64
+    store i64 40, ptr(i64) %env
+    %code = addr @adder
+    %r = call i64 ptr(func) %code(env ptr(void) %env, i64 2)
+    %r2 = call i64 @adder(env ptr(void) %env, i64 0)
+    %d = sub i64 %r2, 40
+    %t = add i64 %r, %d
+    ret i64 %t
+}

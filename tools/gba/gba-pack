@@ -1,0 +1,9 @@
+#!/bin/sh
+# gba-pack: images, sprite sheets, maps and audio -> ROM-ready GBA resources.
+#
+#     tools/gba/gba-pack assets.toml -o build/assets
+#
+# See tools/gba/PACK.md. The packer is tools/gba/pack/gba-pack.sigs; this runs
+# it with the repository's build/sigc (make build/sigc first), or $SIGC.
+root=$(cd "$(dirname "$0")/../.." && pwd)
+exec "${SIGC:-$root/build/sigc}" run "$root/tools/gba/pack/gba-pack.sigs" "$@"

@@ -1,0 +1,8 @@
+// A non-ptr(func) pointer cannot be an indirect call target (28.4.9):
+// only function pointers have the implicit function type.
+pub func i64 @main() {
+@entry:
+    %fp = copy ptr(i64) @main
+    %r = call i64 ptr(i64) %fp(i64 1)
+    ret i64 %r
+}

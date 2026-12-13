@@ -1,0 +1,6 @@
+// A malformed escape in a char literal must be a clean parse error.
+pub func i64 @main() {
+@entry:
+    %c = copy char '\q'
+    ret i64 0
+}

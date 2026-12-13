@@ -1,0 +1,9 @@
+// S078 while the body is parsed: the report points at the Sigma statement
+file 1 "src/app.sig"
+pub func i64 @f(i64 %p0) {
+@entry:
+    loc 1 7 5
+    %t1 = add i64 %p0, 1
+    loc 1 8 5
+    ret void
+}

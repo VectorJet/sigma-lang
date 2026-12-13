@@ -1,0 +1,1335 @@
+/*
+ * tools/gba/pack/tiled.sigs — Tiled (.tmx / .tmj) map reader: orthogonal,
+ * isometric, staggered and hexagonal maps, finite or infinite, tile layers
+ * (csv, base64, zlib, gzip), object layers, properties, animations,
+ * embedded and external (.tsx / .tsj) tilesets, image-collection tilesets.
+ *
+ * TMX (XML) and TMJ (JSON) both arrive as std::encoding::document trees; the
+ * XML one keeps attributes as "@name" children and text as "#text".
+ */
+use[std::script];
+use[std::core::strings];
+use[std::encoding::document];
+use[std::encoding::xml];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::png];
+
+const FLIP_H: i64   = 2147483648;
+const FLIP_V: i64   = 1073741824;
+const FLIP_D: i64   = 536870912;
+const GID_MASK: i64 = 536870911;
+
+// ---- property values (Tiled's are typed: int, string, bool, float) ----
+
+const P_INT: i64   = 0;
+const P_STR: i64   = 1;
+const P_BOOL: i64  = 2;
+const P_FLOAT: i64 = 3;
+
+store Prop {
+    mut kind: i64;
+    mut i:    i64;
+    mut s:    str;
+    mut f:    f64;
+}
+
+store Props {
+    mut names: vector::vector[str];
+    mut vals:  vector::vector[Prop];
+
+    op find[self: Props, name: str] return[i64] {
+        over[i = 0 until self.names.count[]] {
+            if[strings::equal[self.names.get[i], name]] {
+                return i;
+            };
+        };
+        return 0 - 1;
+    }
+
+    op has[self: Props, name: str] return[bool] {
+        return self.find[name] >= 0;
+    }
+
+    op get[self: Props, name: str] return[Prop] {
+        return self.vals.get[self.find[name]];
+    }
+
+    // a later value of the same name replaces the earlier one (a dict)
+    op put[self: Props, name: str, v: Prop] {
+        expr i = self.find[name];
+        if[i >= 0] {
+            self.vals.put[i, v];
+            return;
+        };
+        self.names.push[name];
+        self.vals.push[v];
+    }
+}
+
+export func props_new[] return[Props] {
+    return Props[
+        names = vector::vector_new[str][heap::default_allocator[]],
+        vals = vector::vector_new[Prop][heap::default_allocator[]],
+    ];
+}
+
+export func prop_int[v: i64] return[Prop] {
+    return Prop[kind = P_INT, i = v, s = "", f = 0.0];
+}
+
+export func prop_str[v: own str] return[Prop] {
+    return Prop[kind = P_STR, i = 0, s = v, f = 0.0];
+}
+
+// Python's int() of a string: optional sign, digits, surrounding spaces; -1
+// in *ok when it is not one
+func parse_int[s0: str, ok: vector::vector[i64]] return[i64] {
+    expr s  = strings::trim[s0];
+    mut i   = 0;
+    mut neg = false;
+    if[core::slen[s] > 0 && (s[0] == 45 || s[0] == 43)] {
+        set neg = s[0] == 45;
+        set i   = 1;
+    };
+    if[i >= core::slen[s]] {
+        ok.put[0, 0];
+        return 0;
+    };
+    mut v = 0;
+    limit[i < core::slen[s]][i += 1] {
+        if[s[i] == 95 && i > 0 && i + 1 < core::slen[s]] {
+            continue;
+        };
+        if[!strings::is_digit[s[i]]] {
+            ok.put[0, 0];
+            return 0;
+        };
+        set v = v * 10 + ((s[i] as i64) - 48);
+    };
+    ok.put[0, 1];
+    if[neg] {
+        return 0 - v;
+    };
+    return v;
+}
+
+func to_int[s: str] return[i64] {
+    mut ok = core::ivec_n[1, 0];
+    return parse_int[s, ok];
+}
+
+func is_int[s: str] return[bool] {
+    mut ok = core::ivec_n[1, 0];
+    parse_int[s, ok];
+    return ok.get[0] == 1;
+}
+
+// a TMX property value by its declared type (untyped: an int when it reads as one)
+func val_of[s: str, typ: str, has_typ: bool] return[Prop!_] {
+    expr kept = text::concat[s, ""]?;
+    if[has_typ && core::eq[typ, "bool"]] {
+        return Ok[Prop[kind = P_BOOL, i = bool_int[strings::equal_fold[s, "true"]], s = "", f = 0.0]];
+    };
+    if[has_typ && (core::eq[typ, "int"] || core::eq[typ, "object"])] {
+        return Ok[prop_int[to_int[s]]];
+    };
+    if[has_typ && core::eq[typ, "float"]] {
+        match document::parse_float[strings::trim[s], false] {
+            Ok[f] => { return Ok[Prop[kind = P_FLOAT, i = 0, s = "", f = f]]; },
+            Err[e] => {},
+        };
+        return Ok[Prop[kind = P_FLOAT, i = 0, s = "", f = 0.0]];
+    };
+    if[!has_typ && is_int[s]] {
+        return Ok[prop_int[to_int[s]]];
+    };
+    return Ok[prop_str[kept]];
+}
+
+func bool_int[b: bool] return[i64] {
+    if[b] {
+        return 1;
+    };
+    return 0;
+}
+
+// a JSON property value as it is
+func val_json[d: document::document, n: i64] return[Prop!_] {
+    expr k = d.kind[n];
+    if[k == 2] {
+        return Ok[prop_int[d.as_int[n]]];
+    };
+    if[k == 1] {
+        return Ok[Prop[kind = P_BOOL, i = bool_int[d.as_bool[n]], s = "", f = 0.0]];
+    };
+    if[k == 3] {
+        return Ok[Prop[kind = P_FLOAT, i = 0, s = "", f = d.as_float[n]]];
+    };
+    return Ok[prop_str[text::concat[d.text_of[n], ""]?[..]]];
+}
+
+// ---- the model ----
+
+store Anim {
+    mut tile:  i64;
+    mut local: vector::vector[i64]; // (tile id, ms) pairs of local tile `tile`
+}
+
+store Tileset {
+    mut firstgid:  i64;
+    mut tw:        i64;
+    mut th:        i64;
+    mut columns:   i64;
+    mut count:     i64;
+    mut margin:    i64;
+    mut spacing:   i64;
+    mut image:     core::Img;
+    mut has_image: bool;
+    mut img_ids:   vector::vector[i64];       // image collections: local ids
+    mut imgs:      vector::vector[core::Img]; // ... and their pictures
+    mut prop_ids:  vector::vector[i64];       // local id -> props
+    mut props:     vector::vector[Props];
+    mut anim_ids:  vector::vector[i64];       // local id -> animation (tile, ms pairs)
+    mut anims:     vector::vector[vector::vector[i64]];
+
+    op image_at[self: Tileset, local: i64] return[i64] {
+        over[i = 0 until self.img_ids.count[]] {
+            if[self.img_ids.get[i] == local] {
+                return i;
+            };
+        };
+        return 0 - 1;
+    }
+
+    // the tile picture for a local id
+    op tile[self: Tileset, local: i64] return[core::Img!_] {
+        if[!self.has_image] {
+            expr k = self.image_at[local];
+            if[k < 0] {
+                core::fail[core::cat[["tileset has no tile ", local]]?[..]];
+                return Err[core::failed[]];
+            };
+            return Ok[self.imgs.get[k]];
+        };
+        expr col = local % self.columns;
+        expr row = local / self.columns;
+        expr x   = self.margin + col * (self.tw + self.spacing);
+        expr y   = self.margin + row * (self.th + self.spacing);
+        return Ok[self.image.crop[x, y, self.tw, self.th]];
+    }
+
+    op props_of[self: Tileset, local: i64] return[i64] {
+        over[i = 0 until self.prop_ids.count[]] {
+            if[self.prop_ids.get[i] == local] {
+                return i;
+            };
+        };
+        return 0 - 1;
+    }
+
+    op anim_of[self: Tileset, local: i64] return[i64] {
+        over[i = 0 until self.anim_ids.count[]] {
+            if[self.anim_ids.get[i] == local] {
+                return i;
+            };
+        };
+        return 0 - 1;
+    }
+}
+
+func tileset_new[] return[Tileset] {
+    return Tileset[
+        firstgid = 1,
+        tw = 0,
+        th = 0,
+        columns = 0,
+        count = 0,
+        margin = 0,
+        spacing = 0,
+        image = core::img_new[0, 0],
+        has_image = false,
+        img_ids = core::ivec[],
+        imgs = vector::vector_new[core::Img][heap::default_allocator[]],
+        prop_ids = core::ivec[],
+        props = vector::vector_new[Props][heap::default_allocator[]],
+        anim_ids = core::ivec[],
+        anims = vector::vector_new[vector::vector[i64]][heap::default_allocator[]],
+    ];
+}
+
+store Obj {
+    mut cls:   str;
+    mut name:  str;
+    mut x:     f64;
+    mut y:     f64;
+    mut w:     f64;
+    mut h:     f64;
+    mut gid:   i64;
+    mut props: Props;
+}
+
+store Layer {
+    mut name:    str;
+    mut kind:    str; // tilelayer, objectgroup
+    mut gids:    vector::vector[i64];
+    mut objects: vector::vector[Obj];
+    mut props:   Props;
+    mut visible: bool;
+    // infinite maps: chunks as x, y, w, h, offset into chunk_gids (5 per chunk)
+    mut chunks:     vector::vector[i64];
+    mut chunk_gids: vector::vector[i64];
+}
+
+func layer_new[name0: str, kind0: str] return[Layer!_] {
+    expr name = text::concat[name0, ""]?;
+    expr kind = text::concat[kind0, ""]?;
+    return Ok[Layer[
+        name = name,
+        kind = kind,
+        gids = core::ivec[],
+        objects = vector::vector_new[Obj][heap::default_allocator[]],
+        props = props_new[],
+        visible = true,
+        chunks = core::ivec[],
+        chunk_gids = core::ivec[],
+    ]];
+}
+
+store TiledMap {
+    mut w:            i64;
+    mut h:            i64;
+    mut tw:           i64;
+    mut th:           i64;
+    mut layers:       vector::vector[Layer];
+    mut tilesets:     vector::vector[Tileset];
+    mut props:        Props;
+    mut orientation:  str;
+    mut staggeraxis:  str;
+    mut staggerindex: str;
+    mut hexside:      i64;
+    mut infinite:     bool;
+    mut ox:           i64; // infinite maps: the tile position of the finite map's corner
+    mut oy:           i64;
+
+    op isometric[self: TiledMap] return[bool] {
+        return core::eq[self.orientation, "isometric"];
+    }
+
+    // staggered diamonds or hexagons: rows (or columns) shifted by half a tile
+    op staggered[self: TiledMap] return[bool] {
+        return core::eq[self.orientation, "staggered"] || core::eq[self.orientation, "hexagonal"];
+    }
+
+    // tiles are not on a rectangular grid: attributes follow the tile's centre
+    op shaped[self: TiledMap] return[bool] {
+        return !core::eq[self.orientation, "orthogonal"];
+    }
+
+    // the tileset index and local id of a gid (flip flags ignored); -1 for empty
+    op lookup[self: TiledMap, gid0: i64] return[i64!_] {
+        expr gid = gid0 & GID_MASK;
+        if[gid == 0] {
+            return Ok[0 - 1];
+        };
+        // by firstgid, highest first (stable)
+        mut done = core::ivec_n[self.tilesets.count[], 0];
+        over[round = 0 until self.tilesets.count[]] {
+            mut best = 0 - 1;
+            over[i = 0 until self.tilesets.count[]] {
+                if[done.get[i] == 0 && (best < 0 || self.tilesets.get[i].firstgid > self.tilesets.get[best].firstgid)] {
+                    set best = i;
+                };
+            };
+            done.put[best, 1];
+            expr ts = self.tilesets.get[best];
+            if[gid >= ts.firstgid] {
+                expr local = gid - ts.firstgid;
+                if[local >= ts.count || (!ts.has_image && ts.image_at[local] < 0)] {
+                    core::fail[core::cat[["map references tile ", gid, " outside tileset"]]?[..]];
+                    return Err[core::failed[]];
+                };
+                return Ok[best | (local << 16)];
+            };
+        };
+        core::fail[core::cat[["map references unknown tile ", gid]]?[..]];
+        return Err[core::failed[]];
+    }
+
+    op tile_props[self: TiledMap, gid: i64] return[Props!_] {
+        expr r = self.lookup[gid]?;
+        if[r < 0] {
+            return Ok[props_new[]];
+        };
+        expr ts = self.tilesets.get[r & 65535];
+        expr k  = ts.props_of[r >> 16];
+        if[k < 0] {
+            return Ok[props_new[]];
+        };
+        return Ok[ts.props.get[k]];
+    }
+
+    // the picture of tile `tileid` of gid's tileset with the gid's flips; an
+    // empty gid gives a 0x0 image
+    op frame_image[self: TiledMap, gid: i64, tileid: i64] return[core::Img!_] {
+        expr r = self.lookup[gid]?;
+        if[r < 0] {
+            return Ok[core::img_new[0, 0]];
+        };
+        mut im = self.tilesets.get[r & 65535].tile[tileid]?;
+        if[(gid & FLIP_D) != 0] {
+            set im = im.transposed[];
+        };
+        if[(gid & FLIP_H) != 0] {
+            set im = im.hflipped[];
+        };
+        if[(gid & FLIP_V) != 0] {
+            set im = im.vflipped[];
+        };
+        return Ok[im];
+    }
+
+    op tile_image[self: TiledMap, gid: i64] return[core::Img!_] {
+        expr r = self.lookup[gid]?;
+        if[r < 0] {
+            return Ok[core::img_new[0, 0]];
+        };
+        return self.frame_image[gid, r >> 16];
+    }
+
+    // pixels tall tiles reach above their cell
+    op headroom[self: TiledMap] return[i64!_] {
+        mut tallest = 0;
+        mut seen    = core::map_new[];
+        over[li = 0 until self.layers.count[]] {
+            expr l = self.layers.get[li];
+            if[!core::eq[l.kind, "tilelayer"]] {
+                continue;
+            };
+            over[i = 0 until l.gids.count[]] {
+                expr g = l.gids.get[i];
+                if[(g & GID_MASK) == 0 || seen.has[g]] {
+                    continue;
+                };
+                seen.put[g, 1];
+                set tallest = core::imax[tallest, self.tile_image[g]?.h];
+            };
+        };
+        return Ok[core::imax[0, tallest - self.th]];
+    }
+
+    op shifted[self: TiledMap, i: i64] return[bool] {
+        expr odd = (i & 1) == 1;
+        return odd == core::eq[self.staggerindex, "odd"];
+    }
+
+    // top-left of the tile's cell (tw x th) in the map picture: x | y << 32
+    op tile_box_x[self: TiledMap, tx: i64, ty: i64, dy: i64] return[i64] {
+        expr tw = self.tw;
+        if[core::eq[self.orientation, "orthogonal"]] {
+            return tx * tw;
+        };
+        if[self.isometric[]] {
+            return core::pdiv[(tx - ty) * tw, 2] + core::pdiv[self.h * tw, 2] - core::pdiv[tw, 2];
+        };
+        mut s = 0;
+        if[core::eq[self.orientation, "hexagonal"]] {
+            set s = self.hexside;
+        };
+        if[core::eq[self.staggeraxis, "x"]] {
+            return tx * ((tw + s) / 2);
+        };
+        if[self.shifted[ty]] {
+            return tx * tw + tw / 2;
+        };
+        return tx * tw;
+    }
+
+    op tile_box_y[self: TiledMap, tx: i64, ty: i64, dy: i64] return[i64] {
+        expr th = self.th;
+        if[core::eq[self.orientation, "orthogonal"]] {
+            return ty * th + dy;
+        };
+        if[self.isometric[]] {
+            return core::pdiv[(tx + ty) * th, 2] + dy;
+        };
+        mut s = 0;
+        if[core::eq[self.orientation, "hexagonal"]] {
+            set s = self.hexside;
+        };
+        if[core::eq[self.staggeraxis, "x"]] {
+            if[self.shifted[tx]] {
+                return ty * th + th / 2 + dy;
+            };
+            return ty * th + dy;
+        };
+        return ty * ((th + s) / 2) + dy;
+    }
+}
+
+// (width, height, y offset of the grid) of the map picture, three in a vector
+export func pixel_size[m: TiledMap] return[vector::vector[i64]!_] {
+    mut out = core::ivec[];
+    mut dy  = 0;
+    if[m.shaped[]] {
+        set dy = m.headroom[]?;
+    };
+    if[core::eq[m.orientation, "orthogonal"]] {
+        out.push[m.w * m.tw];
+        out.push[m.h * m.th];
+        out.push[0];
+        return Ok[out];
+    };
+    if[m.isometric[]] {
+        out.push[(m.w + m.h) * m.tw / 2];
+        out.push[(m.w + m.h) * m.th / 2 + dy];
+        out.push[dy];
+        return Ok[out];
+    };
+    mut mx = 0 - 1000000000;
+    mut my = 0 - 1000000000;
+    // the outer two rows and columns hold the extremes
+    over[y = 0 until m.h] {
+        over[x = 0 until m.w] {
+            if[y < 2 || y >= m.h - 2 || x < 2 || x >= m.w - 2] {
+                set mx = core::imax[mx, m.tile_box_x[x, y, dy]];
+                set my = core::imax[my, m.tile_box_y[x, y, dy]];
+            };
+        };
+    };
+    out.push[mx + m.tw];
+    out.push[my + m.th];
+    out.push[dy];
+    return Ok[out];
+}
+
+export func tile_centre_x[m: TiledMap, tx: i64, ty: i64, dy: i64] return[i64] {
+    return m.tile_box_x[tx, ty, dy] + m.tw / 2;
+}
+
+export func tile_centre_y[m: TiledMap, tx: i64, ty: i64, dy: i64] return[i64] {
+    return m.tile_box_y[tx, ty, dy] + m.th / 2;
+}
+
+// ---- tile data ----
+
+func b64v[c: u8] return[i64] {
+    if[c >= 65 && c <= 90] {
+        return (c as i64) - 65;
+    };
+    if[c >= 97 && c <= 122] {
+        return (c as i64) - 71;
+    };
+    if[c >= 48 && c <= 57] {
+        return (c as i64) + 4;
+    };
+    if[c == 43] {
+        return 62;
+    };
+    if[c == 47] {
+        return 63;
+    };
+    return 0 - 1;
+}
+
+// base64 (characters outside the alphabet are skipped, as b64decode does)
+func b64decode[s: str] return[own str!_] {
+    mut out  = core::builder[];
+    mut acc  = 0;
+    mut bits = 0;
+    over[i = 0 until core::slen[s]] {
+        if[s[i] == 61] {
+            break;
+        };
+        expr v = b64v[s[i]];
+        if[v < 0] {
+            continue;
+        };
+        set acc = ((acc << 6) | v) & 16777215;
+        set bits += 6;
+        if[bits >= 8] {
+            set bits -= 8;
+            core::put8[out, (acc >> bits) & 255]?;
+        };
+    };
+    return out.to_owned[];
+}
+
+export func decode_data[txt: str, encoding: str, compression: str, expect: i64] return[vector::vector[i64]!_] {
+    mut vals = core::ivec[];
+    if[core::eq[encoding, "csv"]] {
+        mut at = 0;
+        expr n = core::slen[txt];
+        limit[at <= n] {
+            mut e = at;
+            limit[e < n && txt[e] != 44][e += 1] {};
+            // newlines are removed before splitting
+            mut b = core::builder[];
+            over[i = at until e] {
+                if[txt[i] != 10] {
+                    b.append[core::byte_str[txt[i] as i64]]?;
+                };
+            };
+            expr v = strings::trim[b.as_str[]];
+            if[core::slen[v] > 0] {
+                vals.push[to_int[v] & 4294967295];
+            };
+            set at = e + 1;
+        };
+    } elif[core::eq[encoding, "base64"]] {
+        mut raw = b64decode[strings::trim[txt]]?;
+        if[core::eq[compression, "zlib"]] {
+            match script::zlib_decompress[raw[..]] {
+                Ok[r] => {
+                    text::free[raw];
+                    set raw = r;
+                },
+                Err[e] => {
+                    core::fail["tile data: corrupt zlib data"];
+                    return Err[core::failed[]];
+                },
+            };
+        } elif[core::eq[compression, "gzip"]] {
+            match script::gzip_decompress[raw[..]] {
+                Ok[r] => {
+                    text::free[raw];
+                    set raw = r;
+                },
+                Err[e] => {
+                    core::fail["tile data: corrupt gzip data"];
+                    return Err[core::failed[]];
+                },
+            };
+        } elif[core::slen[compression] > 0] {
+            core::fail[core::cat[[
+                "tile data compression ",
+                core::repr[compression]?[..],
+                " is not supported (use zlib, gzip or none)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        mut i = 0;
+        limit[i < core::slen[raw[..]]][i += 4] {
+            mut v = 0;
+            over[k = 0 until 4] {
+                if[i + k < core::slen[raw[..]]] {
+                    set v = v | ((raw[i + k] as i64) << (8 * k));
+                };
+            };
+            vals.push[v];
+        };
+    } else {
+        core::fail[core::cat[["unsupported tile data encoding ", core::repr[encoding]?[..]]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[vals.count[] != expect] {
+        core::fail[core::cat[["tile layer has ", vals.count[], " tiles, expected ", expect]]?[..]];
+        return Err[core::failed[]];
+    };
+    return Ok[vals];
+}
+
+// ---- document access (XML attributes as "@name") ----
+
+// an XML element's attribute, or the default
+func attr[d: document::document, el: i64, name: str, dflt: str] return[str from dflt] {
+    mut c = d.first[el];
+    limit[c >= 0][c = d.next[c]] {
+        expr k = d.key_of[c];
+        if[core::slen[k] == core::slen[name] + 1 && k[0] == 64 && strings::equal[k[1 until core::slen[k]] as str, name]] {
+            return d.text_of[c];
+        };
+    };
+    return dflt;
+}
+
+func has_attr[d: document::document, el: i64, name: str] return[bool] {
+    mut c = d.first[el];
+    limit[c >= 0][c = d.next[c]] {
+        expr k = d.key_of[c];
+        if[core::slen[k] == core::slen[name] + 1 && k[0] == 64 && strings::equal[k[1 until core::slen[k]] as str, name]] {
+            return true;
+        };
+    };
+    return false;
+}
+
+func attr_int[d: document::document, el: i64, name: str, dflt: i64] return[i64] {
+    if[!has_attr[d, el, name]] {
+        return dflt;
+    };
+    return to_int[attr[d, el, name, ""]];
+}
+
+func attr_float[d: document::document, el: i64, name: str] return[f64] {
+    if[!has_attr[d, el, name]] {
+        return 0.0;
+    };
+    match document::parse_float[strings::trim[attr[d, el, name, ""]], false] {
+        Ok[f] => { return f; },
+        Err[e] => {},
+    };
+    return 0.0;
+}
+
+// an element's text (its "#text" runs joined)
+func el_text[d: document::document, el: i64] return[own str!_] {
+    mut b = core::builder[];
+    mut c = d.first[el];
+    limit[c >= 0][c = d.next[c]] {
+        if[strings::equal[d.key_of[c], "#text"]] {
+            b.append[d.text_of[c]]?;
+        };
+    };
+    return b.to_owned[];
+}
+
+// the first child element named tag, or -1
+func find_el[d: document::document, el: i64, tag: str] return[i64] {
+    mut c = d.first[el];
+    limit[c >= 0][c = d.next[c]] {
+        if[strings::equal[d.key_of[c], tag] && d.kind[c] == 6] {
+            return c;
+        };
+    };
+    return 0 - 1;
+}
+
+// JSON: a key's value node, or -1
+func jget[d: document::document, n: i64, key: str] return[i64] {
+    if[n < 0 || d.kind[n] != 6] {
+        return 0 - 1;
+    };
+    return d.get[n, key];
+}
+
+func jint[d: document::document, n: i64, key: str, dflt: i64] return[i64] {
+    expr v = jget[d, n, key];
+    if[v < 0 || d.kind[v] == 0] {
+        return dflt;
+    };
+    if[d.kind[v] == 3] {
+        return d.as_float[v] as[truncate, i64];
+    };
+    return d.as_int[v];
+}
+
+func jfloat[d: document::document, n: i64, key: str] return[f64] {
+    expr v = jget[d, n, key];
+    if[v < 0] {
+        return 0.0;
+    };
+    if[d.kind[v] == 3] {
+        return d.as_float[v];
+    };
+    return d.as_int[v] as f64;
+}
+
+func jstr[d: document::document, n: i64, key: str, dflt: str] return[str from dflt] {
+    expr v = jget[d, n, key];
+    if[v < 0 || d.kind[v] != 4] {
+        return dflt;
+    };
+    return d.text_of[v];
+}
+
+func kept[s: str] return[own str!_] {
+    return text::concat[s, ""];
+}
+
+// ---- tilesets ----
+
+// one tileset tile's description, the same from TSX and JSON
+func tile_entry[ts: Tileset, id: i64, props: Props, cls: str, anim: vector::vector[i64], has_anim: bool] return[i64!_] {
+    mut p = props;
+    if[core::slen[cls] > 0 && !p.has["class"]] {
+        p.put["class", prop_str[text::concat[cls, ""]?]];
+    };
+    ts.prop_ids.push[id];
+    ts.props.push[p];
+    if[has_anim && anim.count[] > 0] {
+        ts.anim_ids.push[id];
+        ts.anims.push[anim];
+    };
+    return Ok[0];
+}
+
+func finish_tileset[ts: Tileset, tilecount: i64, base_dir: str, image: str, has_image: bool] return[i64!_] {
+    if[!has_image] {
+        if[ts.img_ids.count[] == 0] {
+            core::fail["tileset has neither an image nor tile images"];
+            return Err[core::failed[]];
+        };
+        mut mx = 0;
+        over[i = 0 until ts.img_ids.count[]] {
+            set mx = core::imax[mx, ts.img_ids.get[i] + 1];
+        };
+        set ts.count   = core::imax[tilecount, mx];
+        set ts.columns = 1;
+    } else {
+        expr p           = script::join[base_dir, image]?;
+        set ts.image     = png::load[p[..]]?;
+        set ts.has_image = true;
+        set ts.img_ids   = core::ivec[];
+        if[ts.columns == 0] {
+            set ts.columns = (ts.image.w - 2 * ts.margin + ts.spacing) / (ts.tw + ts.spacing);
+        };
+        if[ts.count == 0] {
+            expr rows    = (ts.image.h - 2 * ts.margin + ts.spacing) / (ts.th + ts.spacing);
+            set ts.count = ts.columns * rows;
+        };
+    };
+    return Ok[0];
+}
+
+func tsx_tileset[d: document::document, el: i64, base_dir: str] return[Tileset!_] {
+    mut ts         = tileset_new[];
+    set ts.tw      = attr_int[d, el, "tilewidth", 0];
+    set ts.th      = attr_int[d, el, "tileheight", 0];
+    set ts.columns = attr_int[d, el, "columns", 0];
+    set ts.count   = attr_int[d, el, "tilecount", 0];
+    set ts.margin  = attr_int[d, el, "margin", 0];
+    set ts.spacing = attr_int[d, el, "spacing", 0];
+    expr tilecount = ts.count;
+    expr im        = find_el[d, el, "image"];
+    mut c          = d.first[el];
+    limit[c >= 0][c = d.next[c]] {
+        if[!strings::equal[d.key_of[c], "tile"] || d.kind[c] != 6] {
+            continue;
+        };
+        expr id    = attr_int[d, c, "id", 0];
+        expr props = props_xml[d, c]?;
+        mut cls    = attr[d, c, "type", ""];
+        if[core::slen[cls] == 0] {
+            set cls = attr[d, c, "class", ""];
+        };
+        mut anim = core::ivec[];
+        expr an  = find_el[d, c, "animation"];
+        if[an >= 0] {
+            mut f = d.first[an];
+            limit[f >= 0][f = d.next[f]] {
+                if[strings::equal[d.key_of[f], "frame"]] {
+                    anim.push[attr_int[d, f, "tileid", 0]];
+                    anim.push[attr_int[d, f, "duration", 0]];
+                };
+            };
+        };
+        expr ti = find_el[d, c, "image"];
+        if[im < 0] {
+            if[ti < 0] {
+                core::fail[core::cat[["tileset tile ", id, " has no image"]]?[..]];
+                return Err[core::failed[]];
+            };
+            expr p = script::join[base_dir, attr[d, ti, "source", ""]]?;
+            ts.img_ids.push[id];
+            ts.imgs.push[png::load[p[..]]?];
+        };
+        tile_entry[ts, id, props, cls, anim, an >= 0]?;
+    };
+    mut src: str = "";
+    if[im >= 0] {
+        set src = attr[d, im, "source", ""];
+    };
+    finish_tileset[ts, tilecount, base_dir, src, im >= 0]?;
+    return Ok[ts];
+}
+
+func json_tileset[d: document::document, t: i64, base_dir: str] return[Tileset!_] {
+    mut ts         = tileset_new[];
+    set ts.tw      = jint[d, t, "tilewidth", 0];
+    set ts.th      = jint[d, t, "tileheight", 0];
+    set ts.columns = jint[d, t, "columns", 0];
+    set ts.count   = jint[d, t, "tilecount", 0];
+    set ts.margin  = jint[d, t, "margin", 0];
+    set ts.spacing = jint[d, t, "spacing", 0];
+    expr tilecount = ts.count;
+    expr has_image = jget[d, t, "image"] >= 0;
+    expr tiles     = jget[d, t, "tiles"];
+    if[tiles >= 0] {
+        mut c = d.first[tiles];
+        limit[c >= 0][c = d.next[c]] {
+            expr id    = jint[d, c, "id", 0];
+            expr props = props_json[d, c]?;
+            mut cls    = jstr[d, c, "type", ""];
+            if[core::slen[cls] == 0] {
+                set cls = jstr[d, c, "class", ""];
+            };
+            mut anim = core::ivec[];
+            expr an  = jget[d, c, "animation"];
+            if[an >= 0] {
+                mut f = d.first[an];
+                limit[f >= 0][f = d.next[f]] {
+                    anim.push[jint[d, f, "tileid", 0]];
+                    anim.push[jint[d, f, "duration", 0]];
+                };
+            };
+            if[!has_image] {
+                if[jget[d, c, "image"] < 0] {
+                    core::fail[core::cat[["tileset tile ", id, " has no image"]]?[..]];
+                    return Err[core::failed[]];
+                };
+                expr p = script::join[base_dir, jstr[d, c, "image", ""]]?;
+                ts.img_ids.push[id];
+                ts.imgs.push[png::load[p[..]]?];
+            };
+            tile_entry[ts, id, props, cls, anim, an >= 0 && d.len[an] > 0]?;
+        };
+    };
+    finish_tileset[ts, tilecount, base_dir, jstr[d, t, "image", ""], has_image]?;
+    return Ok[ts];
+}
+
+func props_xml[d: document::document, el: i64] return[Props!_] {
+    mut out = props_new[];
+    expr pe = find_el[d, el, "properties"];
+    if[pe < 0] {
+        return Ok[out];
+    };
+    mut p = d.first[pe];
+    limit[p >= 0][p = d.next[p]] {
+        if[!strings::equal[d.key_of[p], "property"]] {
+            continue;
+        };
+        mut v: str = "";
+        if[has_attr[d, p, "value"]] {
+            set v = attr[d, p, "value", ""];
+        } else {
+            set v = el_text[d, p]?;
+        };
+        expr name = kept[attr[d, p, "name", ""]]?;
+        out.put[name[..], val_of[v, attr[d, p, "type", ""], has_attr[d, p, "type"]]?];
+    };
+    return Ok[out];
+}
+
+func props_json[d: document::document, n: i64] return[Props!_] {
+    mut out = props_new[];
+    expr ps = jget[d, n, "properties"];
+    if[ps < 0] {
+        return Ok[out];
+    };
+    mut p = d.first[ps];
+    limit[p >= 0][p = d.next[p]] {
+        expr name = kept[jstr[d, p, "name", ""]]?;
+        out.put[name[..], val_json[d, jget[d, p, "value"]]?];
+    };
+    return Ok[out];
+}
+
+// a tileset in its own file (.tsx, or .tsj / .json)
+func external_tileset[src: str] return[Tileset!_] {
+    expr dir   = script::dirname[src];
+    expr text0 = read_text[src]?;
+    mut d      = script::document[];
+    if[strings::ends_with[src, ".tsx"]] {
+        expr root = parse_xml[d, text0[..], src]?;
+        return tsx_tileset[d, d.get[root, "tileset"], dir];
+    };
+    expr root = parse_json[d, text0[..], src]?;
+    return json_tileset[d, root, dir];
+}
+
+func read_text[path: str] return[own str!_] {
+    match script::read[path] {
+        Ok[t] => { return Ok[t]; },
+        Err[e] => {
+            core::fail[core::cat[[
+                "cannot read ",
+                path,
+                ": [Errno 2] No such file or directory: ",
+                core::repr[path]?[..],
+            ]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return Err[core::failed[]];
+}
+
+func parse_xml[d: document::document, src: str, path: str] return[i64!_] {
+    match xml::parse[d, src, heap::default_allocator[]] {
+        Ok[r] => { return Ok[r]; },
+        Err[e] => {
+            core::fail[core::cat[[path, ": ", document::describe[d.err_code]]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return Err[core::failed[]];
+}
+
+func parse_json[d: document::document, src: str, path: str] return[i64!_] {
+    match script::load_json_text[d, src] {
+        Ok[r] => { return Ok[r]; },
+        Err[e] => {
+            core::fail[core::cat[[path, ": not valid JSON"]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return Err[core::failed[]];
+}
+
+// ---- maps ----
+
+func map_new[] return[TiledMap] {
+    return TiledMap[
+        w = 0,
+        h = 0,
+        tw = 0,
+        th = 0,
+        layers = vector::vector_new[Layer][heap::default_allocator[]],
+        tilesets = vector::vector_new[Tileset][heap::default_allocator[]],
+        props = props_new[],
+        orientation = "orthogonal",
+        staggeraxis = "y",
+        staggerindex = "odd",
+        hexside = 0,
+        infinite = false,
+        ox = 0,
+        oy = 0,
+    ];
+}
+
+func check_orientation[m: TiledMap] return[i64!_] {
+    expr o = m.orientation;
+    if[!(core::eq[o, "orthogonal"] || core::eq[o, "isometric"] || core::eq[o, "staggered"] || core::eq[o, "hexagonal"])] {
+        core::fail[core::cat[["unknown Tiled map orientation ", core::repr[o]?[..]]]?[..]];
+        return Err[core::failed[]];
+    };
+    return Ok[0];
+}
+
+export func load[path: str] return[TiledMap!_] {
+    expr base = script::dirname[path];
+    expr src  = read_text[path]?;
+    mut d     = script::document[];
+    mut m     = map_new[];
+    if[strings::ends_with[path, ".tmj"] || strings::ends_with[path, ".json"]] {
+        expr root = parse_json[d, src[..], path]?;
+        from_json[m, d, root, base]?;
+    } else {
+        expr root = parse_xml[d, src[..], path]?;
+        from_xml[m, d, d.get[root, "map"], base]?;
+    };
+    if[m.infinite] {
+        flatten_infinite[m]?;
+    };
+    return Ok[m];
+}
+
+func from_json[m: TiledMap, d: document::document, root: i64, base: str] return[i64!_] {
+    set m.orientation = kept[jstr[d, root, "orientation", "orthogonal"]]?;
+    check_orientation[m]?;
+    set m.staggeraxis  = kept[jstr[d, root, "staggeraxis", "y"]]?;
+    set m.staggerindex = kept[jstr[d, root, "staggerindex", "odd"]]?;
+    set m.hexside      = jint[d, root, "hexsidelength", 0];
+    expr inf           = jget[d, root, "infinite"];
+    set m.infinite     = inf >= 0 && ((d.kind[inf] == 1 && d.as_bool[inf]) || (d.kind[inf] == 2 && d.as_int[inf] != 0));
+    set m.w            = jint[d, root, "width", 0];
+    set m.h            = jint[d, root, "height", 0];
+    set m.tw           = jint[d, root, "tilewidth", 0];
+    set m.th           = jint[d, root, "tileheight", 0];
+    set m.props        = props_json[d, root]?;
+    mut t              = d.first[jget[d, root, "tilesets"]];
+    limit[t >= 0][t = d.next[t]] {
+        mut ts = tileset_new[];
+        if[jget[d, t, "source"] >= 0] {
+            expr src = script::join[base, jstr[d, t, "source", ""]]?;
+            set ts   = external_tileset[src[..]]?;
+        } else {
+            set ts = json_tileset[d, t, base]?;
+        };
+        set ts.firstgid = jint[d, t, "firstgid", 1];
+        m.tilesets.push[ts];
+    };
+    json_layers[m, d, jget[d, root, "layers"]]?;
+    return Ok[0];
+}
+
+func json_layers[m: TiledMap, d: document::document, layers: i64] return[i64!_] {
+    mut l = d.first[layers];
+    limit[l >= 0][l = d.next[l]] {
+        expr ty = jstr[d, l, "type", ""];
+        if[core::eq[ty, "group"]] {
+            json_layers[m, d, jget[d, l, "layers"]]?;
+            continue;
+        };
+        mut L         = layer_new[jstr[d, l, "name", ""], ty]?;
+        expr vis      = jget[d, l, "visible"];
+        set L.visible = vis < 0 || d.as_bool[vis];
+        set L.props   = props_json[d, l]?;
+        expr enc      = jstr[d, l, "encoding", "base64"];
+        expr comp     = jstr[d, l, "compression", ""];
+        if[core::eq[ty, "tilelayer"] && m.infinite] {
+            mut c = d.first[jget[d, l, "chunks"]];
+            limit[c >= 0][c = d.next[c]] {
+                expr cw  = jint[d, c, "width", 0];
+                expr ch  = jint[d, c, "height", 0];
+                expr dn  = jget[d, c, "data"];
+                mut vals = core::ivec[];
+                if[d.kind[dn] == 4] {
+                    set vals = decode_data[d.text_of[dn], enc, comp, cw * ch]?;
+                } else {
+                    mut v = d.first[dn];
+                    limit[v >= 0][v = d.next[v]] {
+                        vals.push[d.as_int[v] & 4294967295];
+                    };
+                };
+                L.chunks.push[jint[d, c, "x", 0]];
+                L.chunks.push[jint[d, c, "y", 0]];
+                L.chunks.push[cw];
+                L.chunks.push[ch];
+                L.chunks.push[L.chunk_gids.count[]];
+                over[i = 0 until vals.count[]] {
+                    L.chunk_gids.push[vals.get[i]];
+                };
+            };
+        } elif[core::eq[ty, "tilelayer"]] {
+            expr dn = jget[d, l, "data"];
+            if[d.kind[dn] == 4] {
+                set L.gids = decode_data[d.text_of[dn], enc, comp, m.w * m.h]?;
+            } else {
+                mut v = d.first[dn];
+                limit[v >= 0][v = d.next[v]] {
+                    L.gids.push[d.as_int[v] & 4294967295];
+                };
+                if[L.gids.count[] != m.w * m.h] {
+                    core::fail[core::cat[["layer ", L.name, ": wrong tile count"]]?[..]];
+                    return Err[core::failed[]];
+                };
+            };
+        } elif[core::eq[ty, "objectgroup"]] {
+            mut o = d.first[jget[d, l, "objects"]];
+            limit[o >= 0][o = d.next[o]] {
+                mut cls = jstr[d, o, "type", ""];
+                if[core::slen[cls] == 0] {
+                    set cls = jstr[d, o, "class", ""];
+                };
+                L.objects.push[Obj[
+                    cls = kept[cls]?,
+                    name = kept[jstr[d, o, "name", ""]]?,
+                    x = jfloat[d, o, "x"],
+                    y = jfloat[d, o, "y"],
+                    w = jfloat[d, o, "width"],
+                    h = jfloat[d, o, "height"],
+                    gid = jint[d, o, "gid", 0],
+                    props = props_json[d, o]?,
+                ]];
+            };
+        } else {
+            continue;
+        };
+        m.layers.push[L];
+    };
+    return Ok[0];
+}
+
+func from_xml[m: TiledMap, d: document::document, root: i64, base: str] return[i64!_] {
+    set m.orientation = kept[attr[d, root, "orientation", "orthogonal"]]?;
+    check_orientation[m]?;
+    set m.staggeraxis  = kept[attr[d, root, "staggeraxis", "y"]]?;
+    set m.staggerindex = kept[attr[d, root, "staggerindex", "odd"]]?;
+    set m.hexside      = attr_int[d, root, "hexsidelength", 0];
+    set m.infinite     = core::eq[attr[d, root, "infinite", "0"], "1"];
+    set m.w            = attr_int[d, root, "width", 0];
+    set m.h            = attr_int[d, root, "height", 0];
+    set m.tw           = attr_int[d, root, "tilewidth", 0];
+    set m.th           = attr_int[d, root, "tileheight", 0];
+    set m.props        = props_xml[d, root]?;
+    mut t              = d.first[root];
+    limit[t >= 0][t = d.next[t]] {
+        if[!strings::equal[d.key_of[t], "tileset"]] {
+            continue;
+        };
+        expr first = attr_int[d, t, "firstgid", 1];
+        mut ts     = tileset_new[];
+        if[core::slen[attr[d, t, "source", ""]] > 0] {
+            expr src = script::join[base, attr[d, t, "source", ""]]?;
+            set ts   = external_tileset[src[..]]?;
+        } else {
+            set ts = tsx_tileset[d, t, base]?;
+        };
+        set ts.firstgid = first;
+        m.tilesets.push[ts];
+    };
+    xml_layers[m, d, root]?;
+    return Ok[0];
+}
+
+func xml_layers[m: TiledMap, d: document::document, el: i64] return[i64!_] {
+    mut l = d.first[el];
+    limit[l >= 0][l = d.next[l]] {
+        expr tag = d.key_of[l];
+        if[d.kind[l] != 6] {
+            continue;
+        };
+        if[strings::equal[tag, "group"]] {
+            xml_layers[m, d, l]?;
+        } elif[strings::equal[tag, "layer"]] {
+            mut L         = layer_new[attr[d, l, "name", ""], "tilelayer"]?;
+            set L.visible = !core::eq[attr[d, l, "visible", "1"], "0"];
+            set L.props   = props_xml[d, l]?;
+            expr de       = find_el[d, l, "data"];
+            expr enc      = kept[attr[d, de, "encoding", "csv"]]?;
+            expr comp     = kept[attr[d, de, "compression", ""]]?;
+            if[m.infinite] {
+                mut c = d.first[de];
+                limit[c >= 0][c = d.next[c]] {
+                    if[!strings::equal[d.key_of[c], "chunk"]] {
+                        continue;
+                    };
+                    expr cw   = attr_int[d, c, "width", 0];
+                    expr ch   = attr_int[d, c, "height", 0];
+                    expr vals = decode_data[el_text[d, c]?[..], enc[..], comp[..], cw * ch]?;
+                    L.chunks.push[attr_int[d, c, "x", 0]];
+                    L.chunks.push[attr_int[d, c, "y", 0]];
+                    L.chunks.push[cw];
+                    L.chunks.push[ch];
+                    L.chunks.push[L.chunk_gids.count[]];
+                    over[i = 0 until vals.count[]] {
+                        L.chunk_gids.push[vals.get[i] & 4294967295];
+                    };
+                };
+            } else {
+                set L.gids = decode_data[el_text[d, de]?[..], enc[..], comp[..], m.w * m.h]?;
+            };
+            m.layers.push[L];
+        } elif[strings::equal[tag, "objectgroup"]] {
+            mut L         = layer_new[attr[d, l, "name", ""], "objectgroup"]?;
+            set L.visible = !core::eq[attr[d, l, "visible", "1"], "0"];
+            set L.props   = props_xml[d, l]?;
+            mut o         = d.first[l];
+            limit[o >= 0][o = d.next[o]] {
+                if[!strings::equal[d.key_of[o], "object"]] {
+                    continue;
+                };
+                mut cls = attr[d, o, "type", ""];
+                if[core::slen[cls] == 0] {
+                    set cls = attr[d, o, "class", ""];
+                };
+                L.objects.push[Obj[
+                    cls = kept[cls]?,
+                    name = kept[attr[d, o, "name", ""]]?,
+                    x = attr_float[d, o, "x"],
+                    y = attr_float[d, o, "y"],
+                    w = attr_float[d, o, "width"],
+                    h = attr_float[d, o, "height"],
+                    gid = attr_int[d, o, "gid", 0],
+                    props = props_xml[d, o]?,
+                ]];
+            };
+            m.layers.push[L];
+        };
+    };
+    return Ok[0];
+}
+
+// chunked layers into one finite grid covering every non-empty tile; the
+// grid's corner goes to m.ox/oy (tiles) and objects shift with it
+func flatten_infinite[m: TiledMap] return[i64!_] {
+    mut x0  = 0;
+    mut y0  = 0;
+    mut x1  = 0;
+    mut y1  = 0;
+    mut any = false;
+    over[li = 0 until m.layers.count[]] {
+        expr l = m.layers.get[li];
+        mut c  = 0;
+        limit[c < l.chunks.count[]][c += 5] {
+            expr cx = l.chunks.get[c];
+            expr cy = l.chunks.get[c + 1];
+            expr cw = l.chunks.get[c + 2];
+            expr ch = l.chunks.get[c + 3];
+            expr at = l.chunks.get[c + 4];
+            over[i = 0 until cw * ch] {
+                if[(l.chunk_gids.get[at + i] & GID_MASK) != 0] {
+                    expr x = cx + core::pmod[i, cw];
+                    expr y = cy + i / cw;
+                    if[!any] {
+                        set x0  = x;
+                        set x1  = x;
+                        set y0  = y;
+                        set y1  = y;
+                        set any = true;
+                    };
+                    set x0 = core::imin[x0, x];
+                    set x1 = core::imax[x1, x];
+                    set y0 = core::imin[y0, y];
+                    set y1 = core::imax[y1, y];
+                };
+            };
+        };
+    };
+    if[!any] {
+        core::fail["the infinite map has no tiles"];
+        return Err[core::failed[]];
+    };
+    set m.w  = x1 - x0 + 1;
+    set m.h  = y1 - y0 + 1;
+    set m.ox = x0;
+    set m.oy = y0;
+    over[li = 0 until m.layers.count[]] {
+        mut l = m.layers.get[li];
+        if[core::eq[l.kind, "tilelayer"]] {
+            set l.gids = core::ivec_n[m.w * m.h, 0];
+            mut c      = 0;
+            limit[c < l.chunks.count[]][c += 5] {
+                expr cx = l.chunks.get[c];
+                expr cy = l.chunks.get[c + 1];
+                expr cw = l.chunks.get[c + 2];
+                expr ch = l.chunks.get[c + 3];
+                expr at = l.chunks.get[c + 4];
+                over[i = 0 until cw * ch] {
+                    expr g  = l.chunk_gids.get[at + i];
+                    expr tx = cx + i % cw - x0;
+                    expr ty = cy + i / cw - y0;
+                    if[(g & GID_MASK) != 0 && tx >= 0 && tx < m.w && ty >= 0 && ty < m.h] {
+                        l.gids.put[ty * m.w + tx, g];
+                    };
+                };
+            };
+        } else {
+            over[k = 0 until l.objects.count[]] {
+                mut o   = l.objects.get[k];
+                set o.x = o.x - ((x0 * m.tw) as f64);
+                set o.y = o.y - ((y0 * m.th) as f64);
+                l.objects.put[k, o];
+            };
+        };
+        m.layers.put[li, l];
+    };
+    return Ok[0];
+}
+
+/*
+ * The whole tile layer as one image. Tiles sit on the bottom of their cell
+ * (at its left edge; isometric ones at its centre), so tiles bigger than the
+ * cell overhang upwards; rows are drawn in order, as Tiled does. frames
+ * ({gid: tile id}) swaps animated tiles for one of their frames.
+ */
+export func render_layer[m: TiledMap, layer: Layer, frames: core::Map] return[core::Img!_] {
+    expr ps = pixel_size[m]?;
+    expr dy = ps.get[2];
+    mut img = core::img_new[ps.get[0], ps.get[1]];
+    over[ty = 0 until m.h] {
+        over[tx = 0 until m.w] {
+            expr gid = layer.gids.get[ty * m.w + tx];
+            mut t    = core::img_new[0, 0];
+            if[frames.has[gid]] {
+                set t = m.frame_image[gid, frames.get[gid]]?;
+            } elif[(gid & GID_MASK) != 0] {
+                set t = m.tile_image[gid]?;
+            } else {
+                continue;
+            };
+            expr bx  = m.tile_box_x[tx, ty, dy];
+            expr by  = m.tile_box_y[tx, ty, dy];
+            mut left = bx;
+            if[m.isometric[]] {
+                set left = bx + core::pdiv[m.tw - t.w, 2];
+            };
+            img.blit[t, left, by + m.th - t.h];
+        };
+    };
+    return Ok[img];
+}

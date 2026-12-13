@@ -1,0 +1,20 @@
+func i32 @bad_values() {
+@entry:
+    %label_value = copy i32 @entry
+    %condition = copy bool 1
+    jnz %condition, @next, @other
+@next:
+    %pointer = copy ptr 0
+    %branch_value = copy i32 1
+    jmp @merge
+@other:
+    jmp @merge
+@merge:
+    ret i32 %branch_value
+}
+
+func i32 @bad_duplicate(ptr(i32) %pointer) {
+@entry:
+    %pointer = copy i32 0
+    ret i32 %pointer
+}

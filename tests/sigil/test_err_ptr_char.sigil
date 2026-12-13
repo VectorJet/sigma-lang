@@ -1,0 +1,7 @@
+// S074: char is not interchangeable with u32 despite sharing its layout.
+func void @main() {
+@entry:
+    %p = alloca char
+    store u32 65, ptr(char) %p
+    ret void
+}

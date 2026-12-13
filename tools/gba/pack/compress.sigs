@@ -1,0 +1,563 @@
+/*
+ * tools/gba/pack/compress.sigs — GBA BIOS-compatible compressors (LZ77 type
+ * 0x10, RLE type 0x30, Huffman type 0x24/0x28) and their decoders.
+ *
+ * The decoders are the reference the encoders are checked against; they
+ * follow what the BIOS does (SWI 0x11/0x12 LZ77, 0x14/0x15 RLE, 0x13
+ * Huffman). LZ77 never uses a displacement of 1: the VRAM-safe BIOS call
+ * (0x12) writes halfwords and cannot read back the byte it just produced.
+ */
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::collections::hashmap];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+
+const NONE: i64 = 0;
+const LZ77: i64 = 1;
+const RLE: i64  = 2;
+const HUFF: i64 = 3;
+
+export func method_name[m: i64] return[str] {
+    return ["none", "lz77", "rle", "huffman"][m];
+}
+
+// ---- LZ77 ----
+
+func key3[data: str, i: i64] return[i64] {
+    return ((data[i] as i64) << 16) | ((data[i + 1] as i64) << 8) | (data[i + 2] as i64);
+}
+
+func insert[data: str, n: i64, head: hashmap::hashmap[i64, i64], prev: vector::vector[i64], i: i64] {
+    if[i + 3 <= n] {
+        expr k = key3[data, i];
+        prev.put[i, head.get_or[k, 0 - 1]];
+        head.put[k, i];
+    };
+}
+
+// the longest match at i among the 64 newest earlier positions with the
+// same 3 bytes: length | displacement << 8 (0: none)
+func find[data: str, n: i64, head: hashmap::hashmap[i64, i64], prev: vector::vector[i64], i: i64] return[i64] {
+    if[i + 3 > n] {
+        return 0;
+    };
+    mut best_len  = 0;
+    mut best_disp = 0;
+    mut j         = head.get_or[key3[data, i], 0 - 1];
+    mut seen      = 0;
+    limit[j >= 0 && seen < 64] {
+        set seen += 1;
+        expr disp = i - j;
+        if[disp > 4096] {
+            break;
+        };
+        if[disp >= 2] {
+            mut ln  = 3;
+            mut lim = 18;
+            if[n - i < lim] {
+                set lim = n - i;
+            };
+            limit[ln < lim && data[j + ln] == data[i + ln]][ln += 1] {};
+            if[ln > best_len] {
+                set best_len  = ln;
+                set best_disp = disp;
+                if[ln == 18] {
+                    break;
+                };
+            };
+        };
+        set j = prev.get[j];
+    };
+    return best_len | (best_disp << 8);
+}
+
+export func lz77[data: str] return[own str!_] {
+    expr n = core::slen[data];
+    if[n >= (1 << 24)] {
+        core::fail["resource too large to compress"];
+        return Err[core::failed[]];
+    };
+    mut out = core::builder[];
+    core::put8[out, 16]?;
+    core::put8[out, n]?;
+    core::put8[out, n >> 8]?;
+    core::put8[out, n >> 16]?;
+    mut head = hashmap::hashmap_i64[i64][heap::default_allocator[]];
+    mut prev = core::ivec_n[n, 0 - 1];
+    mut blk  = core::builder[];
+    mut i    = 0;
+    limit[i < n] {
+        mut flags = 0;
+        blk.clear[];
+        over[bit = 0 until 8] {
+            if[i >= n] {
+                break;
+            };
+            expr f    = find[data, n, head, prev, i];
+            expr ln   = f & 255;
+            expr disp = f >> 8;
+            if[ln >= 3] {
+                insert[data, n, head, prev, i];
+                mut ln2 = 0;
+                if[i + 1 < n] {
+                    set ln2 = find[data, n, head, prev, i + 1] & 255;
+                };
+                if[ln2 > ln + 1] {
+                    // lazy matching: a longer match one byte later beats this one
+                    core::put8[blk, data[i] as i64]?;
+                    set i += 1;
+                    continue;
+                };
+                set flags = flags | (128 >> bit);
+                core::put8[blk, ((ln - 3) << 4) | ((disp - 1) >> 8)]?;
+                core::put8[blk, (disp - 1) & 255]?;
+                over[k = 1 until ln] {
+                    insert[data, n, head, prev, i + k];
+                };
+                set i += ln;
+            } else {
+                insert[data, n, head, prev, i];
+                core::put8[blk, data[i] as i64]?;
+                set i += 1;
+            };
+        };
+        core::put8[out, flags]?;
+        out.append[blk.as_str[]]?;
+    };
+    return out.to_owned[];
+}
+
+func size_of[data: str] return[i64] {
+    return (data[1] as i64) | ((data[2] as i64) << 8) | ((data[3] as i64) << 16);
+}
+
+export func unlz77[data: str] return[own str!_] {
+    expr size = size_of[data];
+    mut out   = core::ivec[];
+    mut p     = 4;
+    limit[out.count[] < size] {
+        expr flags = data[p] as i64;
+        set p += 1;
+        over[bit = 0 until 8] {
+            if[out.count[] >= size] {
+                break;
+            };
+            if[(flags & (128 >> bit)) != 0] {
+                expr b0 = data[p] as i64;
+                expr b1 = data[p + 1] as i64;
+                set p += 2;
+                expr ln   = (b0 >> 4) + 3;
+                expr disp = (((b0 & 15) << 8) | b1) + 1;
+                over[k = 0 until ln] {
+                    out.push[out.get[out.count[] - disp]];
+                };
+            } else {
+                out.push[data[p] as i64];
+                set p += 1;
+            };
+        };
+    };
+    return bytes_of[out, size];
+}
+
+func bytes_of[v: vector::vector[i64], n: i64] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until n] {
+        core::put8[b, v.get[i]]?;
+    };
+    return b.to_owned[];
+}
+
+// ---- RLE ----
+
+func flush[out: text::builder, data: str, from: i64, to: i64] return[i64!_] {
+    mut a = from;
+    limit[a < to] {
+        mut e = a + 128;
+        if[e > to] {
+            set e = to;
+        };
+        core::put8[out, e - a - 1]?;
+        out.append[data[a until e] as str]?;
+        set a = e;
+    };
+    return Ok[0];
+}
+
+export func rle[data: str] return[own str!_] {
+    expr n  = core::slen[data];
+    mut out = core::builder[];
+    core::put8[out, 48]?;
+    core::put8[out, n]?;
+    core::put8[out, n >> 8]?;
+    core::put8[out, n >> 16]?;
+    mut i        = 0;
+    mut raw_from = 0;
+    limit[i < n] {
+        mut run = 1;
+        limit[i + run < n && data[i + run] == data[i] && run < 130][run += 1] {};
+        if[run >= 3] {
+            flush[out, data, raw_from, i]?;
+            core::put8[out, 128 | (run - 3)]?;
+            core::put8[out, data[i] as i64]?;
+            set i += run;
+            set raw_from = i;
+        } else {
+            set i += 1;
+        };
+    };
+    flush[out, data, raw_from, n]?;
+    return out.to_owned[];
+}
+
+export func unrle[data: str] return[own str!_] {
+    expr size = size_of[data];
+    mut out   = core::builder[];
+    mut p     = 4;
+    limit[out.count[] < size] {
+        expr f = data[p] as i64;
+        set p += 1;
+        if[(f & 128) != 0] {
+            over[k = 0 until (f & 127) + 3] {
+                core::put8[out, data[p] as i64]?;
+            };
+            set p += 1;
+        } else {
+            expr ln = (f & 127) + 1;
+            out.append[data[p until p + ln] as str]?;
+            set p += ln;
+        };
+    };
+    expr all = out.as_str[];
+    return text::concat[all[0 until size] as str, ""];
+}
+
+// ---- Huffman ----
+
+// a tree in arrays: node k < nsym is a leaf of symbol sym[k]; others have left/right
+store Tree {
+    mut sym:   vector::vector[i64];
+    mut left:  vector::vector[i64];
+    mut right: vector::vector[i64];
+
+    op leaf[self: Tree, k: i64] return[bool] {
+        return self.left.get[k] < 0;
+    }
+}
+
+func tree_new[] return[Tree] {
+    return Tree[sym = core::ivec[], left = core::ivec[], right = core::ivec[]];
+}
+
+func tree_add[t: Tree, sym: i64, l: i64, r: i64] return[i64] {
+    t.sym.push[sym];
+    t.left.push[l];
+    t.right.push[r];
+    return t.sym.count[] - 1;
+}
+
+// the index of the smallest (count, order) entry
+func min_at[cnt: vector::vector[i64], ord: vector::vector[i64]] return[i64] {
+    mut m = 0;
+    over[i = 1 until cnt.count[]] {
+        if[cnt.get[i] < cnt.get[m] || (cnt.get[i] == cnt.get[m] && ord.get[i] < ord.get[m])] {
+            set m = i;
+        };
+    };
+    return m;
+}
+
+// Python's heapq over (count, order, node): the order numbers are unique, so
+// each pop is simply the smallest (count, order)
+func huff_tree[freq: vector::vector[i64], t: Tree] return[i64] {
+    mut cnt = core::ivec[];
+    mut ord = core::ivec[];
+    mut nod = core::ivec[];
+    over[s = 0 until 256] {
+        if[freq.get[s] > 0] {
+            cnt.push[freq.get[s]];
+            ord.push[cnt.count[] - 1];
+            nod.push[tree_add[t, s, 0 - 1, 0 - 1]];
+        };
+    };
+    if[cnt.count[] == 1] {
+        // a tree needs two leaves
+        cnt.push[0];
+        ord.push[1];
+        nod.push[tree_add[t, (t.sym.get[nod.get[0]] + 1) & 255, 0 - 1, 0 - 1]];
+    };
+    mut k = cnt.count[];
+    limit[cnt.count[] > 1] {
+        expr ia = min_at[cnt, ord];
+        expr ac = cnt.remove_at[ia];
+        ord.remove_at[ia];
+        expr a  = nod.remove_at[ia];
+        expr ib = min_at[cnt, ord];
+        expr bc = cnt.remove_at[ib];
+        ord.remove_at[ib];
+        expr b = nod.remove_at[ib];
+        cnt.push[ac + bc];
+        ord.push[k];
+        nod.push[tree_add[t, 0 - 1, a, b]];
+        set k += 1;
+    };
+    return nod.get[0];
+}
+
+func walk[t: Tree, node: i64, prefix: str, codes: vector::vector[i64], code_text: text::builder] return[i64!_] {
+    if[t.leaf[node]] {
+        // codes[sym] = offset of the code in code_text, length in the next slot
+        codes.put[t.sym.get[node] * 2, code_text.count[]];
+        codes.put[t.sym.get[node] * 2 + 1, core::slen[prefix]];
+        code_text.append[prefix]?;
+        return Ok[0];
+    };
+    expr l = text::join[[prefix, "0"], ""]?;
+    walk[t, t.left.get[node], l[..], codes, code_text]?;
+    expr r = text::join[[prefix, "1"], ""]?;
+    walk[t, t.right.get[node], r[..], codes, code_text]?;
+    return Ok[0];
+}
+
+// GBA BIOS Huffman (SWI 0x13) of data as 4- or 8-bit symbols; "" when the
+// tree cannot be laid out (offsets are 6 bits) or the length is not a
+// multiple of 4
+export func huffman[data: str, bits: i64] return[own str!_] {
+    expr n = core::slen[data];
+    if[n % 4 != 0 || n == 0 || n >= (1 << 24)] {
+        return text::concat["", ""];
+    };
+    mut syms = core::ivec[];
+    over[i = 0 until n] {
+        expr b = data[i] as i64;
+        if[bits == 8] {
+            syms.push[b];
+        } else {
+            syms.push[b & 15]; // low nibble first
+            syms.push[b >> 4];
+        };
+    };
+    mut freq = core::ivec_n[256, 0];
+    over[i = 0 until syms.count[]] {
+        freq.put[syms.get[i], freq.get[syms.get[i]] + 1];
+    };
+    mut t     = tree_new[];
+    expr root = huff_tree[freq, t];
+    // table slot 0 is the size byte, slot 1 the root, then one pair of
+    // children per internal node in breadth-first order
+    mut slot_kind = core::ivec_n[2, 0]; // 0 empty, 1 leaf (value), 2 node
+    mut slot_val  = core::ivec_n[2, 0]; // leaf: symbol; node: its pair
+    mut slot_node = core::ivec_n[2, 0];
+    mut qn        = core::ivec[];
+    mut qs        = core::ivec[];
+    qn.push[root];
+    qs.push[1];
+    mut nxt       = 2;
+    mut internals = 0;
+    mut qi        = 0;
+    limit[qi < qn.count[]] {
+        expr node = qn.get[qi];
+        expr slot = qs.get[qi];
+        set qi += 1;
+        set internals += 1;
+        expr pair = nxt;
+        set nxt += 2;
+        limit[slot_kind.count[] < pair + 2] {
+            slot_kind.push[0];
+            slot_val.push[0];
+            slot_node.push[0];
+        };
+        over[side = 0 until 2] {
+            mut child = t.left.get[node];
+            if[side == 1] {
+                set child = t.right.get[node];
+            };
+            expr cs = pair + side;
+            if[t.leaf[child]] {
+                slot_kind.put[cs, 1];
+                slot_val.put[cs, t.sym.get[child]];
+            } else {
+                qn.push[child];
+                qs.push[cs];
+            };
+        };
+        slot_kind.put[slot, 2];
+        slot_val.put[slot, pair];
+        slot_node.put[slot, node];
+    };
+    expr nslots = slot_kind.count[];
+    mut tab     = core::ivec_n[nslots, 0];
+    tab.put[0, internals & 255];
+    over[i = 1 until nslots] {
+        if[slot_kind.get[i] == 2] {
+            expr pair = slot_val.get[i];
+            expr node = slot_node.get[i];
+            expr off  = pair / 2 - i / 2 - 1;
+            if[off < 0 || off > 63] {
+                return text::concat["", ""];
+            };
+            mut flags = 0;
+            if[t.leaf[t.left.get[node]]] {
+                set flags = flags | 128;
+            };
+            if[t.leaf[t.right.get[node]]] {
+                set flags = flags | 64;
+            };
+            tab.put[i, off | flags];
+        } else {
+            tab.put[i, slot_val.get[i]];
+        };
+    };
+    mut codes = core::ivec_n[512, 0];
+    mut ctext = core::builder[];
+    walk[t, root, "", codes, ctext]?;
+    expr ct = ctext.as_str[];
+    // the bit stream: 32 bits per word, first bit in the top
+    mut stream = core::builder[];
+    mut word   = 0;
+    mut nb     = 0;
+    over[i = 0 until syms.count[]] {
+        expr at  = codes.get[syms.get[i] * 2];
+        expr len = codes.get[syms.get[i] * 2 + 1];
+        over[k = 0 until len] {
+            set word = (word << 1) | ((ct[at + k] as i64) - 48);
+            set nb += 1;
+            if[nb == 32] {
+                core::put32[stream, word]?;
+                set word = 0;
+                set nb   = 0;
+            };
+        };
+    };
+    if[nb > 0] {
+        core::put32[stream, word << (32 - nb)]?;
+    };
+    if[nslots % 4 != 0] {
+        // the bit stream starts on a word: pad the table by one node pair
+        tab.push[0];
+        tab.push[0];
+        tab.put[0, (tab.count[] / 2 - 1) & 255];
+    };
+    mut out = core::builder[];
+    core::put8[out, 32 | bits]?;
+    core::put8[out, n]?;
+    core::put8[out, n >> 8]?;
+    core::put8[out, n >> 16]?;
+    over[i = 0 until tab.count[]] {
+        core::put8[out, tab.get[i]]?;
+    };
+    out.append[stream.as_str[]]?;
+    return out.to_owned[];
+}
+
+export func unhuffman[data: str] return[own str!_] {
+    expr bits = (data[0] as i64) & 15;
+    expr size = size_of[data];
+    mut p     = 4 + ((data[4] as i64) + 1) * 2;
+    mut out   = core::builder[];
+    mut cur   = 5;
+    mut nib   = 0 - 1;
+    mut word  = 0;
+    mut nbits = 0;
+    limit[out.count[] < size] {
+        if[nbits == 0] {
+            set word = core::le32[data, p];
+            set p += 4;
+            set nbits = 32;
+        };
+        expr bit = (word >> 31) & 1;
+        set word = (word << 1) & 4294967295;
+        set nbits -= 1;
+        expr node  = data[cur] as i64;
+        expr nextp = (cur & (0 - 2)) + (node & 63) * 2 + 2;
+        expr child = nextp + bit;
+        mut mask   = 128;
+        if[bit == 1] {
+            set mask = 64;
+        };
+        if[(node & mask) != 0] {
+            expr sym = data[child] as i64;
+            if[bits == 8] {
+                core::put8[out, sym]?;
+            } elif[nib < 0] {
+                set nib = sym;
+            } else {
+                core::put8[out, nib | (sym << 4)]?;
+                set nib = 0 - 1;
+            };
+            set cur = 5;
+        } else {
+            set cur = child;
+        };
+    };
+    expr all = out.as_str[];
+    return text::concat[all[0 until size] as str, ""];
+}
+
+export func decompress[data: str] return[own str!_] {
+    expr t = data[0] as i64;
+    if[(t & 240) == 32] {
+        return unhuffman[data];
+    };
+    if[t == 16] {
+        return unlz77[data];
+    };
+    return unrle[data];
+}
+
+store Packed {
+    mut method: i64;
+    mut data:   str;
+}
+
+// (method, bytes) for the mode: none, lz77, rle, huffman or auto (the
+// smallest wins). Compressed output is only kept when it is at least 8
+// bytes smaller than the original, so tiny resources stay raw.
+export func choose[data: str, mode: str] return[Packed!_] {
+    if[core::eq[mode, "none"] || core::eq[mode, "off"]] {
+        return Ok[Packed[method = NONE, data = text::concat[data, ""]?]];
+    };
+    expr auto     = core::eq[mode, "auto"];
+    mut best_m    = 0 - 1;
+    mut best: str = "";
+    if[auto || core::eq[mode, "lz77"]] {
+        set best   = lz77[data]?;
+        set best_m = LZ77;
+    };
+    if[auto || core::eq[mode, "rle"]] {
+        expr r = rle[data]?;
+        if[best_m < 0 || core::slen[r[..]] < core::slen[best]] {
+            set best   = r;
+            set best_m = RLE;
+        };
+    };
+    if[auto || core::eq[mode, "huffman"] || core::eq[mode, "huff"]] {
+        expr h4    = huffman[data, 4]?;
+        expr h8    = huffman[data, 8]?;
+        mut h: str = "";
+        if[core::slen[h4[..]] > 0] {
+            set h = h4;
+        };
+        if[core::slen[h8[..]] > 0 && (core::slen[h] == 0 || core::slen[h8[..]] < core::slen[h])] {
+            set h = h8;
+        };
+        if[core::slen[h] > 0 && (best_m < 0 || core::slen[h] < core::slen[best])] {
+            set best   = h;
+            set best_m = HUFF;
+        };
+    };
+    if[best_m < 0] {
+        core::fail[core::cat[[
+            "compress must be none, lz77, rle, huffman or auto (got ",
+            core::repr[mode]?[..],
+            ")",
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[best_m < 0 || core::slen[best] + 8 > core::slen[data]] {
+        return Ok[Packed[method = NONE, data = text::concat[data, ""]?]];
+    };
+    return Ok[Packed[method = best_m, data = best]];
+}

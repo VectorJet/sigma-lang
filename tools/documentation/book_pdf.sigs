@@ -1,0 +1,64 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/documentation/book_pdf.sigs — build/sigma-book.pdf from
+ * docs/book/sigma-book.md (build/sigc book). pandoc reads the Markdown,
+ * book/filter.lua shapes parts and chapters, book/template.typ sets the
+ * type, and typst makes the PDF: no LaTeX, no browser.
+ * make install-deps <distro> dev installs pandoc and typst. Run from the
+ * repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+
+expr tools = ["pandoc", "typst"];
+over[i = 0 until tools.len] {
+    expr at = script::which[tools[i]]?;
+    if[strings::len[at] == 0] {
+        io::eprint[["book: ", tools[i], " not found (make install-deps <distro> dev)\n"]];
+        return 1;
+    };
+};
+
+// the identity study's faces, best first; the last of each typst ships.
+// Only installed ones are named, so typst warns about none.
+func pick[have: str, names: noescape slice[str]] return[i64!_] {
+    over[i = 0 until names.len - 1] {
+        if[strings::contains[have, text::join[["\n", names[i], "\n"], ""]?]] {
+            return Ok[i as i64];
+        };
+    };
+    return Ok[(names.len - 1) as i64];
+}
+
+expr fonts   = text::join[["\n", script::output[["typst", "fonts"]]?], ""]?;
+expr serifs  = ["Iowan Old Style", "Charter", "Source Serif 4", "Libertinus Serif"];
+expr monos   = ["Iosevka", "Berkeley Mono", "JetBrains Mono", "IBM Plex Mono", "DejaVu Sans Mono"];
+expr serif_v = text::join[["serif=", serifs[pick[fonts, serifs]?]], ""]?;
+expr mono_v  = text::join[["mono=", monos[pick[fonts, monos]?]], ""]?;
+
+// typst runs on pandoc's temporary file: the cover needs an absolute path
+expr cover = text::join[["cover=", script::env["PWD"], "/docs/book/assets/cover.svg"], ""]?;
+script::run[["mkdir", "-p", "build"]]?;
+script::run[[
+    "pandoc",
+    "-f",
+    "markdown-citations",
+    "docs/book/sigma-book.md",
+    "--resource-path=docs/book",
+    "--template=tools/documentation/book/template.typ",
+    "--lua-filter=tools/documentation/book/filter.lua",
+    "--pdf-engine=typst",
+    "--pdf-engine-opt=--root=/",
+    "-V",
+    cover[..],
+    "-V",
+    serif_v[..],
+    "-V",
+    mono_v[..],
+    "-o",
+    "build/sigma-book.pdf",
+]]?;
+io::print["build/sigma-book.pdf\n"];

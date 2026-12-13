@@ -1,0 +1,14 @@
+// Phase 2 ARM64 backend: jnz taking its true edge. A ceq produces a true
+// bool, so jnz must branch to @true_branch and skip @false_branch entirely;
+// landing in the wrong block would return a visibly different value.
+func i32 @main() {
+@entry:
+    %cond = ceq i32 5, 5
+    jnz %cond, @true_branch, @false_branch
+@true_branch:
+    %t = copy i32 42
+    ret i32 %t
+@false_branch:
+    %f = copy i32 7
+    ret i32 %f
+}

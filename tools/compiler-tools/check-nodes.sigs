@@ -1,0 +1,87 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/check-nodes.sigs — no code outside the accessor files
+ * (features/<feature>/ast.sig, core/node.sig) may read an AST node field
+ * through a raw offset (NA-NF, NNEXT, NFLAGS ... in core/defs.sig) or
+ * compare a node's kind through a raw load. Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+
+const ROOT: str = "sigma/compiler/";
+
+// the field names a raw offset may not name outside the accessors
+const FIELDS: array[str, 16] = [
+    "NA", "NB", "NC", "ND", "NE", "NF", "NPOS", "NSRC", "NNEXT", "NTY", "NFLAGS", "NSYM", "NCON",
+    "NTOKS", "NTOKI", "NTOKN",
+];
+
+// "+% F, rawptr" for a field F (or NSPAN0-9 / NSPANT)
+func raw_field[line: str] return[bool] {
+    mut at = 0;
+    limit[at < strings::len[line]] {
+        expr k = strings::find[line[at until strings::len[line]] as str, "+% "];
+        if[k < 0] {
+            return false;
+        };
+        expr rest = line[at + k + 3 until strings::len[line]] as str;
+        over[i = 0 until 16] {
+            expr f = FIELDS[i];
+            if[strings::starts_with[rest, f] && strings::starts_with[rest[strings::len[f] until strings::len[rest]] as str, ", rawptr"]] {
+                return true;
+            };
+        };
+        if[strings::starts_with[rest, "NSPAN"] && strings::len[rest] > 6 && strings::starts_with[rest[6 until strings::len[rest]] as str, ", rawptr"]] {
+            expr c = rest[5];
+            if[(c >= 48 && c <= 57) || c == 84] {
+                return true;
+            };
+        };
+        set at += k + 3;
+    };
+    return false;
+}
+
+func raw_kind[line: str] return[bool] {
+    return strings::contains[line, "rawptr], i64] == N_"] || strings::contains[line, "rawptr], i64] != N_"];
+}
+
+mut bad = 0;
+over[d = 0 until 4] {
+    expr sub   = ["core", "driver", "features", "infrastructure"][d];
+    expr files = script::walk[script::join[ROOT, sub]?[..]]?;
+    expr fs    = files[..];
+    mut at = 0;
+    limit[at < strings::len[fs]] {
+        expr e = script::line_end[fs, at];
+        expr f = fs[at until e] as str;
+        set at = e + 1;
+        if[!strings::ends_with[f, ".sig"] || strings::ends_with[f, "/ast.sig"] || strings::ends_with[f, "core/node.sig"]] {
+            continue;
+        };
+        expr src    = script::read[f]?;
+        expr s      = src[..];
+        mut ln = 1;
+        mut p  = 0;
+        limit[p < strings::len[s]][ln += 1] {
+            expr q    = script::line_end[s, p];
+            expr line = s[p until q] as str;
+            set p     = q + 1;
+            if[raw_field[line] || raw_kind[line]] {
+                if[bad == 0] {
+                    io::print["raw node access outside ast.sig / node.sig:\n"];
+                };
+                if[bad < 20] {
+                    io::print[f"{f[strings::len[ROOT] until strings::len[f]] as str}:{ln}:{line}\n"];
+                };
+                set bad += 1;
+            };
+        };
+    };
+};
+if[bad > 0] {
+    return 1;
+};
+io::print["ok: node fields are reached through accessors only\n"];

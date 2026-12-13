@@ -1,0 +1,14 @@
+id = "sigma"
+name = "Sigma"
+version = "0.1.0"
+schema_version = 1
+authors = ["Sigma contributors"]
+description = "Sigma language support (tree-sitter highlighting, outline, brackets)."
+
+# Zed fetches grammars from git. While working from this checkout, install it
+# with "zed: install dev extension" pointed at editors/zed; set `repository` to
+# a URL that hosts tree-sitter-sigma and `rev` to a commit containing it.
+[grammars.sigma]
+repository = "file:///path/to/sigma-lang"
+rev = "HEAD"
+path = "editors/tree-sitter-sigma"

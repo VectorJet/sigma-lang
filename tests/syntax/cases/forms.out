@@ -1,0 +1,86 @@
+Module
+  Store name=complex ty=complex decl=Store
+    Field name=re ty=f64 decl=Field
+      Ident name=f64
+    Field name=im ty=f64 decl=Field
+      Ident name=f64
+  Store name=Point ty=Point decl=Store
+    Field name=x ty=i64 decl=Field `x: i64`
+      Ident name=i64 `i64`
+    Field name=y ty=i64 decl=Field `y: i64`
+      Ident name=i64 `i64`
+  Func name=sum ty=i64 decl=Func
+    Param name=xs ty=slice[i64] `xs: slice[i64]`
+      Apply `slice[i64]`
+        Ident name=slice `slice`
+        Ident name=i64 `i64`
+    Ident name=i64 `i64`
+    Block
+      Bind name=t ty=i64 `t: i64 = 0`
+        Ident name=i64 `i64`
+        Int lit=0 ty=i64 `0`
+      Over name=i ty=u64
+        Int lit=0 ty=u64 `0`
+        Member name=len ty=u64 `xs.len`
+          Ident name=xs ty=slice[i64] decl=Param `xs`
+        Block
+          Set op=AddWrap `set t +%= xs[i]`
+            Ident name=t ty=i64 decl=Local `t`
+            Apply ty=i64 `xs[i]`
+              Ident name=xs ty=slice[i64] decl=Param `xs`
+              Ident name=i ty=u64 decl=Local `i`
+      Return `return t`
+        Ident name=t ty=i64 decl=Local `t`
+  Func name=pick ty=i64 decl=Func
+    Param name=p ty=Point `p: Point`
+      Ident name=Point `Point`
+    Param name=k ty=i64 `k: i64`
+      Ident name=i64 `i64`
+    Ident name=i64 `i64`
+    Block
+      Bind name=v ty=i64
+        Match ty=i64
+          Ident name=k ty=i64 decl=Param `k`
+          Arm `0 => p.x`
+            Int lit=0 ty=i64 `0`
+            Member name=x ty=i64 decl=Field `p.x`
+              Ident name=p ty=Point decl=Param `p`
+          Arm `_ => p.y`
+            Wildcard `_`
+            Member name=y ty=i64 decl=Field `p.y`
+              Ident name=p ty=Point decl=Param `p`
+      Return `return -v`
+        Unary op=Neg ty=i64 `-v`
+          Ident name=v ty=i64 decl=Local `v`
+  Func name=main ty=i64 decl=Func
+    Ident name=i64 `i64`
+    Block
+      Bind name=p ty=Point `p = Point[x = 1, y = 2]`
+        Apply ty=Point decl=Store `Point[x = 1, y = 2]`
+          Ident name=Point ty=type decl=Store `Point`
+          NamedArg name=x `x = 1`
+            Int lit=1 ty=i64 `1`
+          NamedArg name=y `y = 2`
+            Int lit=2 ty=i64 `2`
+      Bind name=a ty=array[i64, 3] `a: array[i64, 3] = [1, 2, 3]`
+        Apply `array[i64, 3]`
+          Ident name=array `array`
+          Ident name=i64 `i64`
+          Int lit=3 `3`
+        ArrayLit ty=array[i64, 3] `[1, 2, 3]`
+          Int lit=1 ty=i64 `1`
+          Int lit=2 ty=i64 `2`
+          Int lit=3 ty=i64 `3`
+      Return `return sum[a[..]] + pick[p, 1] as i64`
+        Binary op=Add ty=i64 `sum[a[..]] + pick[p, 1] as i64`
+          Apply ty=i64 `sum[a[..]]`
+            Ident name=sum ty=func[slice[i64]] return[i64] decl=Func `sum`
+            Apply ty=mut slice[i64] `a[..]`
+              Ident name=a ty=array[i64, 3] decl=Local `a`
+              Range `..`
+          As ty=i64 `pick[p, 1] as i64`
+            Apply ty=i64 `pick[p, 1]`
+              Ident name=pick ty=func[Point, i64] return[i64] decl=Func `pick`
+              Ident name=p ty=Point decl=Local `p`
+              Int lit=1 ty=i64 `1`
+            Ident name=i64 `i64`

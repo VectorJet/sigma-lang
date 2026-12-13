@@ -1,0 +1,10 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/project.sigs — the project layer (book 24.3-24.9, 18.6): build.sig and SIGMA.toml
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigc_test["tests/integration/project", ""]?;

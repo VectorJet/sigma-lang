@@ -1,0 +1,65 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/check-segv.sigs [compiler] — the frontend's null-access
+ * handler (core/rt rt_install_segv) on each target: a read at address 16 must
+ * print "Null pointer dereference" and exit 1. Run from the repository root.
+ */
+use[std::io];
+use[std::script];
+use[std::process::cmd];
+use[std::fs];
+use[std::fs::path];
+use[std::core::strings];
+
+const MESSAGE: str = "Null pointer dereference";
+
+mut compiler = "build/sigc";
+if[script::arg_count[] > 0] {
+    set compiler = script::arg[0];
+};
+
+cmd::set_echo[false];
+expr tmp        = strings::trim[script::output[["mktemp", "-d"]]?];
+mut failed = 0;
+over[i = 0 until 3] {
+    expr arch = target[i];
+    expr exe  = path::join[tmp, arch]?;
+    expr built = script::status[[
+        compiler,
+        "tools/compiler-tools/segv_check.sig",
+        "-L",
+        "sigma/compiler/core",
+        "-t",
+        arch,
+        "-o",
+        exe[..],
+    ]]?;
+    if[built != 0] {
+        io::print["FAIL ", arch, ": does not compile\n"];
+        set failed = 1;
+        continue;
+    };
+    expr errf  = path::join[tmp, "stderr"]?;
+    mut c = cmd::new[];
+    c.arg[exe[..]];
+    c.stderr[errf[..]];
+    expr rc  = c.status[]?;
+    expr out = strings::trim[fs::load[errf]?];
+    if[rc == 1 && strings::equal[out, MESSAGE]] {
+        io::print["ok   ", arch, "\n"];
+    } else {
+        io::print["FAIL ", arch, ": rc=", rc, " out=", out, "\n"];
+        set failed = 1;
+    };
+};
+
+script::run[["rm", "-rf", tmp]]?;
+return failed;
+
+func target[i: i64] return[str] {
+    match i {
+        0 => { return "amd64"; },
+        1 => { return "arm64"; },
+        _ => { return "rv64"; },
+    };
+}

@@ -1,0 +1,1 @@
+export func script_flavor[] return[i64] { return 2; }

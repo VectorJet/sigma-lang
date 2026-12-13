@@ -1,0 +1,11 @@
+// A `?` inside a closure at the top level is the closure's, not the body's:
+// the body stays return[i64] (no S099).
+// expect-exit: 5
+use[std::core::strings];
+
+expr f = closure[][] return[i64!strings::ParseError] {
+    expr v = strings::parse_i64["5"]?;
+    return Ok[v];
+};
+expr r = f[] catch[0];
+return r;

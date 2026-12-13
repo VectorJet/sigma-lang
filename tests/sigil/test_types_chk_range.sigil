@@ -1,0 +1,35 @@
+// chk range (book 7.3, R013): the runtime half of checked `as`. The
+// frontend lowers a checked narrowing cast to `chk range <ty> %v,
+// i64 %lo, i64 %hi`, which traps via __panic_range when %v is outside
+// [%lo, %hi]; comparisons follow the signedness of <ty>.
+//
+// 42 fits in [0, 100] and -3 fits in [-10, 10] -> exit 42+(-3)+7 = 46.
+pub func i64 @narrow(i64 %v) {
+@entry:
+    chk range i64 %v, i64 0, i64 100
+    ret i64 %v
+}
+
+pub func i64 @clamp_neg(i32 %v) {
+@entry:
+    chk range i32 %v, i64 -10, i64 10
+    %w = sext i32 %v to i64
+    ret i64 %w
+}
+
+pub func i64 @check_u8(u8 %v) {
+@entry:
+    chk range u8 %v, i64 0, i64 255
+    %w = zext u8 %v to i64
+    ret i64 %w
+}
+
+pub func i64 @main() {
+@entry:
+    %a = call i64 @narrow(i64 42)
+    %b = call i64 @clamp_neg(i32 -3)
+    %c = call i64 @check_u8(u8 7)
+    %s1 = add i64 %a, %b
+    %s2 = add i64 %s1, %c
+    ret i64 %s2
+}

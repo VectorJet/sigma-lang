@@ -1,0 +1,53 @@
+# the checks std::build::plan makes before it emits the plan
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; expr b = plan::target["b"]; b.source["a.sig"]; a.depends[b]; b.depends[a]; plan::emit[]; }\n
+build-fail D045
+output Build graph cycle: a -> b -> a
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.depends[a]; plan::emit[]; }\n
+build-fail D045
+output depends on itself
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; expr b = plan::target["a"]; b.source["a.sig"]; plan::emit[]; }\n
+build-fail D044
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.arch["sparc"]; plan::emit[]; }\n
+build-fail D043
+output Invalid value for build property 'arch'
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.mode["fast"]; plan::emit[]; }\n
+build-fail D043
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.arch["x86_64"]; plan::emit[]; }\n
+build-fail D043
+output has no source
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["missing.sig"]; plan::emit[]; }\n
+build-fail D039
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.os["windows"]; plan::emit[]; }\n
+build-fail D046
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.freestanding[true]; a.extern_c["libc"]; plan::emit[]; }\n
+build-fail D046
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.kernel_src["a.sig"]; plan::emit[]; }\n
+build-fail D043
+output parts of a boot image
+write build.sig use[std::build::plan];\nfunc main[] { plan::emit[]; }\n
+build-fail D043
+output declares no build target
+# the build program itself must compile
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"] }\n
+build-fail P001
+# a build file is a program: the old declarations are not build syntax any more
+write build.sig build a { source = "a.sig"; }\n
+build-fail P001
+output a build file is a program
+# a failing compile stops the build, naming the target
+write a.sig func main[] { expr x = 1; set x = 2; }\n
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; expr b = plan::target["b"]; b.source["a.sig"]; b.depends[a]; plan::emit[]; }\n
+build-fail D048
+output S009
+no-output b:
+# targets that fail the same way print the errors once, then a summary
+write a.sig use[mods::nowhere];\nuse[x from mods::nowhere];\nfunc main[] { }\n
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; expr b = plan::target["b"]; b.source["a.sig"]; b.arch["aarch64"]; plan::emit[]; }\n
+build-fail D048
+output failed (exit 1) with the same errors as '
+output 1 unique error across 2 locations
+output 2 build targets affected
+# a program without main is not a build program
+write build.sig func helper[] { }\n
+build-fail D043
+output define func main

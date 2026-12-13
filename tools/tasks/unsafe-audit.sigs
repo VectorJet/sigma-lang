@@ -1,0 +1,16 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/unsafe-audit.sigs — every public unsafe stdlib declaration has a `// unsafe: <reason>` line
+ *
+ * std::syntax is a directory package, which sigc nit cannot lint file by file
+ * yet (tools/tasks/nit.sigs leaves it out too). std/nit links the frontend
+ * through std::syntax, so its files are linted with the compiler's search
+ * paths.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+expr files = task::sig_paths["sigma/lib/std/*", "sigma/lib/std/syntax"]?;
+task::run_list[["build/sigc", "nit", "-A", "all", "-D", "undocumented-unsafe", "-D", "public-unsafe", "-L", "sigma/compiler/core"], files[..]]?;

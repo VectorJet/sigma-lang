@@ -1,0 +1,12 @@
+// Phase 1 ARM64 backend: exercise zero, negative and multi-chunk constants;
+// i32/i64 adds; both constant/temp operand orders; and independent SSA slots.
+func i64 @main() {
+@entry:
+    %zero = add i32 0, 0
+    %neg_cancel = add i32 -1, 1
+    %left = add i32 %zero, 40
+    %answer32 = add i32 2, %left
+    %wide_zero = add i64 65536, -65536
+    %answer64 = add i64 %wide_zero, 42
+    ret i64 %answer64
+}

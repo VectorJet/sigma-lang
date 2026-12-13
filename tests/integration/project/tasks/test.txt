@@ -1,0 +1,12 @@
+write SIGMA.toml # isolated scratch project, not the repository root
+# a word that names a task in build.sig runs it, with the arguments appended
+sigc greet one two
+output greet: one two
+# its exit status is sigc's
+sigc-fail broken broken
+# a word that is neither a task nor a program of the project's
+sigc-fail no nope
+# the project's own NAME.sigs comes first
+write greet.sigs use[std::io];\nio::print["greet.sigs\\n"];\n
+sigc greet
+output greet.sigs

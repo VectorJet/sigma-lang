@@ -1,0 +1,79 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/formats/run-all.sigs — every std::encoding conformance run (needs
+ * build/external/formats: fetch-refs.sigs). Builds build/fmtcheck first; the toml-test
+ * runner needs Go. Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::process::cmd];
+
+script::run[["build/sigc", "tools/formats/fmtcheck.sig", "-o", "build/fmtcheck"]]?;
+mut status = 0;
+// the JSON suite's summary line
+expr jo = script::output_all[["build/sigc", "run", "tools/formats/json-suite.sigs"]]?;
+expr j  = strings::trim[jo[..]];
+mut ls = strings::len[j];
+limit[ls > 0 && j[ls - 1] != 10][ls -= 1] {};
+io::print[j[ls until strings::len[j]] as str, "\n"];
+if[!strings::contains[j, " 0 failed"]] {
+    set status = 1;
+};
+if[strings::len[script::which["go"]?[..]] > 0] {
+    if[!script::exists["build/toml-test"]] {
+        mut g = cmd::new[];
+        g.args_from[["go", "build", "-o", "../../../build/toml-test", "./cmd/toml-test"]];
+        g.cwd["build/external/formats/toml-test"];
+        if[g.status[]? != 0] {
+            set status = 1;
+        };
+    };
+    script::write["build/toml-decoder", "#!/bin/sh\nexec \"$(dirname \"$0\")/fmtcheck\" toml - --tagged\n"]?;
+    script::run[["chmod", "+x", "build/toml-decoder"]]?;
+    expr out = script::output_all[["build/toml-test", "test", "-toml", "1.0", "-decoder", "build/toml-decoder"]]?;
+    // the "valid tests" / "invalid tests" lines, spaces squeezed, ';'-joined
+    mut summary = script::table_new[];
+    mut at = 0;
+    expr o      = out[..];
+    mut parts = 0;
+    io::print["toml: "];
+    limit[at < strings::len[o]] {
+        expr e    = script::line_end[o, at];
+        expr line = o[at until e] as str;
+        set at    = e + 1;
+        if[strings::contains[line, "valid tests"]] {
+            if[parts > 0] {
+                io::print[";"];
+            };
+            // tr -s ' '
+            mut prev_space = false;
+            over[i = 0 until strings::len[line]] {
+                expr sp = line[i] == 32;
+                if[!(sp && prev_space)] {
+                    io::print[line[i until i + 1] as str];
+                };
+                set prev_space = sp;
+            };
+            set parts += 1;
+        };
+        // a nonzero failure count
+        expr fk = strings::find[line, " failed"];
+        if[fk > 0 && line[fk - 1] >= 49 && line[fk - 1] <= 57] {
+            set status = 1;
+        };
+    };
+    io::print["\n"];
+} else {
+    io::print["toml: skipped (no Go toolchain for toml-test)\n"];
+};
+over[i = 0 until 4] {
+    expr s = ["tools/formats/yaml-suite.sigs", "tools/formats/xml-suite.sigs", "tools/formats/misc-suite.sigs", "tools/formats/roundtrip.sigs"][i];
+    mut c = cmd::new[];
+    c.args_from[["build/sigc", "run", s]];
+    if[c.status[]? != 0] {
+        set status = 1;
+    };
+};
+return status;

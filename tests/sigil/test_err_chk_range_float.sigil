@@ -1,0 +1,7 @@
+// chk range requires a register-class integer value; floats are
+// rejected cleanly (the frontend converts float-to-int casts first).
+pub func i64 @main() {
+@entry:
+    chk range f64 3.14, i64 0, i64 10
+    ret i64 42
+}

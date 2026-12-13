@@ -1,0 +1,39 @@
+# sigc nit rules for this repository (SIGMA.toml [nit] rules points here).
+undocumented-unsafe = "deny"
+public-unsafe = "deny"
+guard-clause = "deny"
+# no @unsafe { } that grants nothing; no deeper nesting than today (see max-nesting)
+needless-unsafe = "deny"
+deep-nesting = "deny"
+
+[config]
+# Keep parameter limits consistent across the repository. The stdlib's GBA
+# hardware APIs intentionally use flat argument lists.
+too-many-params = 16
+# the deepest the tree nests now: lower it as functions are flattened
+max-nesting = 7
+
+# Reviewed public unsafe surface; paths are relative to this repository root.
+public-unsafe = [
+    "sigma/lib/std/platform/virtual_memory/region make_executable",
+    "sigma/lib/std/platform/virtual_memory/region make_writable",
+    "sigma/lib/std/platform/virtual_memory/region region_for_code",
+    "sigma/lib/std/fmt/named named_arg",
+    # tests pin the LSE or load/store-exclusive path of every atomic
+    "sigma/lib/std/platform/atomic/ops lse_force",
+    "sigma/lib/std/fmt/pointer pointer_from_raw",
+    "sigma/lib/std/platform/concurrency/interface entry_of",
+    "sigma/lib/std/platform/concurrency/interface stack_alloc",
+    "sigma/lib/std/platform/concurrency/interface stack_release",
+    "sigma/lib/std/platform/concurrency/interface thread_start",
+    "sigma/lib/std/platform/concurrency/interface thread_wait_exit",
+    "sigma/lib/std/platform/concurrency/interface task_start",
+    "sigma/lib/std/platform/concurrency/interface task_swap",
+    "sigma/lib/std/platform/concurrency/interface entry_call",
+    "sigma/lib/std/platform/concurrency/interface env_free",
+    "sigma/lib/std/platform/concurrency/interface zork_state_swap",
+    "sigma/lib/std/platform/concurrency/interface park",
+    "sigma/lib/std/platform/concurrency/interface park_until",
+    "sigma/lib/std/platform/concurrency/interface unpark",
+    "examples/c-interop/cincl main",
+]

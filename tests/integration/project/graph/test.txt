@@ -1,0 +1,12 @@
+build
+output drivers: library drivers.lib
+output bootloader: program bootloader
+output kernel: program kernel
+run bootloader host 3
+run kernel host 42
+# a change to the library rebuilds what depends on it
+touch drivers/uart.sig
+build
+output drivers: library
+output kernel: program
+output bootloader: up to date

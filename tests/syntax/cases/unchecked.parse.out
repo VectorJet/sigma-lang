@@ -1,0 +1,8 @@
+Module
+  Func name=f
+    Ident name=i64 `i64`
+    Block `{ return undefined_thing + 1; }`
+      Return `return undefined_thing + 1`
+        Binary op=Add `undefined_thing + 1`
+          Ident name=undefined_thing `undefined_thing`
+          Int lit=1 `1`

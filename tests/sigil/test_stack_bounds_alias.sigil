@@ -1,0 +1,22 @@
+// A local allocation remains non-escaping through the frontend's fat-pointer
+// bounds check, and the same dynamically-offset pointer can forward a store.
+// exit 17.
+
+func i64 @read_local(i64 %idx, i64 %len) {
+@entry:
+    %arr = alloca i64, i64 1
+    store i64 42, ptr(i64) %arr
+    %arr8 = bitcast ptr(i64) %arr to ptr(u8)
+    %ep = offset ptr(u8) %arr8, i64 %idx
+    %ep_i64 = bitcast ptr(u8) %ep to ptr(i64)
+    store i64 17, ptr(i64) %ep_i64
+    chk bounds ptr(i64) %arr, i64 %len
+    %v = load i64, ptr(i64) %ep_i64
+    ret i64 %v
+}
+
+pub func i64 @main() {
+@entry:
+    %v = call i64 @read_local(i64 0, i64 8)
+    ret i64 %v
+}

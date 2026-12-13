@@ -1,0 +1,371 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/zork/coverage.sigs [--update] — the Zork coverage gate
+ * (docs/internals/zork-vertical-context.md, section 6). Run from the
+ * repository root.
+ *
+ * Prints how much of the diagnostic corpus fills a frame, and fails when a
+ * measure drops below tools/zork/coverage-baseline.json:
+ *
+ *   frames     report sites against context setters, per compiler layer
+ *   templates  catalog codes that have both a why and a fix in std/zork/explain.sig
+ *   reasons    (code, reason) keys that have both a why and a fix
+ *
+ * `--update` rewrites the baseline from the current tree.
+ *
+ * The frame measure is a grep ratio, not a per-site proof: a reporter that
+ * fills a frame sets a context field before it reports, so a layer with fewer
+ * setter calls than report calls explains fewer of its errors. That is the
+ * rough measure the plan records; the real gate is each suggestion compiling
+ * (`sigc test --fix-check`).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[tools::zork::zorksrc];
+
+const BASELINE: str = "tools/zork/coverage-baseline.json";
+const REPORTS: str  = "\\b(?:zork_report|sem_err|sem_err_any|sem_warn|parse_error|diag_report|lex_error|lex_error_at|lex_warn|lex_warn_at|ln_problem)\\s*\\[";
+const SETTERS: str  = "\\b(?:zork_why|zork_fix|zork_note|zork_because|zork_ref|zork_symbol|zork_expected|zork_actual|zork_what|zork_where|zork_insert|zork_remove|zork_try|zork_edit|zork_reason|sem_types|sem_actual|ctx_enter|ctx_enter_part|fix_add|fix_remove|fix_replace)\\s*\\[";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func layer_name[i: i64] return[str] {
+    return ["lexer", "parser", "sema", "features", "driver/build"][i];
+}
+
+func layer_dir[i: i64] return[str] {
+    return [
+        "sigma/compiler/infrastructure/lexer", "sigma/compiler/infrastructure/parser",
+        "sigma/compiler/infrastructure/sema", "sigma/compiler/features", "sigma/compiler/driver",
+    ][i];
+}
+
+// report (or setter) calls in a layer, leaving out the foreign declarations
+func count[dir: str, re: regex::regex, m: regex::captures] return[i64!_] {
+    expr files  = script::walk[dir]?;
+    expr fs     = files[..];
+    mut n  = 0;
+    mut at = 0;
+    limit[at < slen[fs]] {
+        expr e = script::line_end[fs, at];
+        expr f = fs[at until e] as str;
+        set at = e + 1;
+        if[!strings::ends_with[f, ".sig"]] {
+            continue;
+        };
+        expr src   = script::read[f]?;
+        expr s     = src[..];
+        mut p = 0;
+        limit[p < slen[s]] {
+            expr q    = script::line_end[s, p];
+            expr body = strings::trim[s[p until q] as str];
+            set p     = q + 1;
+            if[strings::starts_with[body, "func "] || strings::starts_with[body, "export func "]] {
+                continue;
+            };
+            mut k = 0;
+            limit[re.search[body, k, m]] {
+                set n += 1;
+                set k = m.next[];
+            };
+        };
+    };
+    return Ok[n];
+}
+
+// the codes the compiler files name in a report call, including calls split
+// across formatter lines: into found
+func report_codes[found: script::table, rep: regex::regex, m: regex::captures] return[i64!_] {
+    mut cre = regex::compile["(?:_(?:cs|cstr)\\[\\s*)?\"([LPCSDKRW]\\d{3})\"", 0]?;
+    mut m2  = regex::captures_new[];
+    over[li = 0 until 5] {
+        expr files  = script::walk[layer_dir[li]]?;
+        expr fs     = files[..];
+        mut at = 0;
+        limit[at < slen[fs]] {
+            expr e = script::line_end[fs, at];
+            expr f = fs[at until e] as str;
+            set at = e + 1;
+            if[!strings::ends_with[f, ".sig"]] {
+                continue;
+            };
+            expr src   = script::read[f]?;
+            expr t     = src[..];
+            mut k = 0;
+            limit[rep.search[t, k, m]] {
+                set k = m.next[];
+                // a call in a // comment line does not count
+                mut ls = m.start[0];
+                limit[ls > 0 && t[ls - 1] != 10][ls -= 1] {};
+                if[strings::starts_with[strings::trim_start[t[ls until m.start[0]] as str], "//"]] {
+                    continue;
+                };
+                // this call's matching ']', ignoring brackets in strings
+                mut depth   = 1;
+                mut quoted  = false;
+                mut escaped = false;
+                mut end     = m.end[0];
+                limit[end < slen[t] && depth > 0][end += 1] {
+                    expr ch = t[end];
+                    if[quoted] {
+                        if[escaped] {
+                            set escaped = false;
+                        } elif[ch == 92] {
+                            set escaped = true;
+                        } elif[ch == 34] {
+                            set quoted = false;
+                        };
+                    } elif[ch == 34] {
+                        set quoted = true;
+                    } elif[ch == 91] {
+                        set depth += 1;
+                    } elif[ch == 93] {
+                        set depth -= 1;
+                    };
+                };
+                expr call  = t[m.end[0] until end] as str;
+                mut q = 0;
+                limit[cre.search[call, q, m2]] {
+                    found.put[cre.group[call, m2, 1], ""]?;
+                    set q = m2.next[];
+                };
+            };
+        };
+    };
+    return Ok[0];
+}
+
+// round(100 * a / b) half to even, as Python formats it ({:3.0f})
+func pct0[a: i64, b: i64] return[i64] {
+    if[b == 0] {
+        return 0;
+    };
+    expr num   = 100 * a;
+    mut q = num / b;
+    expr r     = num % b;
+    if[2 * r > b || (2 * r == b && q % 2 == 1)] {
+        set q += 1;
+    };
+    return q;
+}
+
+// round(100 * a / b, 1) in tenths, half to even
+func pct1[a: i64, b: i64] return[i64] {
+    if[b == 0] {
+        return 0;
+    };
+    expr num   = 1000 * a;
+    mut q = num / b;
+    expr r     = num % b;
+    if[2 * r > b || (2 * r == b && q % 2 == 1)] {
+        set q += 1;
+    };
+    return q;
+}
+
+func tenths[v: i64] return[own str!_] {
+    expr w = script::pad_num[v / 10, 0]?;
+    expr f = script::pad_num[v % 10, 0]?;
+    return Ok[text::join[[w[..], ".", f[..]], ""]?];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+mut rep = regex::compile[REPORTS, 0]?;
+mut set_re = regex::compile[SETTERS, 0]?;
+mut m   = regex::captures_new[];
+
+io::print["Zork coverage\n"];
+mut nrep = 0;
+mut nset = 0;
+over[li = 0 until 5] {
+    expr r = count[layer_dir[li], rep, m]?;
+    expr s = count[layer_dir[li], set_re, m]?;
+    set nrep += r;
+    set nset += s;
+    mut mn = s;
+    if[r < mn] {
+        set mn = r;
+    };
+    expr name = script::pad_right[layer_name[li], 12]?;
+    expr rs   = script::pad_left[script::pad_num[r, 0]?[..], 4]?;
+    expr ss   = script::pad_left[script::pad_num[s, 0]?[..], 4]?;
+    expr sh   = script::pad_left[script::pad_num[pct0[mn, r], 0]?[..], 3]?;
+    io::print[f"  frames     {name[..]} {rs[..]} reports / {ss[..]} context sites  {sh[..]}%\n"];
+};
+mut mn_all = nset;
+if[nrep < mn_all] {
+    set mn_all = nrep;
+};
+expr frame10 = pct1[mn_all, nrep];
+{
+    expr name = script::pad_right["all", 12]?;
+    expr rs   = script::pad_left[script::pad_num[nrep, 0]?[..], 4]?;
+    expr ss   = script::pad_left[script::pad_num[nset, 0]?[..], 4]?;
+    // {frame_pct:3.0f} of the rounded tenths: round half to even again
+    mut whole = frame10 / 10;
+    expr frac      = frame10 % 10;
+    if[frac > 5 || (frac == 5 && whole % 2 == 1)] {
+        set whole += 1;
+    };
+    expr sh = script::pad_left[script::pad_num[whole, 0]?[..], 3]?;
+    io::print[f"  frames     {name[..]} {rs[..]} reports / {ss[..]} context sites  {sh[..]}%\n"];
+};
+
+// the catalog's codes
+mut codes = script::table_new[];
+{
+    expr rows   = zorksrc::legacy["catalog"]?;
+    expr rs     = rows[..];
+    mut at = 0;
+    limit[at < slen[rs]] {
+        expr e    = script::line_end[rs, at];
+        expr r    = rs[at until e] as str;
+        set at    = e + 1;
+        expr line = r[strings::find_byte[r, 9] + 1 until slen[r]] as str;
+        codes.put[script::ws_field[line, 0], ""]?;
+    };
+};
+// (code, reason) -> " kinds ", and code -> " kinds " over all its reasons
+mut tpl      = script::table_new[];
+mut per_code = script::table_new[];
+{
+    expr rows   = zorksrc::legacy["explain"]?;
+    expr rs     = rows[..];
+    mut at = 0;
+    limit[at < slen[rs]] {
+        expr e    = script::line_end[rs, at];
+        expr r    = rs[at until e] as str;
+        set at    = e + 1;
+        expr line = r[strings::find_byte[r, 9] + 1 until slen[r]] as str;
+        expr nf   = script::ws_count[line];
+        if[nf < 3] {
+            continue;
+        };
+        expr code            = script::ws_field[line, 0];
+        expr f1              = script::ws_field[line, 1];
+        mut reason: str = "";
+        mut kind: str   = "";
+        if[strings::equal[f1, "why"] || strings::equal[f1, "fix"]] {
+            set kind = f1;
+        } elif[nf >= 4] {
+            set reason = f1;
+            set kind   = script::ws_field[line, 2];
+        } else {
+            continue;
+        };
+        if[!strings::equal[kind, "why"] && !strings::equal[kind, "fix"]] {
+            continue;
+        };
+        expr key = cat[[code, "\t", reason]]?;
+        expr cur = tpl.get[key[..]];
+        if[!strings::contains[cur, kind]] {
+            expr nw = cat[[cur, " ", kind]]?;
+            tpl.put[key[..], nw[..]]?;
+        };
+        expr pc = per_code.get[code];
+        if[!strings::contains[pc, kind]] {
+            expr nw = cat[[pc, " ", kind]]?;
+            per_code.put[code, nw[..]]?;
+        };
+    };
+};
+func both[kinds: str] return[bool] {
+    return strings::contains[kinds, "why"] && strings::contains[kinds, "fix"];
+}
+mut codes_both = 0;
+over[k = 0 until codes.count[]] {
+    if[both[per_code.get[codes.key_at[k]]]] {
+        set codes_both += 1;
+    };
+};
+mut reasons  = 0;
+mut complete = 0;
+over[k = 0 until tpl.count[]] {
+    expr key = tpl.key_at[k];
+    if[strings::ends_with[key, "\t"]] {
+        continue;
+    };
+    set reasons += 1;
+    if[both[tpl.value_at[k]]] {
+        set complete += 1;
+    };
+};
+mut used = script::table_new[];
+report_codes[used, rep, m]?;
+mut used_both = 0;
+over[k = 0 until used.count[]] {
+    expr c = used.key_at[k];
+    if[codes.has[c] && both[per_code.get[c]]] {
+        set used_both += 1;
+    };
+};
+io::print[f"  templates  {codes_both}/{codes.count[]} codes with a why and a fix\n"];
+io::print[f"  reasons    {complete}/{reasons} reason keys with a why and a fix\n"];
+io::print[f"  used       {used_both}/{used.count[]} codes the compiler reports have a why and a fix\n"];
+
+expr fp = tenths[frame10]?;
+if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--update"]] {
+    expr j = text::join[[
+        "{\n  \"codes_both\": ", script::pad_num[codes_both, 0]?[..],
+        ",\n  \"frame_pct\": ", fp[..],
+        ",\n  \"reasons_complete\": ", script::pad_num[complete, 0]?[..],
+        ",\n  \"used_both\": ", script::pad_num[used_both, 0]?[..], "\n}\n",
+    ], ""]?;
+    script::write[BASELINE, j[..]]?;
+    io::print[f"baseline updated: {BASELINE}\n"];
+    return 0;
+};
+if[!script::exists[BASELINE]] {
+    io::eprint[["no baseline; run with --update\n"]];
+    return 0;
+};
+expr bj      = script::read[BASELINE]?;
+mut bad = 0;
+mut kre = regex::compile["\"(\\w+)\": (-?[0-9.]+)", 0]?;
+mut at  = 0;
+limit[kre.search[bj[..], at, m]] {
+    set at   = m.next[];
+    expr key = kre.group[bj[..], m, 1];
+    expr old = kre.group[bj[..], m, 2];
+    if[strings::equal[key, "frame_pct"]] {
+        // tenths: "100.0" -> 1000
+        expr dot     = strings::find_byte[old, 46];
+        mut o10 = 0;
+        if[dot < 0] {
+            set o10 = strings::parse_i64[old]? * 10;
+        } else {
+            set o10 = strings::parse_i64[old[0 until dot] as str]? * 10 + strings::parse_i64[old[dot + 1 until dot + 2] as str]?;
+        };
+        if[frame10 < o10] {
+            io::eprint[[f"coverage regressed: frame_pct: {fp[..]}% (was {old}%)\n"]];
+            set bad += 1;
+        };
+        continue;
+    };
+    mut now = 0 - 1;
+    if[strings::equal[key, "codes_both"]] {
+        set now = codes_both;
+    } elif[strings::equal[key, "reasons_complete"]] {
+        set now = complete;
+    } elif[strings::equal[key, "used_both"]] {
+        set now = used_both;
+    };
+    expr ov = strings::parse_i64[old]?;
+    if[now >= 0 && now < ov] {
+        io::eprint[[f"coverage regressed: {key}: {now} (was {old})\n"]];
+        set bad += 1;
+    };
+};
+if[bad > 0] {
+    return 1;
+};

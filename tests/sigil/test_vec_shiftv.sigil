@@ -1,0 +1,3848 @@
+// Ch29 29.15.2: shifts by per-lane counts (each count taken modulo the
+// lane width, including counts >= the width) on every integer lane type,
+// 16- and 32-byte vectors. Expected values from the generator.
+// Exit 0 = pass, otherwise ((K-1) mod 255) + 1 for failed check K.
+func i64 @s_i8_16() {
+@entry:
+    %a0 = splat vec<i8, 16> 0
+    %a1 = insert vec<i8, 16> %a0, -1, 0
+    %a2 = insert vec<i8, 16> %a1, 127, 1
+    %a3 = insert vec<i8, 16> %a2, -128, 2
+    %a4 = insert vec<i8, 16> %a3, 21, 3
+    %a5 = insert vec<i8, 16> %a4, 127, 4
+    %a6 = insert vec<i8, 16> %a5, -1, 5
+    %a7 = insert vec<i8, 16> %a6, -114, 6
+    %a8 = insert vec<i8, 16> %a7, 127, 7
+    %a9 = insert vec<i8, 16> %a8, 127, 8
+    %a10 = insert vec<i8, 16> %a9, -1, 9
+    %a11 = insert vec<i8, 16> %a10, -128, 10
+    %a12 = insert vec<i8, 16> %a11, 5, 11
+    %a13 = insert vec<i8, 16> %a12, 127, 12
+    %a14 = insert vec<i8, 16> %a13, -128, 13
+    %a15 = insert vec<i8, 16> %a14, 127, 14
+    %a16 = insert vec<i8, 16> %a15, -128, 15
+    %c0 = splat vec<i8, 16> 0
+    %c1 = insert vec<i8, 16> %c0, 3, 0
+    %c2 = insert vec<i8, 16> %c1, 6, 1
+    %c3 = insert vec<i8, 16> %c2, 0, 2
+    %c4 = insert vec<i8, 16> %c3, 9, 3
+    %c5 = insert vec<i8, 16> %c4, 0, 4
+    %c6 = insert vec<i8, 16> %c5, 0, 5
+    %c7 = insert vec<i8, 16> %c6, 8, 6
+    %c8 = insert vec<i8, 16> %c7, 9, 7
+    %c9 = insert vec<i8, 16> %c8, 7, 8
+    %c10 = insert vec<i8, 16> %c9, 0, 9
+    %c11 = insert vec<i8, 16> %c10, 9, 10
+    %c12 = insert vec<i8, 16> %c11, 9, 11
+    %c13 = insert vec<i8, 16> %c12, 1, 12
+    %c14 = insert vec<i8, 16> %c13, 8, 13
+    %c15 = insert vec<i8, 16> %c14, 12, 14
+    %c16 = insert vec<i8, 16> %c15, 8, 15
+    %rshl = shl vec<i8, 16> %a16, %c16
+    %xshl0 = extract vec<i8, 16> %rshl, 0
+    %n1 = cne i8 %xshl0, -8
+    jnz %n1, @f1, @g1
+@f1:
+    ret i64 1
+@g1:
+    %xshl1 = extract vec<i8, 16> %rshl, 1
+    %n2 = cne i8 %xshl1, -64
+    jnz %n2, @f2, @g2
+@f2:
+    ret i64 2
+@g2:
+    %xshl2 = extract vec<i8, 16> %rshl, 2
+    %n3 = cne i8 %xshl2, -128
+    jnz %n3, @f3, @g3
+@f3:
+    ret i64 3
+@g3:
+    %xshl3 = extract vec<i8, 16> %rshl, 3
+    %n4 = cne i8 %xshl3, 42
+    jnz %n4, @f4, @g4
+@f4:
+    ret i64 4
+@g4:
+    %xshl4 = extract vec<i8, 16> %rshl, 4
+    %n5 = cne i8 %xshl4, 127
+    jnz %n5, @f5, @g5
+@f5:
+    ret i64 5
+@g5:
+    %xshl5 = extract vec<i8, 16> %rshl, 5
+    %n6 = cne i8 %xshl5, -1
+    jnz %n6, @f6, @g6
+@f6:
+    ret i64 6
+@g6:
+    %xshl6 = extract vec<i8, 16> %rshl, 6
+    %n7 = cne i8 %xshl6, -114
+    jnz %n7, @f7, @g7
+@f7:
+    ret i64 7
+@g7:
+    %xshl7 = extract vec<i8, 16> %rshl, 7
+    %n8 = cne i8 %xshl7, -2
+    jnz %n8, @f8, @g8
+@f8:
+    ret i64 8
+@g8:
+    %xshl8 = extract vec<i8, 16> %rshl, 8
+    %n9 = cne i8 %xshl8, -128
+    jnz %n9, @f9, @g9
+@f9:
+    ret i64 9
+@g9:
+    %xshl9 = extract vec<i8, 16> %rshl, 9
+    %n10 = cne i8 %xshl9, -1
+    jnz %n10, @f10, @g10
+@f10:
+    ret i64 10
+@g10:
+    %xshl10 = extract vec<i8, 16> %rshl, 10
+    %n11 = cne i8 %xshl10, 0
+    jnz %n11, @f11, @g11
+@f11:
+    ret i64 11
+@g11:
+    %xshl11 = extract vec<i8, 16> %rshl, 11
+    %n12 = cne i8 %xshl11, 10
+    jnz %n12, @f12, @g12
+@f12:
+    ret i64 12
+@g12:
+    %xshl12 = extract vec<i8, 16> %rshl, 12
+    %n13 = cne i8 %xshl12, -2
+    jnz %n13, @f13, @g13
+@f13:
+    ret i64 13
+@g13:
+    %xshl13 = extract vec<i8, 16> %rshl, 13
+    %n14 = cne i8 %xshl13, -128
+    jnz %n14, @f14, @g14
+@f14:
+    ret i64 14
+@g14:
+    %xshl14 = extract vec<i8, 16> %rshl, 14
+    %n15 = cne i8 %xshl14, -16
+    jnz %n15, @f15, @g15
+@f15:
+    ret i64 15
+@g15:
+    %xshl15 = extract vec<i8, 16> %rshl, 15
+    %n16 = cne i8 %xshl15, -128
+    jnz %n16, @f16, @g16
+@f16:
+    ret i64 16
+@g16:
+    %rshr = shr vec<i8, 16> %a16, %c16
+    %xshr0 = extract vec<i8, 16> %rshr, 0
+    %n17 = cne i8 %xshr0, 31
+    jnz %n17, @f17, @g17
+@f17:
+    ret i64 17
+@g17:
+    %xshr1 = extract vec<i8, 16> %rshr, 1
+    %n18 = cne i8 %xshr1, 1
+    jnz %n18, @f18, @g18
+@f18:
+    ret i64 18
+@g18:
+    %xshr2 = extract vec<i8, 16> %rshr, 2
+    %n19 = cne i8 %xshr2, -128
+    jnz %n19, @f19, @g19
+@f19:
+    ret i64 19
+@g19:
+    %xshr3 = extract vec<i8, 16> %rshr, 3
+    %n20 = cne i8 %xshr3, 10
+    jnz %n20, @f20, @g20
+@f20:
+    ret i64 20
+@g20:
+    %xshr4 = extract vec<i8, 16> %rshr, 4
+    %n21 = cne i8 %xshr4, 127
+    jnz %n21, @f21, @g21
+@f21:
+    ret i64 21
+@g21:
+    %xshr5 = extract vec<i8, 16> %rshr, 5
+    %n22 = cne i8 %xshr5, -1
+    jnz %n22, @f22, @g22
+@f22:
+    ret i64 22
+@g22:
+    %xshr6 = extract vec<i8, 16> %rshr, 6
+    %n23 = cne i8 %xshr6, -114
+    jnz %n23, @f23, @g23
+@f23:
+    ret i64 23
+@g23:
+    %xshr7 = extract vec<i8, 16> %rshr, 7
+    %n24 = cne i8 %xshr7, 63
+    jnz %n24, @f24, @g24
+@f24:
+    ret i64 24
+@g24:
+    %xshr8 = extract vec<i8, 16> %rshr, 8
+    %n25 = cne i8 %xshr8, 0
+    jnz %n25, @f25, @g25
+@f25:
+    ret i64 25
+@g25:
+    %xshr9 = extract vec<i8, 16> %rshr, 9
+    %n26 = cne i8 %xshr9, -1
+    jnz %n26, @f26, @g26
+@f26:
+    ret i64 26
+@g26:
+    %xshr10 = extract vec<i8, 16> %rshr, 10
+    %n27 = cne i8 %xshr10, 64
+    jnz %n27, @f27, @g27
+@f27:
+    ret i64 27
+@g27:
+    %xshr11 = extract vec<i8, 16> %rshr, 11
+    %n28 = cne i8 %xshr11, 2
+    jnz %n28, @f28, @g28
+@f28:
+    ret i64 28
+@g28:
+    %xshr12 = extract vec<i8, 16> %rshr, 12
+    %n29 = cne i8 %xshr12, 63
+    jnz %n29, @f29, @g29
+@f29:
+    ret i64 29
+@g29:
+    %xshr13 = extract vec<i8, 16> %rshr, 13
+    %n30 = cne i8 %xshr13, -128
+    jnz %n30, @f30, @g30
+@f30:
+    ret i64 30
+@g30:
+    %xshr14 = extract vec<i8, 16> %rshr, 14
+    %n31 = cne i8 %xshr14, 7
+    jnz %n31, @f31, @g31
+@f31:
+    ret i64 31
+@g31:
+    %xshr15 = extract vec<i8, 16> %rshr, 15
+    %n32 = cne i8 %xshr15, -128
+    jnz %n32, @f32, @g32
+@f32:
+    ret i64 32
+@g32:
+    %rsar = sar vec<i8, 16> %a16, %c16
+    %xsar0 = extract vec<i8, 16> %rsar, 0
+    %n33 = cne i8 %xsar0, -1
+    jnz %n33, @f33, @g33
+@f33:
+    ret i64 33
+@g33:
+    %xsar1 = extract vec<i8, 16> %rsar, 1
+    %n34 = cne i8 %xsar1, 1
+    jnz %n34, @f34, @g34
+@f34:
+    ret i64 34
+@g34:
+    %xsar2 = extract vec<i8, 16> %rsar, 2
+    %n35 = cne i8 %xsar2, -128
+    jnz %n35, @f35, @g35
+@f35:
+    ret i64 35
+@g35:
+    %xsar3 = extract vec<i8, 16> %rsar, 3
+    %n36 = cne i8 %xsar3, 10
+    jnz %n36, @f36, @g36
+@f36:
+    ret i64 36
+@g36:
+    %xsar4 = extract vec<i8, 16> %rsar, 4
+    %n37 = cne i8 %xsar4, 127
+    jnz %n37, @f37, @g37
+@f37:
+    ret i64 37
+@g37:
+    %xsar5 = extract vec<i8, 16> %rsar, 5
+    %n38 = cne i8 %xsar5, -1
+    jnz %n38, @f38, @g38
+@f38:
+    ret i64 38
+@g38:
+    %xsar6 = extract vec<i8, 16> %rsar, 6
+    %n39 = cne i8 %xsar6, -114
+    jnz %n39, @f39, @g39
+@f39:
+    ret i64 39
+@g39:
+    %xsar7 = extract vec<i8, 16> %rsar, 7
+    %n40 = cne i8 %xsar7, 63
+    jnz %n40, @f40, @g40
+@f40:
+    ret i64 40
+@g40:
+    %xsar8 = extract vec<i8, 16> %rsar, 8
+    %n41 = cne i8 %xsar8, 0
+    jnz %n41, @f41, @g41
+@f41:
+    ret i64 41
+@g41:
+    %xsar9 = extract vec<i8, 16> %rsar, 9
+    %n42 = cne i8 %xsar9, -1
+    jnz %n42, @f42, @g42
+@f42:
+    ret i64 42
+@g42:
+    %xsar10 = extract vec<i8, 16> %rsar, 10
+    %n43 = cne i8 %xsar10, -64
+    jnz %n43, @f43, @g43
+@f43:
+    ret i64 43
+@g43:
+    %xsar11 = extract vec<i8, 16> %rsar, 11
+    %n44 = cne i8 %xsar11, 2
+    jnz %n44, @f44, @g44
+@f44:
+    ret i64 44
+@g44:
+    %xsar12 = extract vec<i8, 16> %rsar, 12
+    %n45 = cne i8 %xsar12, 63
+    jnz %n45, @f45, @g45
+@f45:
+    ret i64 45
+@g45:
+    %xsar13 = extract vec<i8, 16> %rsar, 13
+    %n46 = cne i8 %xsar13, -128
+    jnz %n46, @f46, @g46
+@f46:
+    ret i64 46
+@g46:
+    %xsar14 = extract vec<i8, 16> %rsar, 14
+    %n47 = cne i8 %xsar14, 7
+    jnz %n47, @f47, @g47
+@f47:
+    ret i64 47
+@g47:
+    %xsar15 = extract vec<i8, 16> %rsar, 15
+    %n48 = cne i8 %xsar15, -128
+    jnz %n48, @f48, @g48
+@f48:
+    ret i64 48
+@g48:
+    ret i64 0
+}
+func i64 @s_i8_32() {
+@entry:
+    %a0 = splat vec<i8, 32> 0
+    %a1 = insert vec<i8, 32> %a0, -128, 0
+    %a2 = insert vec<i8, 32> %a1, -102, 1
+    %a3 = insert vec<i8, 32> %a2, -1, 2
+    %a4 = insert vec<i8, 32> %a3, -128, 3
+    %a5 = insert vec<i8, 32> %a4, 3, 4
+    %a6 = insert vec<i8, 32> %a5, -100, 5
+    %a7 = insert vec<i8, 32> %a6, 127, 6
+    %a8 = insert vec<i8, 32> %a7, -128, 7
+    %a9 = insert vec<i8, 32> %a8, -120, 8
+    %a10 = insert vec<i8, 32> %a9, 52, 9
+    %a11 = insert vec<i8, 32> %a10, -128, 10
+    %a12 = insert vec<i8, 32> %a11, 127, 11
+    %a13 = insert vec<i8, 32> %a12, -128, 12
+    %a14 = insert vec<i8, 32> %a13, -128, 13
+    %a15 = insert vec<i8, 32> %a14, -128, 14
+    %a16 = insert vec<i8, 32> %a15, 71, 15
+    %a17 = insert vec<i8, 32> %a16, 127, 16
+    %a18 = insert vec<i8, 32> %a17, -1, 17
+    %a19 = insert vec<i8, 32> %a18, -128, 18
+    %a20 = insert vec<i8, 32> %a19, 127, 19
+    %a21 = insert vec<i8, 32> %a20, -128, 20
+    %a22 = insert vec<i8, 32> %a21, 127, 21
+    %a23 = insert vec<i8, 32> %a22, 66, 22
+    %a24 = insert vec<i8, 32> %a23, -1, 23
+    %a25 = insert vec<i8, 32> %a24, -76, 24
+    %a26 = insert vec<i8, 32> %a25, -1, 25
+    %a27 = insert vec<i8, 32> %a26, -1, 26
+    %a28 = insert vec<i8, 32> %a27, 127, 27
+    %a29 = insert vec<i8, 32> %a28, -119, 28
+    %a30 = insert vec<i8, 32> %a29, -128, 29
+    %a31 = insert vec<i8, 32> %a30, 127, 30
+    %a32 = insert vec<i8, 32> %a31, -128, 31
+    %c0 = splat vec<i8, 32> 0
+    %c1 = insert vec<i8, 32> %c0, 9, 0
+    %c2 = insert vec<i8, 32> %c1, 6, 1
+    %c3 = insert vec<i8, 32> %c2, 8, 2
+    %c4 = insert vec<i8, 32> %c3, 0, 3
+    %c5 = insert vec<i8, 32> %c4, 7, 4
+    %c6 = insert vec<i8, 32> %c5, 8, 5
+    %c7 = insert vec<i8, 32> %c6, 17, 6
+    %c8 = insert vec<i8, 32> %c7, 1, 7
+    %c9 = insert vec<i8, 32> %c8, 8, 8
+    %c10 = insert vec<i8, 32> %c9, 7, 9
+    %c11 = insert vec<i8, 32> %c10, 9, 10
+    %c12 = insert vec<i8, 32> %c11, 7, 11
+    %c13 = insert vec<i8, 32> %c12, 7, 12
+    %c14 = insert vec<i8, 32> %c13, 11, 13
+    %c15 = insert vec<i8, 32> %c14, 15, 14
+    %c16 = insert vec<i8, 32> %c15, 9, 15
+    %c17 = insert vec<i8, 32> %c16, 9, 16
+    %c18 = insert vec<i8, 32> %c17, 8, 17
+    %c19 = insert vec<i8, 32> %c18, 8, 18
+    %c20 = insert vec<i8, 32> %c19, 17, 19
+    %c21 = insert vec<i8, 32> %c20, 0, 20
+    %c22 = insert vec<i8, 32> %c21, 8, 21
+    %c23 = insert vec<i8, 32> %c22, 1, 22
+    %c24 = insert vec<i8, 32> %c23, 7, 23
+    %c25 = insert vec<i8, 32> %c24, 1, 24
+    %c26 = insert vec<i8, 32> %c25, 9, 25
+    %c27 = insert vec<i8, 32> %c26, 9, 26
+    %c28 = insert vec<i8, 32> %c27, 0, 27
+    %c29 = insert vec<i8, 32> %c28, 0, 28
+    %c30 = insert vec<i8, 32> %c29, 0, 29
+    %c31 = insert vec<i8, 32> %c30, 20, 30
+    %c32 = insert vec<i8, 32> %c31, 7, 31
+    %rshl = shl vec<i8, 32> %a32, %c32
+    %xshl0 = extract vec<i8, 32> %rshl, 0
+    %n49 = cne i8 %xshl0, 0
+    jnz %n49, @f49, @g49
+@f49:
+    ret i64 49
+@g49:
+    %xshl1 = extract vec<i8, 32> %rshl, 1
+    %n50 = cne i8 %xshl1, -128
+    jnz %n50, @f50, @g50
+@f50:
+    ret i64 50
+@g50:
+    %xshl2 = extract vec<i8, 32> %rshl, 2
+    %n51 = cne i8 %xshl2, -1
+    jnz %n51, @f51, @g51
+@f51:
+    ret i64 51
+@g51:
+    %xshl3 = extract vec<i8, 32> %rshl, 3
+    %n52 = cne i8 %xshl3, -128
+    jnz %n52, @f52, @g52
+@f52:
+    ret i64 52
+@g52:
+    %xshl4 = extract vec<i8, 32> %rshl, 4
+    %n53 = cne i8 %xshl4, -128
+    jnz %n53, @f53, @g53
+@f53:
+    ret i64 53
+@g53:
+    %xshl5 = extract vec<i8, 32> %rshl, 5
+    %n54 = cne i8 %xshl5, -100
+    jnz %n54, @f54, @g54
+@f54:
+    ret i64 54
+@g54:
+    %xshl6 = extract vec<i8, 32> %rshl, 6
+    %n55 = cne i8 %xshl6, -2
+    jnz %n55, @f55, @g55
+@f55:
+    ret i64 55
+@g55:
+    %xshl7 = extract vec<i8, 32> %rshl, 7
+    %n56 = cne i8 %xshl7, 0
+    jnz %n56, @f56, @g56
+@f56:
+    ret i64 56
+@g56:
+    %xshl8 = extract vec<i8, 32> %rshl, 8
+    %n57 = cne i8 %xshl8, -120
+    jnz %n57, @f57, @g57
+@f57:
+    ret i64 57
+@g57:
+    %xshl9 = extract vec<i8, 32> %rshl, 9
+    %n58 = cne i8 %xshl9, 0
+    jnz %n58, @f58, @g58
+@f58:
+    ret i64 58
+@g58:
+    %xshl10 = extract vec<i8, 32> %rshl, 10
+    %n59 = cne i8 %xshl10, 0
+    jnz %n59, @f59, @g59
+@f59:
+    ret i64 59
+@g59:
+    %xshl11 = extract vec<i8, 32> %rshl, 11
+    %n60 = cne i8 %xshl11, -128
+    jnz %n60, @f60, @g60
+@f60:
+    ret i64 60
+@g60:
+    %xshl12 = extract vec<i8, 32> %rshl, 12
+    %n61 = cne i8 %xshl12, 0
+    jnz %n61, @f61, @g61
+@f61:
+    ret i64 61
+@g61:
+    %xshl13 = extract vec<i8, 32> %rshl, 13
+    %n62 = cne i8 %xshl13, 0
+    jnz %n62, @f62, @g62
+@f62:
+    ret i64 62
+@g62:
+    %xshl14 = extract vec<i8, 32> %rshl, 14
+    %n63 = cne i8 %xshl14, 0
+    jnz %n63, @f63, @g63
+@f63:
+    ret i64 63
+@g63:
+    %xshl15 = extract vec<i8, 32> %rshl, 15
+    %n64 = cne i8 %xshl15, -114
+    jnz %n64, @f64, @g64
+@f64:
+    ret i64 64
+@g64:
+    %xshl16 = extract vec<i8, 32> %rshl, 16
+    %n65 = cne i8 %xshl16, -2
+    jnz %n65, @f65, @g65
+@f65:
+    ret i64 65
+@g65:
+    %xshl17 = extract vec<i8, 32> %rshl, 17
+    %n66 = cne i8 %xshl17, -1
+    jnz %n66, @f66, @g66
+@f66:
+    ret i64 66
+@g66:
+    %xshl18 = extract vec<i8, 32> %rshl, 18
+    %n67 = cne i8 %xshl18, -128
+    jnz %n67, @f67, @g67
+@f67:
+    ret i64 67
+@g67:
+    %xshl19 = extract vec<i8, 32> %rshl, 19
+    %n68 = cne i8 %xshl19, -2
+    jnz %n68, @f68, @g68
+@f68:
+    ret i64 68
+@g68:
+    %xshl20 = extract vec<i8, 32> %rshl, 20
+    %n69 = cne i8 %xshl20, -128
+    jnz %n69, @f69, @g69
+@f69:
+    ret i64 69
+@g69:
+    %xshl21 = extract vec<i8, 32> %rshl, 21
+    %n70 = cne i8 %xshl21, 127
+    jnz %n70, @f70, @g70
+@f70:
+    ret i64 70
+@g70:
+    %xshl22 = extract vec<i8, 32> %rshl, 22
+    %n71 = cne i8 %xshl22, -124
+    jnz %n71, @f71, @g71
+@f71:
+    ret i64 71
+@g71:
+    %xshl23 = extract vec<i8, 32> %rshl, 23
+    %n72 = cne i8 %xshl23, -128
+    jnz %n72, @f72, @g72
+@f72:
+    ret i64 72
+@g72:
+    %xshl24 = extract vec<i8, 32> %rshl, 24
+    %n73 = cne i8 %xshl24, 104
+    jnz %n73, @f73, @g73
+@f73:
+    ret i64 73
+@g73:
+    %xshl25 = extract vec<i8, 32> %rshl, 25
+    %n74 = cne i8 %xshl25, -2
+    jnz %n74, @f74, @g74
+@f74:
+    ret i64 74
+@g74:
+    %xshl26 = extract vec<i8, 32> %rshl, 26
+    %n75 = cne i8 %xshl26, -2
+    jnz %n75, @f75, @g75
+@f75:
+    ret i64 75
+@g75:
+    %xshl27 = extract vec<i8, 32> %rshl, 27
+    %n76 = cne i8 %xshl27, 127
+    jnz %n76, @f76, @g76
+@f76:
+    ret i64 76
+@g76:
+    %xshl28 = extract vec<i8, 32> %rshl, 28
+    %n77 = cne i8 %xshl28, -119
+    jnz %n77, @f77, @g77
+@f77:
+    ret i64 77
+@g77:
+    %xshl29 = extract vec<i8, 32> %rshl, 29
+    %n78 = cne i8 %xshl29, -128
+    jnz %n78, @f78, @g78
+@f78:
+    ret i64 78
+@g78:
+    %xshl30 = extract vec<i8, 32> %rshl, 30
+    %n79 = cne i8 %xshl30, -16
+    jnz %n79, @f79, @g79
+@f79:
+    ret i64 79
+@g79:
+    %xshl31 = extract vec<i8, 32> %rshl, 31
+    %n80 = cne i8 %xshl31, 0
+    jnz %n80, @f80, @g80
+@f80:
+    ret i64 80
+@g80:
+    %rshr = shr vec<i8, 32> %a32, %c32
+    %xshr0 = extract vec<i8, 32> %rshr, 0
+    %n81 = cne i8 %xshr0, 64
+    jnz %n81, @f81, @g81
+@f81:
+    ret i64 81
+@g81:
+    %xshr1 = extract vec<i8, 32> %rshr, 1
+    %n82 = cne i8 %xshr1, 2
+    jnz %n82, @f82, @g82
+@f82:
+    ret i64 82
+@g82:
+    %xshr2 = extract vec<i8, 32> %rshr, 2
+    %n83 = cne i8 %xshr2, -1
+    jnz %n83, @f83, @g83
+@f83:
+    ret i64 83
+@g83:
+    %xshr3 = extract vec<i8, 32> %rshr, 3
+    %n84 = cne i8 %xshr3, -128
+    jnz %n84, @f84, @g84
+@f84:
+    ret i64 84
+@g84:
+    %xshr4 = extract vec<i8, 32> %rshr, 4
+    %n85 = cne i8 %xshr4, 0
+    jnz %n85, @f85, @g85
+@f85:
+    ret i64 85
+@g85:
+    %xshr5 = extract vec<i8, 32> %rshr, 5
+    %n86 = cne i8 %xshr5, -100
+    jnz %n86, @f86, @g86
+@f86:
+    ret i64 86
+@g86:
+    %xshr6 = extract vec<i8, 32> %rshr, 6
+    %n87 = cne i8 %xshr6, 63
+    jnz %n87, @f87, @g87
+@f87:
+    ret i64 87
+@g87:
+    %xshr7 = extract vec<i8, 32> %rshr, 7
+    %n88 = cne i8 %xshr7, 64
+    jnz %n88, @f88, @g88
+@f88:
+    ret i64 88
+@g88:
+    %xshr8 = extract vec<i8, 32> %rshr, 8
+    %n89 = cne i8 %xshr8, -120
+    jnz %n89, @f89, @g89
+@f89:
+    ret i64 89
+@g89:
+    %xshr9 = extract vec<i8, 32> %rshr, 9
+    %n90 = cne i8 %xshr9, 0
+    jnz %n90, @f90, @g90
+@f90:
+    ret i64 90
+@g90:
+    %xshr10 = extract vec<i8, 32> %rshr, 10
+    %n91 = cne i8 %xshr10, 64
+    jnz %n91, @f91, @g91
+@f91:
+    ret i64 91
+@g91:
+    %xshr11 = extract vec<i8, 32> %rshr, 11
+    %n92 = cne i8 %xshr11, 0
+    jnz %n92, @f92, @g92
+@f92:
+    ret i64 92
+@g92:
+    %xshr12 = extract vec<i8, 32> %rshr, 12
+    %n93 = cne i8 %xshr12, 1
+    jnz %n93, @f93, @g93
+@f93:
+    ret i64 93
+@g93:
+    %xshr13 = extract vec<i8, 32> %rshr, 13
+    %n94 = cne i8 %xshr13, 16
+    jnz %n94, @f94, @g94
+@f94:
+    ret i64 94
+@g94:
+    %xshr14 = extract vec<i8, 32> %rshr, 14
+    %n95 = cne i8 %xshr14, 1
+    jnz %n95, @f95, @g95
+@f95:
+    ret i64 95
+@g95:
+    %xshr15 = extract vec<i8, 32> %rshr, 15
+    %n96 = cne i8 %xshr15, 35
+    jnz %n96, @f96, @g96
+@f96:
+    ret i64 96
+@g96:
+    %xshr16 = extract vec<i8, 32> %rshr, 16
+    %n97 = cne i8 %xshr16, 63
+    jnz %n97, @f97, @g97
+@f97:
+    ret i64 97
+@g97:
+    %xshr17 = extract vec<i8, 32> %rshr, 17
+    %n98 = cne i8 %xshr17, -1
+    jnz %n98, @f98, @g98
+@f98:
+    ret i64 98
+@g98:
+    %xshr18 = extract vec<i8, 32> %rshr, 18
+    %n99 = cne i8 %xshr18, -128
+    jnz %n99, @f99, @g99
+@f99:
+    ret i64 99
+@g99:
+    %xshr19 = extract vec<i8, 32> %rshr, 19
+    %n100 = cne i8 %xshr19, 63
+    jnz %n100, @f100, @g100
+@f100:
+    ret i64 100
+@g100:
+    %xshr20 = extract vec<i8, 32> %rshr, 20
+    %n101 = cne i8 %xshr20, -128
+    jnz %n101, @f101, @g101
+@f101:
+    ret i64 101
+@g101:
+    %xshr21 = extract vec<i8, 32> %rshr, 21
+    %n102 = cne i8 %xshr21, 127
+    jnz %n102, @f102, @g102
+@f102:
+    ret i64 102
+@g102:
+    %xshr22 = extract vec<i8, 32> %rshr, 22
+    %n103 = cne i8 %xshr22, 33
+    jnz %n103, @f103, @g103
+@f103:
+    ret i64 103
+@g103:
+    %xshr23 = extract vec<i8, 32> %rshr, 23
+    %n104 = cne i8 %xshr23, 1
+    jnz %n104, @f104, @g104
+@f104:
+    ret i64 104
+@g104:
+    %xshr24 = extract vec<i8, 32> %rshr, 24
+    %n105 = cne i8 %xshr24, 90
+    jnz %n105, @f105, @g105
+@f105:
+    ret i64 105
+@g105:
+    %xshr25 = extract vec<i8, 32> %rshr, 25
+    %n106 = cne i8 %xshr25, 127
+    jnz %n106, @f106, @g106
+@f106:
+    ret i64 106
+@g106:
+    %xshr26 = extract vec<i8, 32> %rshr, 26
+    %n107 = cne i8 %xshr26, 127
+    jnz %n107, @f107, @g107
+@f107:
+    ret i64 107
+@g107:
+    %xshr27 = extract vec<i8, 32> %rshr, 27
+    %n108 = cne i8 %xshr27, 127
+    jnz %n108, @f108, @g108
+@f108:
+    ret i64 108
+@g108:
+    %xshr28 = extract vec<i8, 32> %rshr, 28
+    %n109 = cne i8 %xshr28, -119
+    jnz %n109, @f109, @g109
+@f109:
+    ret i64 109
+@g109:
+    %xshr29 = extract vec<i8, 32> %rshr, 29
+    %n110 = cne i8 %xshr29, -128
+    jnz %n110, @f110, @g110
+@f110:
+    ret i64 110
+@g110:
+    %xshr30 = extract vec<i8, 32> %rshr, 30
+    %n111 = cne i8 %xshr30, 7
+    jnz %n111, @f111, @g111
+@f111:
+    ret i64 111
+@g111:
+    %xshr31 = extract vec<i8, 32> %rshr, 31
+    %n112 = cne i8 %xshr31, 1
+    jnz %n112, @f112, @g112
+@f112:
+    ret i64 112
+@g112:
+    %rsar = sar vec<i8, 32> %a32, %c32
+    %xsar0 = extract vec<i8, 32> %rsar, 0
+    %n113 = cne i8 %xsar0, -64
+    jnz %n113, @f113, @g113
+@f113:
+    ret i64 113
+@g113:
+    %xsar1 = extract vec<i8, 32> %rsar, 1
+    %n114 = cne i8 %xsar1, -2
+    jnz %n114, @f114, @g114
+@f114:
+    ret i64 114
+@g114:
+    %xsar2 = extract vec<i8, 32> %rsar, 2
+    %n115 = cne i8 %xsar2, -1
+    jnz %n115, @f115, @g115
+@f115:
+    ret i64 115
+@g115:
+    %xsar3 = extract vec<i8, 32> %rsar, 3
+    %n116 = cne i8 %xsar3, -128
+    jnz %n116, @f116, @g116
+@f116:
+    ret i64 116
+@g116:
+    %xsar4 = extract vec<i8, 32> %rsar, 4
+    %n117 = cne i8 %xsar4, 0
+    jnz %n117, @f117, @g117
+@f117:
+    ret i64 117
+@g117:
+    %xsar5 = extract vec<i8, 32> %rsar, 5
+    %n118 = cne i8 %xsar5, -100
+    jnz %n118, @f118, @g118
+@f118:
+    ret i64 118
+@g118:
+    %xsar6 = extract vec<i8, 32> %rsar, 6
+    %n119 = cne i8 %xsar6, 63
+    jnz %n119, @f119, @g119
+@f119:
+    ret i64 119
+@g119:
+    %xsar7 = extract vec<i8, 32> %rsar, 7
+    %n120 = cne i8 %xsar7, -64
+    jnz %n120, @f120, @g120
+@f120:
+    ret i64 120
+@g120:
+    %xsar8 = extract vec<i8, 32> %rsar, 8
+    %n121 = cne i8 %xsar8, -120
+    jnz %n121, @f121, @g121
+@f121:
+    ret i64 121
+@g121:
+    %xsar9 = extract vec<i8, 32> %rsar, 9
+    %n122 = cne i8 %xsar9, 0
+    jnz %n122, @f122, @g122
+@f122:
+    ret i64 122
+@g122:
+    %xsar10 = extract vec<i8, 32> %rsar, 10
+    %n123 = cne i8 %xsar10, -64
+    jnz %n123, @f123, @g123
+@f123:
+    ret i64 123
+@g123:
+    %xsar11 = extract vec<i8, 32> %rsar, 11
+    %n124 = cne i8 %xsar11, 0
+    jnz %n124, @f124, @g124
+@f124:
+    ret i64 124
+@g124:
+    %xsar12 = extract vec<i8, 32> %rsar, 12
+    %n125 = cne i8 %xsar12, -1
+    jnz %n125, @f125, @g125
+@f125:
+    ret i64 125
+@g125:
+    %xsar13 = extract vec<i8, 32> %rsar, 13
+    %n126 = cne i8 %xsar13, -16
+    jnz %n126, @f126, @g126
+@f126:
+    ret i64 126
+@g126:
+    %xsar14 = extract vec<i8, 32> %rsar, 14
+    %n127 = cne i8 %xsar14, -1
+    jnz %n127, @f127, @g127
+@f127:
+    ret i64 127
+@g127:
+    %xsar15 = extract vec<i8, 32> %rsar, 15
+    %n128 = cne i8 %xsar15, 35
+    jnz %n128, @f128, @g128
+@f128:
+    ret i64 128
+@g128:
+    %xsar16 = extract vec<i8, 32> %rsar, 16
+    %n129 = cne i8 %xsar16, 63
+    jnz %n129, @f129, @g129
+@f129:
+    ret i64 129
+@g129:
+    %xsar17 = extract vec<i8, 32> %rsar, 17
+    %n130 = cne i8 %xsar17, -1
+    jnz %n130, @f130, @g130
+@f130:
+    ret i64 130
+@g130:
+    %xsar18 = extract vec<i8, 32> %rsar, 18
+    %n131 = cne i8 %xsar18, -128
+    jnz %n131, @f131, @g131
+@f131:
+    ret i64 131
+@g131:
+    %xsar19 = extract vec<i8, 32> %rsar, 19
+    %n132 = cne i8 %xsar19, 63
+    jnz %n132, @f132, @g132
+@f132:
+    ret i64 132
+@g132:
+    %xsar20 = extract vec<i8, 32> %rsar, 20
+    %n133 = cne i8 %xsar20, -128
+    jnz %n133, @f133, @g133
+@f133:
+    ret i64 133
+@g133:
+    %xsar21 = extract vec<i8, 32> %rsar, 21
+    %n134 = cne i8 %xsar21, 127
+    jnz %n134, @f134, @g134
+@f134:
+    ret i64 134
+@g134:
+    %xsar22 = extract vec<i8, 32> %rsar, 22
+    %n135 = cne i8 %xsar22, 33
+    jnz %n135, @f135, @g135
+@f135:
+    ret i64 135
+@g135:
+    %xsar23 = extract vec<i8, 32> %rsar, 23
+    %n136 = cne i8 %xsar23, -1
+    jnz %n136, @f136, @g136
+@f136:
+    ret i64 136
+@g136:
+    %xsar24 = extract vec<i8, 32> %rsar, 24
+    %n137 = cne i8 %xsar24, -38
+    jnz %n137, @f137, @g137
+@f137:
+    ret i64 137
+@g137:
+    %xsar25 = extract vec<i8, 32> %rsar, 25
+    %n138 = cne i8 %xsar25, -1
+    jnz %n138, @f138, @g138
+@f138:
+    ret i64 138
+@g138:
+    %xsar26 = extract vec<i8, 32> %rsar, 26
+    %n139 = cne i8 %xsar26, -1
+    jnz %n139, @f139, @g139
+@f139:
+    ret i64 139
+@g139:
+    %xsar27 = extract vec<i8, 32> %rsar, 27
+    %n140 = cne i8 %xsar27, 127
+    jnz %n140, @f140, @g140
+@f140:
+    ret i64 140
+@g140:
+    %xsar28 = extract vec<i8, 32> %rsar, 28
+    %n141 = cne i8 %xsar28, -119
+    jnz %n141, @f141, @g141
+@f141:
+    ret i64 141
+@g141:
+    %xsar29 = extract vec<i8, 32> %rsar, 29
+    %n142 = cne i8 %xsar29, -128
+    jnz %n142, @f142, @g142
+@f142:
+    ret i64 142
+@g142:
+    %xsar30 = extract vec<i8, 32> %rsar, 30
+    %n143 = cne i8 %xsar30, 7
+    jnz %n143, @f143, @g143
+@f143:
+    ret i64 143
+@g143:
+    %xsar31 = extract vec<i8, 32> %rsar, 31
+    %n144 = cne i8 %xsar31, -1
+    jnz %n144, @f144, @g144
+@f144:
+    ret i64 144
+@g144:
+    ret i64 0
+}
+func i64 @s_u8_16() {
+@entry:
+    %a0 = splat vec<u8, 16> 0
+    %a1 = insert vec<u8, 16> %a0, 1, 0
+    %a2 = insert vec<u8, 16> %a1, 30, 1
+    %a3 = insert vec<u8, 16> %a2, 1, 2
+    %a4 = insert vec<u8, 16> %a3, 1, 3
+    %a5 = insert vec<u8, 16> %a4, 0, 4
+    %a6 = insert vec<u8, 16> %a5, 24, 5
+    %a7 = insert vec<u8, 16> %a6, 76, 6
+    %a8 = insert vec<u8, 16> %a7, 0, 7
+    %a9 = insert vec<u8, 16> %a8, 0, 8
+    %a10 = insert vec<u8, 16> %a9, 0, 9
+    %a11 = insert vec<u8, 16> %a10, 255, 10
+    %a12 = insert vec<u8, 16> %a11, 1, 11
+    %a13 = insert vec<u8, 16> %a12, 255, 12
+    %a14 = insert vec<u8, 16> %a13, 0, 13
+    %a15 = insert vec<u8, 16> %a14, 23, 14
+    %a16 = insert vec<u8, 16> %a15, 255, 15
+    %c0 = splat vec<u8, 16> 0
+    %c1 = insert vec<u8, 16> %c0, 1, 0
+    %c2 = insert vec<u8, 16> %c1, 9, 1
+    %c3 = insert vec<u8, 16> %c2, 7, 2
+    %c4 = insert vec<u8, 16> %c3, 1, 3
+    %c5 = insert vec<u8, 16> %c4, 8, 4
+    %c6 = insert vec<u8, 16> %c5, 8, 5
+    %c7 = insert vec<u8, 16> %c6, 8, 6
+    %c8 = insert vec<u8, 16> %c7, 1, 7
+    %c9 = insert vec<u8, 16> %c8, 12, 8
+    %c10 = insert vec<u8, 16> %c9, 1, 9
+    %c11 = insert vec<u8, 16> %c10, 19, 10
+    %c12 = insert vec<u8, 16> %c11, 7, 11
+    %c13 = insert vec<u8, 16> %c12, 20, 12
+    %c14 = insert vec<u8, 16> %c13, 7, 13
+    %c15 = insert vec<u8, 16> %c14, 8, 14
+    %c16 = insert vec<u8, 16> %c15, 9, 15
+    %rshl = shl vec<u8, 16> %a16, %c16
+    %xshl0 = extract vec<u8, 16> %rshl, 0
+    %n145 = cne u8 %xshl0, 2
+    jnz %n145, @f145, @g145
+@f145:
+    ret i64 145
+@g145:
+    %xshl1 = extract vec<u8, 16> %rshl, 1
+    %n146 = cne u8 %xshl1, 60
+    jnz %n146, @f146, @g146
+@f146:
+    ret i64 146
+@g146:
+    %xshl2 = extract vec<u8, 16> %rshl, 2
+    %n147 = cne u8 %xshl2, 128
+    jnz %n147, @f147, @g147
+@f147:
+    ret i64 147
+@g147:
+    %xshl3 = extract vec<u8, 16> %rshl, 3
+    %n148 = cne u8 %xshl3, 2
+    jnz %n148, @f148, @g148
+@f148:
+    ret i64 148
+@g148:
+    %xshl4 = extract vec<u8, 16> %rshl, 4
+    %n149 = cne u8 %xshl4, 0
+    jnz %n149, @f149, @g149
+@f149:
+    ret i64 149
+@g149:
+    %xshl5 = extract vec<u8, 16> %rshl, 5
+    %n150 = cne u8 %xshl5, 24
+    jnz %n150, @f150, @g150
+@f150:
+    ret i64 150
+@g150:
+    %xshl6 = extract vec<u8, 16> %rshl, 6
+    %n151 = cne u8 %xshl6, 76
+    jnz %n151, @f151, @g151
+@f151:
+    ret i64 151
+@g151:
+    %xshl7 = extract vec<u8, 16> %rshl, 7
+    %n152 = cne u8 %xshl7, 0
+    jnz %n152, @f152, @g152
+@f152:
+    ret i64 152
+@g152:
+    %xshl8 = extract vec<u8, 16> %rshl, 8
+    %n153 = cne u8 %xshl8, 0
+    jnz %n153, @f153, @g153
+@f153:
+    ret i64 153
+@g153:
+    %xshl9 = extract vec<u8, 16> %rshl, 9
+    %n154 = cne u8 %xshl9, 0
+    jnz %n154, @f154, @g154
+@f154:
+    ret i64 154
+@g154:
+    %xshl10 = extract vec<u8, 16> %rshl, 10
+    %n155 = cne u8 %xshl10, 248
+    jnz %n155, @f155, @g155
+@f155:
+    ret i64 155
+@g155:
+    %xshl11 = extract vec<u8, 16> %rshl, 11
+    %n156 = cne u8 %xshl11, 128
+    jnz %n156, @f156, @g156
+@f156:
+    ret i64 156
+@g156:
+    %xshl12 = extract vec<u8, 16> %rshl, 12
+    %n157 = cne u8 %xshl12, 240
+    jnz %n157, @f157, @g157
+@f157:
+    ret i64 157
+@g157:
+    %xshl13 = extract vec<u8, 16> %rshl, 13
+    %n158 = cne u8 %xshl13, 0
+    jnz %n158, @f158, @g158
+@f158:
+    ret i64 158
+@g158:
+    %xshl14 = extract vec<u8, 16> %rshl, 14
+    %n159 = cne u8 %xshl14, 23
+    jnz %n159, @f159, @g159
+@f159:
+    ret i64 159
+@g159:
+    %xshl15 = extract vec<u8, 16> %rshl, 15
+    %n160 = cne u8 %xshl15, 254
+    jnz %n160, @f160, @g160
+@f160:
+    ret i64 160
+@g160:
+    %rshr = shr vec<u8, 16> %a16, %c16
+    %xshr0 = extract vec<u8, 16> %rshr, 0
+    %n161 = cne u8 %xshr0, 0
+    jnz %n161, @f161, @g161
+@f161:
+    ret i64 161
+@g161:
+    %xshr1 = extract vec<u8, 16> %rshr, 1
+    %n162 = cne u8 %xshr1, 15
+    jnz %n162, @f162, @g162
+@f162:
+    ret i64 162
+@g162:
+    %xshr2 = extract vec<u8, 16> %rshr, 2
+    %n163 = cne u8 %xshr2, 0
+    jnz %n163, @f163, @g163
+@f163:
+    ret i64 163
+@g163:
+    %xshr3 = extract vec<u8, 16> %rshr, 3
+    %n164 = cne u8 %xshr3, 0
+    jnz %n164, @f164, @g164
+@f164:
+    ret i64 164
+@g164:
+    %xshr4 = extract vec<u8, 16> %rshr, 4
+    %n165 = cne u8 %xshr4, 0
+    jnz %n165, @f165, @g165
+@f165:
+    ret i64 165
+@g165:
+    %xshr5 = extract vec<u8, 16> %rshr, 5
+    %n166 = cne u8 %xshr5, 24
+    jnz %n166, @f166, @g166
+@f166:
+    ret i64 166
+@g166:
+    %xshr6 = extract vec<u8, 16> %rshr, 6
+    %n167 = cne u8 %xshr6, 76
+    jnz %n167, @f167, @g167
+@f167:
+    ret i64 167
+@g167:
+    %xshr7 = extract vec<u8, 16> %rshr, 7
+    %n168 = cne u8 %xshr7, 0
+    jnz %n168, @f168, @g168
+@f168:
+    ret i64 168
+@g168:
+    %xshr8 = extract vec<u8, 16> %rshr, 8
+    %n169 = cne u8 %xshr8, 0
+    jnz %n169, @f169, @g169
+@f169:
+    ret i64 169
+@g169:
+    %xshr9 = extract vec<u8, 16> %rshr, 9
+    %n170 = cne u8 %xshr9, 0
+    jnz %n170, @f170, @g170
+@f170:
+    ret i64 170
+@g170:
+    %xshr10 = extract vec<u8, 16> %rshr, 10
+    %n171 = cne u8 %xshr10, 31
+    jnz %n171, @f171, @g171
+@f171:
+    ret i64 171
+@g171:
+    %xshr11 = extract vec<u8, 16> %rshr, 11
+    %n172 = cne u8 %xshr11, 0
+    jnz %n172, @f172, @g172
+@f172:
+    ret i64 172
+@g172:
+    %xshr12 = extract vec<u8, 16> %rshr, 12
+    %n173 = cne u8 %xshr12, 15
+    jnz %n173, @f173, @g173
+@f173:
+    ret i64 173
+@g173:
+    %xshr13 = extract vec<u8, 16> %rshr, 13
+    %n174 = cne u8 %xshr13, 0
+    jnz %n174, @f174, @g174
+@f174:
+    ret i64 174
+@g174:
+    %xshr14 = extract vec<u8, 16> %rshr, 14
+    %n175 = cne u8 %xshr14, 23
+    jnz %n175, @f175, @g175
+@f175:
+    ret i64 175
+@g175:
+    %xshr15 = extract vec<u8, 16> %rshr, 15
+    %n176 = cne u8 %xshr15, 127
+    jnz %n176, @f176, @g176
+@f176:
+    ret i64 176
+@g176:
+    %rsar = sar vec<u8, 16> %a16, %c16
+    %xsar0 = extract vec<u8, 16> %rsar, 0
+    %n177 = cne u8 %xsar0, 0
+    jnz %n177, @f177, @g177
+@f177:
+    ret i64 177
+@g177:
+    %xsar1 = extract vec<u8, 16> %rsar, 1
+    %n178 = cne u8 %xsar1, 15
+    jnz %n178, @f178, @g178
+@f178:
+    ret i64 178
+@g178:
+    %xsar2 = extract vec<u8, 16> %rsar, 2
+    %n179 = cne u8 %xsar2, 0
+    jnz %n179, @f179, @g179
+@f179:
+    ret i64 179
+@g179:
+    %xsar3 = extract vec<u8, 16> %rsar, 3
+    %n180 = cne u8 %xsar3, 0
+    jnz %n180, @f180, @g180
+@f180:
+    ret i64 180
+@g180:
+    %xsar4 = extract vec<u8, 16> %rsar, 4
+    %n181 = cne u8 %xsar4, 0
+    jnz %n181, @f181, @g181
+@f181:
+    ret i64 181
+@g181:
+    %xsar5 = extract vec<u8, 16> %rsar, 5
+    %n182 = cne u8 %xsar5, 24
+    jnz %n182, @f182, @g182
+@f182:
+    ret i64 182
+@g182:
+    %xsar6 = extract vec<u8, 16> %rsar, 6
+    %n183 = cne u8 %xsar6, 76
+    jnz %n183, @f183, @g183
+@f183:
+    ret i64 183
+@g183:
+    %xsar7 = extract vec<u8, 16> %rsar, 7
+    %n184 = cne u8 %xsar7, 0
+    jnz %n184, @f184, @g184
+@f184:
+    ret i64 184
+@g184:
+    %xsar8 = extract vec<u8, 16> %rsar, 8
+    %n185 = cne u8 %xsar8, 0
+    jnz %n185, @f185, @g185
+@f185:
+    ret i64 185
+@g185:
+    %xsar9 = extract vec<u8, 16> %rsar, 9
+    %n186 = cne u8 %xsar9, 0
+    jnz %n186, @f186, @g186
+@f186:
+    ret i64 186
+@g186:
+    %xsar10 = extract vec<u8, 16> %rsar, 10
+    %n187 = cne u8 %xsar10, 255
+    jnz %n187, @f187, @g187
+@f187:
+    ret i64 187
+@g187:
+    %xsar11 = extract vec<u8, 16> %rsar, 11
+    %n188 = cne u8 %xsar11, 0
+    jnz %n188, @f188, @g188
+@f188:
+    ret i64 188
+@g188:
+    %xsar12 = extract vec<u8, 16> %rsar, 12
+    %n189 = cne u8 %xsar12, 255
+    jnz %n189, @f189, @g189
+@f189:
+    ret i64 189
+@g189:
+    %xsar13 = extract vec<u8, 16> %rsar, 13
+    %n190 = cne u8 %xsar13, 0
+    jnz %n190, @f190, @g190
+@f190:
+    ret i64 190
+@g190:
+    %xsar14 = extract vec<u8, 16> %rsar, 14
+    %n191 = cne u8 %xsar14, 23
+    jnz %n191, @f191, @g191
+@f191:
+    ret i64 191
+@g191:
+    %xsar15 = extract vec<u8, 16> %rsar, 15
+    %n192 = cne u8 %xsar15, 255
+    jnz %n192, @f192, @g192
+@f192:
+    ret i64 192
+@g192:
+    ret i64 0
+}
+func i64 @s_u8_32() {
+@entry:
+    %a0 = splat vec<u8, 32> 0
+    %a1 = insert vec<u8, 32> %a0, 255, 0
+    %a2 = insert vec<u8, 32> %a1, 1, 1
+    %a3 = insert vec<u8, 32> %a2, 255, 2
+    %a4 = insert vec<u8, 32> %a3, 255, 3
+    %a5 = insert vec<u8, 32> %a4, 135, 4
+    %a6 = insert vec<u8, 32> %a5, 1, 5
+    %a7 = insert vec<u8, 32> %a6, 255, 6
+    %a8 = insert vec<u8, 32> %a7, 48, 7
+    %a9 = insert vec<u8, 32> %a8, 1, 8
+    %a10 = insert vec<u8, 32> %a9, 255, 9
+    %a11 = insert vec<u8, 32> %a10, 1, 10
+    %a12 = insert vec<u8, 32> %a11, 214, 11
+    %a13 = insert vec<u8, 32> %a12, 216, 12
+    %a14 = insert vec<u8, 32> %a13, 52, 13
+    %a15 = insert vec<u8, 32> %a14, 182, 14
+    %a16 = insert vec<u8, 32> %a15, 250, 15
+    %a17 = insert vec<u8, 32> %a16, 86, 16
+    %a18 = insert vec<u8, 32> %a17, 198, 17
+    %a19 = insert vec<u8, 32> %a18, 0, 18
+    %a20 = insert vec<u8, 32> %a19, 1, 19
+    %a21 = insert vec<u8, 32> %a20, 224, 20
+    %a22 = insert vec<u8, 32> %a21, 0, 21
+    %a23 = insert vec<u8, 32> %a22, 1, 22
+    %a24 = insert vec<u8, 32> %a23, 1, 23
+    %a25 = insert vec<u8, 32> %a24, 1, 24
+    %a26 = insert vec<u8, 32> %a25, 255, 25
+    %a27 = insert vec<u8, 32> %a26, 63, 26
+    %a28 = insert vec<u8, 32> %a27, 255, 27
+    %a29 = insert vec<u8, 32> %a28, 24, 28
+    %a30 = insert vec<u8, 32> %a29, 1, 29
+    %a31 = insert vec<u8, 32> %a30, 0, 30
+    %a32 = insert vec<u8, 32> %a31, 255, 31
+    %c0 = splat vec<u8, 32> 0
+    %c1 = insert vec<u8, 32> %c0, 7, 0
+    %c2 = insert vec<u8, 32> %c1, 13, 1
+    %c3 = insert vec<u8, 32> %c2, 8, 2
+    %c4 = insert vec<u8, 32> %c3, 0, 3
+    %c5 = insert vec<u8, 32> %c4, 16, 4
+    %c6 = insert vec<u8, 32> %c5, 1, 5
+    %c7 = insert vec<u8, 32> %c6, 6, 6
+    %c8 = insert vec<u8, 32> %c7, 9, 7
+    %c9 = insert vec<u8, 32> %c8, 8, 8
+    %c10 = insert vec<u8, 32> %c9, 9, 9
+    %c11 = insert vec<u8, 32> %c10, 0, 10
+    %c12 = insert vec<u8, 32> %c11, 0, 11
+    %c13 = insert vec<u8, 32> %c12, 1, 12
+    %c14 = insert vec<u8, 32> %c13, 8, 13
+    %c15 = insert vec<u8, 32> %c14, 7, 14
+    %c16 = insert vec<u8, 32> %c15, 9, 15
+    %c17 = insert vec<u8, 32> %c16, 1, 16
+    %c18 = insert vec<u8, 32> %c17, 7, 17
+    %c19 = insert vec<u8, 32> %c18, 1, 18
+    %c20 = insert vec<u8, 32> %c19, 18, 19
+    %c21 = insert vec<u8, 32> %c20, 1, 20
+    %c22 = insert vec<u8, 32> %c21, 18, 21
+    %c23 = insert vec<u8, 32> %c22, 1, 22
+    %c24 = insert vec<u8, 32> %c23, 1, 23
+    %c25 = insert vec<u8, 32> %c24, 7, 24
+    %c26 = insert vec<u8, 32> %c25, 0, 25
+    %c27 = insert vec<u8, 32> %c26, 9, 26
+    %c28 = insert vec<u8, 32> %c27, 9, 27
+    %c29 = insert vec<u8, 32> %c28, 7, 28
+    %c30 = insert vec<u8, 32> %c29, 8, 29
+    %c31 = insert vec<u8, 32> %c30, 1, 30
+    %c32 = insert vec<u8, 32> %c31, 9, 31
+    %rshl = shl vec<u8, 32> %a32, %c32
+    %xshl0 = extract vec<u8, 32> %rshl, 0
+    %n193 = cne u8 %xshl0, 128
+    jnz %n193, @f193, @g193
+@f193:
+    ret i64 193
+@g193:
+    %xshl1 = extract vec<u8, 32> %rshl, 1
+    %n194 = cne u8 %xshl1, 32
+    jnz %n194, @f194, @g194
+@f194:
+    ret i64 194
+@g194:
+    %xshl2 = extract vec<u8, 32> %rshl, 2
+    %n195 = cne u8 %xshl2, 255
+    jnz %n195, @f195, @g195
+@f195:
+    ret i64 195
+@g195:
+    %xshl3 = extract vec<u8, 32> %rshl, 3
+    %n196 = cne u8 %xshl3, 255
+    jnz %n196, @f196, @g196
+@f196:
+    ret i64 196
+@g196:
+    %xshl4 = extract vec<u8, 32> %rshl, 4
+    %n197 = cne u8 %xshl4, 135
+    jnz %n197, @f197, @g197
+@f197:
+    ret i64 197
+@g197:
+    %xshl5 = extract vec<u8, 32> %rshl, 5
+    %n198 = cne u8 %xshl5, 2
+    jnz %n198, @f198, @g198
+@f198:
+    ret i64 198
+@g198:
+    %xshl6 = extract vec<u8, 32> %rshl, 6
+    %n199 = cne u8 %xshl6, 192
+    jnz %n199, @f199, @g199
+@f199:
+    ret i64 199
+@g199:
+    %xshl7 = extract vec<u8, 32> %rshl, 7
+    %n200 = cne u8 %xshl7, 96
+    jnz %n200, @f200, @g200
+@f200:
+    ret i64 200
+@g200:
+    %xshl8 = extract vec<u8, 32> %rshl, 8
+    %n201 = cne u8 %xshl8, 1
+    jnz %n201, @f201, @g201
+@f201:
+    ret i64 201
+@g201:
+    %xshl9 = extract vec<u8, 32> %rshl, 9
+    %n202 = cne u8 %xshl9, 254
+    jnz %n202, @f202, @g202
+@f202:
+    ret i64 202
+@g202:
+    %xshl10 = extract vec<u8, 32> %rshl, 10
+    %n203 = cne u8 %xshl10, 1
+    jnz %n203, @f203, @g203
+@f203:
+    ret i64 203
+@g203:
+    %xshl11 = extract vec<u8, 32> %rshl, 11
+    %n204 = cne u8 %xshl11, 214
+    jnz %n204, @f204, @g204
+@f204:
+    ret i64 204
+@g204:
+    %xshl12 = extract vec<u8, 32> %rshl, 12
+    %n205 = cne u8 %xshl12, 176
+    jnz %n205, @f205, @g205
+@f205:
+    ret i64 205
+@g205:
+    %xshl13 = extract vec<u8, 32> %rshl, 13
+    %n206 = cne u8 %xshl13, 52
+    jnz %n206, @f206, @g206
+@f206:
+    ret i64 206
+@g206:
+    %xshl14 = extract vec<u8, 32> %rshl, 14
+    %n207 = cne u8 %xshl14, 0
+    jnz %n207, @f207, @g207
+@f207:
+    ret i64 207
+@g207:
+    %xshl15 = extract vec<u8, 32> %rshl, 15
+    %n208 = cne u8 %xshl15, 244
+    jnz %n208, @f208, @g208
+@f208:
+    ret i64 208
+@g208:
+    %xshl16 = extract vec<u8, 32> %rshl, 16
+    %n209 = cne u8 %xshl16, 172
+    jnz %n209, @f209, @g209
+@f209:
+    ret i64 209
+@g209:
+    %xshl17 = extract vec<u8, 32> %rshl, 17
+    %n210 = cne u8 %xshl17, 0
+    jnz %n210, @f210, @g210
+@f210:
+    ret i64 210
+@g210:
+    %xshl18 = extract vec<u8, 32> %rshl, 18
+    %n211 = cne u8 %xshl18, 0
+    jnz %n211, @f211, @g211
+@f211:
+    ret i64 211
+@g211:
+    %xshl19 = extract vec<u8, 32> %rshl, 19
+    %n212 = cne u8 %xshl19, 4
+    jnz %n212, @f212, @g212
+@f212:
+    ret i64 212
+@g212:
+    %xshl20 = extract vec<u8, 32> %rshl, 20
+    %n213 = cne u8 %xshl20, 192
+    jnz %n213, @f213, @g213
+@f213:
+    ret i64 213
+@g213:
+    %xshl21 = extract vec<u8, 32> %rshl, 21
+    %n214 = cne u8 %xshl21, 0
+    jnz %n214, @f214, @g214
+@f214:
+    ret i64 214
+@g214:
+    %xshl22 = extract vec<u8, 32> %rshl, 22
+    %n215 = cne u8 %xshl22, 2
+    jnz %n215, @f215, @g215
+@f215:
+    ret i64 215
+@g215:
+    %xshl23 = extract vec<u8, 32> %rshl, 23
+    %n216 = cne u8 %xshl23, 2
+    jnz %n216, @f216, @g216
+@f216:
+    ret i64 216
+@g216:
+    %xshl24 = extract vec<u8, 32> %rshl, 24
+    %n217 = cne u8 %xshl24, 128
+    jnz %n217, @f217, @g217
+@f217:
+    ret i64 217
+@g217:
+    %xshl25 = extract vec<u8, 32> %rshl, 25
+    %n218 = cne u8 %xshl25, 255
+    jnz %n218, @f218, @g218
+@f218:
+    ret i64 218
+@g218:
+    %xshl26 = extract vec<u8, 32> %rshl, 26
+    %n219 = cne u8 %xshl26, 126
+    jnz %n219, @f219, @g219
+@f219:
+    ret i64 219
+@g219:
+    %xshl27 = extract vec<u8, 32> %rshl, 27
+    %n220 = cne u8 %xshl27, 254
+    jnz %n220, @f220, @g220
+@f220:
+    ret i64 220
+@g220:
+    %xshl28 = extract vec<u8, 32> %rshl, 28
+    %n221 = cne u8 %xshl28, 0
+    jnz %n221, @f221, @g221
+@f221:
+    ret i64 221
+@g221:
+    %xshl29 = extract vec<u8, 32> %rshl, 29
+    %n222 = cne u8 %xshl29, 1
+    jnz %n222, @f222, @g222
+@f222:
+    ret i64 222
+@g222:
+    %xshl30 = extract vec<u8, 32> %rshl, 30
+    %n223 = cne u8 %xshl30, 0
+    jnz %n223, @f223, @g223
+@f223:
+    ret i64 223
+@g223:
+    %xshl31 = extract vec<u8, 32> %rshl, 31
+    %n224 = cne u8 %xshl31, 254
+    jnz %n224, @f224, @g224
+@f224:
+    ret i64 224
+@g224:
+    %rshr = shr vec<u8, 32> %a32, %c32
+    %xshr0 = extract vec<u8, 32> %rshr, 0
+    %n225 = cne u8 %xshr0, 1
+    jnz %n225, @f225, @g225
+@f225:
+    ret i64 225
+@g225:
+    %xshr1 = extract vec<u8, 32> %rshr, 1
+    %n226 = cne u8 %xshr1, 0
+    jnz %n226, @f226, @g226
+@f226:
+    ret i64 226
+@g226:
+    %xshr2 = extract vec<u8, 32> %rshr, 2
+    %n227 = cne u8 %xshr2, 255
+    jnz %n227, @f227, @g227
+@f227:
+    ret i64 227
+@g227:
+    %xshr3 = extract vec<u8, 32> %rshr, 3
+    %n228 = cne u8 %xshr3, 255
+    jnz %n228, @f228, @g228
+@f228:
+    ret i64 228
+@g228:
+    %xshr4 = extract vec<u8, 32> %rshr, 4
+    %n229 = cne u8 %xshr4, 135
+    jnz %n229, @f229, @g229
+@f229:
+    ret i64 229
+@g229:
+    %xshr5 = extract vec<u8, 32> %rshr, 5
+    %n230 = cne u8 %xshr5, 0
+    jnz %n230, @f230, @g230
+@f230:
+    ret i64 230
+@g230:
+    %xshr6 = extract vec<u8, 32> %rshr, 6
+    %n231 = cne u8 %xshr6, 3
+    jnz %n231, @f231, @g231
+@f231:
+    ret i64 231
+@g231:
+    %xshr7 = extract vec<u8, 32> %rshr, 7
+    %n232 = cne u8 %xshr7, 24
+    jnz %n232, @f232, @g232
+@f232:
+    ret i64 232
+@g232:
+    %xshr8 = extract vec<u8, 32> %rshr, 8
+    %n233 = cne u8 %xshr8, 1
+    jnz %n233, @f233, @g233
+@f233:
+    ret i64 233
+@g233:
+    %xshr9 = extract vec<u8, 32> %rshr, 9
+    %n234 = cne u8 %xshr9, 127
+    jnz %n234, @f234, @g234
+@f234:
+    ret i64 234
+@g234:
+    %xshr10 = extract vec<u8, 32> %rshr, 10
+    %n235 = cne u8 %xshr10, 1
+    jnz %n235, @f235, @g235
+@f235:
+    ret i64 235
+@g235:
+    %xshr11 = extract vec<u8, 32> %rshr, 11
+    %n236 = cne u8 %xshr11, 214
+    jnz %n236, @f236, @g236
+@f236:
+    ret i64 236
+@g236:
+    %xshr12 = extract vec<u8, 32> %rshr, 12
+    %n237 = cne u8 %xshr12, 108
+    jnz %n237, @f237, @g237
+@f237:
+    ret i64 237
+@g237:
+    %xshr13 = extract vec<u8, 32> %rshr, 13
+    %n238 = cne u8 %xshr13, 52
+    jnz %n238, @f238, @g238
+@f238:
+    ret i64 238
+@g238:
+    %xshr14 = extract vec<u8, 32> %rshr, 14
+    %n239 = cne u8 %xshr14, 1
+    jnz %n239, @f239, @g239
+@f239:
+    ret i64 239
+@g239:
+    %xshr15 = extract vec<u8, 32> %rshr, 15
+    %n240 = cne u8 %xshr15, 125
+    jnz %n240, @f240, @g240
+@f240:
+    ret i64 240
+@g240:
+    %xshr16 = extract vec<u8, 32> %rshr, 16
+    %n241 = cne u8 %xshr16, 43
+    jnz %n241, @f241, @g241
+@f241:
+    ret i64 241
+@g241:
+    %xshr17 = extract vec<u8, 32> %rshr, 17
+    %n242 = cne u8 %xshr17, 1
+    jnz %n242, @f242, @g242
+@f242:
+    ret i64 242
+@g242:
+    %xshr18 = extract vec<u8, 32> %rshr, 18
+    %n243 = cne u8 %xshr18, 0
+    jnz %n243, @f243, @g243
+@f243:
+    ret i64 243
+@g243:
+    %xshr19 = extract vec<u8, 32> %rshr, 19
+    %n244 = cne u8 %xshr19, 0
+    jnz %n244, @f244, @g244
+@f244:
+    ret i64 244
+@g244:
+    %xshr20 = extract vec<u8, 32> %rshr, 20
+    %n245 = cne u8 %xshr20, 112
+    jnz %n245, @f245, @g245
+@f245:
+    ret i64 245
+@g245:
+    %xshr21 = extract vec<u8, 32> %rshr, 21
+    %n246 = cne u8 %xshr21, 0
+    jnz %n246, @f246, @g246
+@f246:
+    ret i64 246
+@g246:
+    %xshr22 = extract vec<u8, 32> %rshr, 22
+    %n247 = cne u8 %xshr22, 0
+    jnz %n247, @f247, @g247
+@f247:
+    ret i64 247
+@g247:
+    %xshr23 = extract vec<u8, 32> %rshr, 23
+    %n248 = cne u8 %xshr23, 0
+    jnz %n248, @f248, @g248
+@f248:
+    ret i64 248
+@g248:
+    %xshr24 = extract vec<u8, 32> %rshr, 24
+    %n249 = cne u8 %xshr24, 0
+    jnz %n249, @f249, @g249
+@f249:
+    ret i64 249
+@g249:
+    %xshr25 = extract vec<u8, 32> %rshr, 25
+    %n250 = cne u8 %xshr25, 255
+    jnz %n250, @f250, @g250
+@f250:
+    ret i64 250
+@g250:
+    %xshr26 = extract vec<u8, 32> %rshr, 26
+    %n251 = cne u8 %xshr26, 31
+    jnz %n251, @f251, @g251
+@f251:
+    ret i64 251
+@g251:
+    %xshr27 = extract vec<u8, 32> %rshr, 27
+    %n252 = cne u8 %xshr27, 127
+    jnz %n252, @f252, @g252
+@f252:
+    ret i64 252
+@g252:
+    %xshr28 = extract vec<u8, 32> %rshr, 28
+    %n253 = cne u8 %xshr28, 0
+    jnz %n253, @f253, @g253
+@f253:
+    ret i64 253
+@g253:
+    %xshr29 = extract vec<u8, 32> %rshr, 29
+    %n254 = cne u8 %xshr29, 1
+    jnz %n254, @f254, @g254
+@f254:
+    ret i64 254
+@g254:
+    %xshr30 = extract vec<u8, 32> %rshr, 30
+    %n255 = cne u8 %xshr30, 0
+    jnz %n255, @f255, @g255
+@f255:
+    ret i64 255
+@g255:
+    %xshr31 = extract vec<u8, 32> %rshr, 31
+    %n256 = cne u8 %xshr31, 127
+    jnz %n256, @f256, @g256
+@f256:
+    ret i64 1
+@g256:
+    %rsar = sar vec<u8, 32> %a32, %c32
+    %xsar0 = extract vec<u8, 32> %rsar, 0
+    %n257 = cne u8 %xsar0, 255
+    jnz %n257, @f257, @g257
+@f257:
+    ret i64 2
+@g257:
+    %xsar1 = extract vec<u8, 32> %rsar, 1
+    %n258 = cne u8 %xsar1, 0
+    jnz %n258, @f258, @g258
+@f258:
+    ret i64 3
+@g258:
+    %xsar2 = extract vec<u8, 32> %rsar, 2
+    %n259 = cne u8 %xsar2, 255
+    jnz %n259, @f259, @g259
+@f259:
+    ret i64 4
+@g259:
+    %xsar3 = extract vec<u8, 32> %rsar, 3
+    %n260 = cne u8 %xsar3, 255
+    jnz %n260, @f260, @g260
+@f260:
+    ret i64 5
+@g260:
+    %xsar4 = extract vec<u8, 32> %rsar, 4
+    %n261 = cne u8 %xsar4, 135
+    jnz %n261, @f261, @g261
+@f261:
+    ret i64 6
+@g261:
+    %xsar5 = extract vec<u8, 32> %rsar, 5
+    %n262 = cne u8 %xsar5, 0
+    jnz %n262, @f262, @g262
+@f262:
+    ret i64 7
+@g262:
+    %xsar6 = extract vec<u8, 32> %rsar, 6
+    %n263 = cne u8 %xsar6, 255
+    jnz %n263, @f263, @g263
+@f263:
+    ret i64 8
+@g263:
+    %xsar7 = extract vec<u8, 32> %rsar, 7
+    %n264 = cne u8 %xsar7, 24
+    jnz %n264, @f264, @g264
+@f264:
+    ret i64 9
+@g264:
+    %xsar8 = extract vec<u8, 32> %rsar, 8
+    %n265 = cne u8 %xsar8, 1
+    jnz %n265, @f265, @g265
+@f265:
+    ret i64 10
+@g265:
+    %xsar9 = extract vec<u8, 32> %rsar, 9
+    %n266 = cne u8 %xsar9, 255
+    jnz %n266, @f266, @g266
+@f266:
+    ret i64 11
+@g266:
+    %xsar10 = extract vec<u8, 32> %rsar, 10
+    %n267 = cne u8 %xsar10, 1
+    jnz %n267, @f267, @g267
+@f267:
+    ret i64 12
+@g267:
+    %xsar11 = extract vec<u8, 32> %rsar, 11
+    %n268 = cne u8 %xsar11, 214
+    jnz %n268, @f268, @g268
+@f268:
+    ret i64 13
+@g268:
+    %xsar12 = extract vec<u8, 32> %rsar, 12
+    %n269 = cne u8 %xsar12, 236
+    jnz %n269, @f269, @g269
+@f269:
+    ret i64 14
+@g269:
+    %xsar13 = extract vec<u8, 32> %rsar, 13
+    %n270 = cne u8 %xsar13, 52
+    jnz %n270, @f270, @g270
+@f270:
+    ret i64 15
+@g270:
+    %xsar14 = extract vec<u8, 32> %rsar, 14
+    %n271 = cne u8 %xsar14, 255
+    jnz %n271, @f271, @g271
+@f271:
+    ret i64 16
+@g271:
+    %xsar15 = extract vec<u8, 32> %rsar, 15
+    %n272 = cne u8 %xsar15, 253
+    jnz %n272, @f272, @g272
+@f272:
+    ret i64 17
+@g272:
+    %xsar16 = extract vec<u8, 32> %rsar, 16
+    %n273 = cne u8 %xsar16, 43
+    jnz %n273, @f273, @g273
+@f273:
+    ret i64 18
+@g273:
+    %xsar17 = extract vec<u8, 32> %rsar, 17
+    %n274 = cne u8 %xsar17, 255
+    jnz %n274, @f274, @g274
+@f274:
+    ret i64 19
+@g274:
+    %xsar18 = extract vec<u8, 32> %rsar, 18
+    %n275 = cne u8 %xsar18, 0
+    jnz %n275, @f275, @g275
+@f275:
+    ret i64 20
+@g275:
+    %xsar19 = extract vec<u8, 32> %rsar, 19
+    %n276 = cne u8 %xsar19, 0
+    jnz %n276, @f276, @g276
+@f276:
+    ret i64 21
+@g276:
+    %xsar20 = extract vec<u8, 32> %rsar, 20
+    %n277 = cne u8 %xsar20, 240
+    jnz %n277, @f277, @g277
+@f277:
+    ret i64 22
+@g277:
+    %xsar21 = extract vec<u8, 32> %rsar, 21
+    %n278 = cne u8 %xsar21, 0
+    jnz %n278, @f278, @g278
+@f278:
+    ret i64 23
+@g278:
+    %xsar22 = extract vec<u8, 32> %rsar, 22
+    %n279 = cne u8 %xsar22, 0
+    jnz %n279, @f279, @g279
+@f279:
+    ret i64 24
+@g279:
+    %xsar23 = extract vec<u8, 32> %rsar, 23
+    %n280 = cne u8 %xsar23, 0
+    jnz %n280, @f280, @g280
+@f280:
+    ret i64 25
+@g280:
+    %xsar24 = extract vec<u8, 32> %rsar, 24
+    %n281 = cne u8 %xsar24, 0
+    jnz %n281, @f281, @g281
+@f281:
+    ret i64 26
+@g281:
+    %xsar25 = extract vec<u8, 32> %rsar, 25
+    %n282 = cne u8 %xsar25, 255
+    jnz %n282, @f282, @g282
+@f282:
+    ret i64 27
+@g282:
+    %xsar26 = extract vec<u8, 32> %rsar, 26
+    %n283 = cne u8 %xsar26, 31
+    jnz %n283, @f283, @g283
+@f283:
+    ret i64 28
+@g283:
+    %xsar27 = extract vec<u8, 32> %rsar, 27
+    %n284 = cne u8 %xsar27, 255
+    jnz %n284, @f284, @g284
+@f284:
+    ret i64 29
+@g284:
+    %xsar28 = extract vec<u8, 32> %rsar, 28
+    %n285 = cne u8 %xsar28, 0
+    jnz %n285, @f285, @g285
+@f285:
+    ret i64 30
+@g285:
+    %xsar29 = extract vec<u8, 32> %rsar, 29
+    %n286 = cne u8 %xsar29, 1
+    jnz %n286, @f286, @g286
+@f286:
+    ret i64 31
+@g286:
+    %xsar30 = extract vec<u8, 32> %rsar, 30
+    %n287 = cne u8 %xsar30, 0
+    jnz %n287, @f287, @g287
+@f287:
+    ret i64 32
+@g287:
+    %xsar31 = extract vec<u8, 32> %rsar, 31
+    %n288 = cne u8 %xsar31, 255
+    jnz %n288, @f288, @g288
+@f288:
+    ret i64 33
+@g288:
+    ret i64 0
+}
+func i64 @s_i16_8() {
+@entry:
+    %a0 = splat vec<i16, 8> 0
+    %a1 = insert vec<i16, 8> %a0, 30081, 0
+    %a2 = insert vec<i16, 8> %a1, 17511, 1
+    %a3 = insert vec<i16, 8> %a2, -32768, 2
+    %a4 = insert vec<i16, 8> %a3, 32767, 3
+    %a5 = insert vec<i16, 8> %a4, -16725, 4
+    %a6 = insert vec<i16, 8> %a5, -1, 5
+    %a7 = insert vec<i16, 8> %a6, -1, 6
+    %a8 = insert vec<i16, 8> %a7, 10460, 7
+    %c0 = splat vec<i16, 8> 0
+    %c1 = insert vec<i16, 8> %c0, 23, 0
+    %c2 = insert vec<i16, 8> %c1, 1, 1
+    %c3 = insert vec<i16, 8> %c2, 0, 2
+    %c4 = insert vec<i16, 8> %c3, 17, 3
+    %c5 = insert vec<i16, 8> %c4, 17, 4
+    %c6 = insert vec<i16, 8> %c5, 16, 5
+    %c7 = insert vec<i16, 8> %c6, 1, 6
+    %c8 = insert vec<i16, 8> %c7, 1, 7
+    %rshl = shl vec<i16, 8> %a8, %c8
+    %xshl0 = extract vec<i16, 8> %rshl, 0
+    %n289 = cne i16 %xshl0, -16256
+    jnz %n289, @f289, @g289
+@f289:
+    ret i64 34
+@g289:
+    %xshl1 = extract vec<i16, 8> %rshl, 1
+    %n290 = cne i16 %xshl1, -30514
+    jnz %n290, @f290, @g290
+@f290:
+    ret i64 35
+@g290:
+    %xshl2 = extract vec<i16, 8> %rshl, 2
+    %n291 = cne i16 %xshl2, -32768
+    jnz %n291, @f291, @g291
+@f291:
+    ret i64 36
+@g291:
+    %xshl3 = extract vec<i16, 8> %rshl, 3
+    %n292 = cne i16 %xshl3, -2
+    jnz %n292, @f292, @g292
+@f292:
+    ret i64 37
+@g292:
+    %xshl4 = extract vec<i16, 8> %rshl, 4
+    %n293 = cne i16 %xshl4, 32086
+    jnz %n293, @f293, @g293
+@f293:
+    ret i64 38
+@g293:
+    %xshl5 = extract vec<i16, 8> %rshl, 5
+    %n294 = cne i16 %xshl5, -1
+    jnz %n294, @f294, @g294
+@f294:
+    ret i64 39
+@g294:
+    %xshl6 = extract vec<i16, 8> %rshl, 6
+    %n295 = cne i16 %xshl6, -2
+    jnz %n295, @f295, @g295
+@f295:
+    ret i64 40
+@g295:
+    %xshl7 = extract vec<i16, 8> %rshl, 7
+    %n296 = cne i16 %xshl7, 20920
+    jnz %n296, @f296, @g296
+@f296:
+    ret i64 41
+@g296:
+    %rshr = shr vec<i16, 8> %a8, %c8
+    %xshr0 = extract vec<i16, 8> %rshr, 0
+    %n297 = cne i16 %xshr0, 235
+    jnz %n297, @f297, @g297
+@f297:
+    ret i64 42
+@g297:
+    %xshr1 = extract vec<i16, 8> %rshr, 1
+    %n298 = cne i16 %xshr1, 8755
+    jnz %n298, @f298, @g298
+@f298:
+    ret i64 43
+@g298:
+    %xshr2 = extract vec<i16, 8> %rshr, 2
+    %n299 = cne i16 %xshr2, -32768
+    jnz %n299, @f299, @g299
+@f299:
+    ret i64 44
+@g299:
+    %xshr3 = extract vec<i16, 8> %rshr, 3
+    %n300 = cne i16 %xshr3, 16383
+    jnz %n300, @f300, @g300
+@f300:
+    ret i64 45
+@g300:
+    %xshr4 = extract vec<i16, 8> %rshr, 4
+    %n301 = cne i16 %xshr4, 24405
+    jnz %n301, @f301, @g301
+@f301:
+    ret i64 46
+@g301:
+    %xshr5 = extract vec<i16, 8> %rshr, 5
+    %n302 = cne i16 %xshr5, -1
+    jnz %n302, @f302, @g302
+@f302:
+    ret i64 47
+@g302:
+    %xshr6 = extract vec<i16, 8> %rshr, 6
+    %n303 = cne i16 %xshr6, 32767
+    jnz %n303, @f303, @g303
+@f303:
+    ret i64 48
+@g303:
+    %xshr7 = extract vec<i16, 8> %rshr, 7
+    %n304 = cne i16 %xshr7, 5230
+    jnz %n304, @f304, @g304
+@f304:
+    ret i64 49
+@g304:
+    %rsar = sar vec<i16, 8> %a8, %c8
+    %xsar0 = extract vec<i16, 8> %rsar, 0
+    %n305 = cne i16 %xsar0, 235
+    jnz %n305, @f305, @g305
+@f305:
+    ret i64 50
+@g305:
+    %xsar1 = extract vec<i16, 8> %rsar, 1
+    %n306 = cne i16 %xsar1, 8755
+    jnz %n306, @f306, @g306
+@f306:
+    ret i64 51
+@g306:
+    %xsar2 = extract vec<i16, 8> %rsar, 2
+    %n307 = cne i16 %xsar2, -32768
+    jnz %n307, @f307, @g307
+@f307:
+    ret i64 52
+@g307:
+    %xsar3 = extract vec<i16, 8> %rsar, 3
+    %n308 = cne i16 %xsar3, 16383
+    jnz %n308, @f308, @g308
+@f308:
+    ret i64 53
+@g308:
+    %xsar4 = extract vec<i16, 8> %rsar, 4
+    %n309 = cne i16 %xsar4, -8363
+    jnz %n309, @f309, @g309
+@f309:
+    ret i64 54
+@g309:
+    %xsar5 = extract vec<i16, 8> %rsar, 5
+    %n310 = cne i16 %xsar5, -1
+    jnz %n310, @f310, @g310
+@f310:
+    ret i64 55
+@g310:
+    %xsar6 = extract vec<i16, 8> %rsar, 6
+    %n311 = cne i16 %xsar6, -1
+    jnz %n311, @f311, @g311
+@f311:
+    ret i64 56
+@g311:
+    %xsar7 = extract vec<i16, 8> %rsar, 7
+    %n312 = cne i16 %xsar7, 5230
+    jnz %n312, @f312, @g312
+@f312:
+    ret i64 57
+@g312:
+    ret i64 0
+}
+func i64 @s_i16_16() {
+@entry:
+    %a0 = splat vec<i16, 16> 0
+    %a1 = insert vec<i16, 16> %a0, 32767, 0
+    %a2 = insert vec<i16, 16> %a1, -1, 1
+    %a3 = insert vec<i16, 16> %a2, -32768, 2
+    %a4 = insert vec<i16, 16> %a3, 10944, 3
+    %a5 = insert vec<i16, 16> %a4, 32767, 4
+    %a6 = insert vec<i16, 16> %a5, 19651, 5
+    %a7 = insert vec<i16, 16> %a6, 32767, 6
+    %a8 = insert vec<i16, 16> %a7, -32768, 7
+    %a9 = insert vec<i16, 16> %a8, -32768, 8
+    %a10 = insert vec<i16, 16> %a9, -32768, 9
+    %a11 = insert vec<i16, 16> %a10, 15134, 10
+    %a12 = insert vec<i16, 16> %a11, 616, 11
+    %a13 = insert vec<i16, 16> %a12, -1, 12
+    %a14 = insert vec<i16, 16> %a13, -32768, 13
+    %a15 = insert vec<i16, 16> %a14, -32768, 14
+    %a16 = insert vec<i16, 16> %a15, -1, 15
+    %c0 = splat vec<i16, 16> 0
+    %c1 = insert vec<i16, 16> %c0, 1, 0
+    %c2 = insert vec<i16, 16> %c1, 1, 1
+    %c3 = insert vec<i16, 16> %c2, 15, 2
+    %c4 = insert vec<i16, 16> %c3, 0, 3
+    %c5 = insert vec<i16, 16> %c4, 17, 4
+    %c6 = insert vec<i16, 16> %c5, 0, 5
+    %c7 = insert vec<i16, 16> %c6, 15, 6
+    %c8 = insert vec<i16, 16> %c7, 16, 7
+    %c9 = insert vec<i16, 16> %c8, 16, 8
+    %c10 = insert vec<i16, 16> %c9, 16, 9
+    %c11 = insert vec<i16, 16> %c10, 1, 10
+    %c12 = insert vec<i16, 16> %c11, 17, 11
+    %c13 = insert vec<i16, 16> %c12, 30, 12
+    %c14 = insert vec<i16, 16> %c13, 11, 13
+    %c15 = insert vec<i16, 16> %c14, 2, 14
+    %c16 = insert vec<i16, 16> %c15, 1, 15
+    %rshl = shl vec<i16, 16> %a16, %c16
+    %xshl0 = extract vec<i16, 16> %rshl, 0
+    %n313 = cne i16 %xshl0, -2
+    jnz %n313, @f313, @g313
+@f313:
+    ret i64 58
+@g313:
+    %xshl1 = extract vec<i16, 16> %rshl, 1
+    %n314 = cne i16 %xshl1, -2
+    jnz %n314, @f314, @g314
+@f314:
+    ret i64 59
+@g314:
+    %xshl2 = extract vec<i16, 16> %rshl, 2
+    %n315 = cne i16 %xshl2, 0
+    jnz %n315, @f315, @g315
+@f315:
+    ret i64 60
+@g315:
+    %xshl3 = extract vec<i16, 16> %rshl, 3
+    %n316 = cne i16 %xshl3, 10944
+    jnz %n316, @f316, @g316
+@f316:
+    ret i64 61
+@g316:
+    %xshl4 = extract vec<i16, 16> %rshl, 4
+    %n317 = cne i16 %xshl4, -2
+    jnz %n317, @f317, @g317
+@f317:
+    ret i64 62
+@g317:
+    %xshl5 = extract vec<i16, 16> %rshl, 5
+    %n318 = cne i16 %xshl5, 19651
+    jnz %n318, @f318, @g318
+@f318:
+    ret i64 63
+@g318:
+    %xshl6 = extract vec<i16, 16> %rshl, 6
+    %n319 = cne i16 %xshl6, -32768
+    jnz %n319, @f319, @g319
+@f319:
+    ret i64 64
+@g319:
+    %xshl7 = extract vec<i16, 16> %rshl, 7
+    %n320 = cne i16 %xshl7, -32768
+    jnz %n320, @f320, @g320
+@f320:
+    ret i64 65
+@g320:
+    %xshl8 = extract vec<i16, 16> %rshl, 8
+    %n321 = cne i16 %xshl8, -32768
+    jnz %n321, @f321, @g321
+@f321:
+    ret i64 66
+@g321:
+    %xshl9 = extract vec<i16, 16> %rshl, 9
+    %n322 = cne i16 %xshl9, -32768
+    jnz %n322, @f322, @g322
+@f322:
+    ret i64 67
+@g322:
+    %xshl10 = extract vec<i16, 16> %rshl, 10
+    %n323 = cne i16 %xshl10, 30268
+    jnz %n323, @f323, @g323
+@f323:
+    ret i64 68
+@g323:
+    %xshl11 = extract vec<i16, 16> %rshl, 11
+    %n324 = cne i16 %xshl11, 1232
+    jnz %n324, @f324, @g324
+@f324:
+    ret i64 69
+@g324:
+    %xshl12 = extract vec<i16, 16> %rshl, 12
+    %n325 = cne i16 %xshl12, -16384
+    jnz %n325, @f325, @g325
+@f325:
+    ret i64 70
+@g325:
+    %xshl13 = extract vec<i16, 16> %rshl, 13
+    %n326 = cne i16 %xshl13, 0
+    jnz %n326, @f326, @g326
+@f326:
+    ret i64 71
+@g326:
+    %xshl14 = extract vec<i16, 16> %rshl, 14
+    %n327 = cne i16 %xshl14, 0
+    jnz %n327, @f327, @g327
+@f327:
+    ret i64 72
+@g327:
+    %xshl15 = extract vec<i16, 16> %rshl, 15
+    %n328 = cne i16 %xshl15, -2
+    jnz %n328, @f328, @g328
+@f328:
+    ret i64 73
+@g328:
+    %rshr = shr vec<i16, 16> %a16, %c16
+    %xshr0 = extract vec<i16, 16> %rshr, 0
+    %n329 = cne i16 %xshr0, 16383
+    jnz %n329, @f329, @g329
+@f329:
+    ret i64 74
+@g329:
+    %xshr1 = extract vec<i16, 16> %rshr, 1
+    %n330 = cne i16 %xshr1, 32767
+    jnz %n330, @f330, @g330
+@f330:
+    ret i64 75
+@g330:
+    %xshr2 = extract vec<i16, 16> %rshr, 2
+    %n331 = cne i16 %xshr2, 1
+    jnz %n331, @f331, @g331
+@f331:
+    ret i64 76
+@g331:
+    %xshr3 = extract vec<i16, 16> %rshr, 3
+    %n332 = cne i16 %xshr3, 10944
+    jnz %n332, @f332, @g332
+@f332:
+    ret i64 77
+@g332:
+    %xshr4 = extract vec<i16, 16> %rshr, 4
+    %n333 = cne i16 %xshr4, 16383
+    jnz %n333, @f333, @g333
+@f333:
+    ret i64 78
+@g333:
+    %xshr5 = extract vec<i16, 16> %rshr, 5
+    %n334 = cne i16 %xshr5, 19651
+    jnz %n334, @f334, @g334
+@f334:
+    ret i64 79
+@g334:
+    %xshr6 = extract vec<i16, 16> %rshr, 6
+    %n335 = cne i16 %xshr6, 0
+    jnz %n335, @f335, @g335
+@f335:
+    ret i64 80
+@g335:
+    %xshr7 = extract vec<i16, 16> %rshr, 7
+    %n336 = cne i16 %xshr7, -32768
+    jnz %n336, @f336, @g336
+@f336:
+    ret i64 81
+@g336:
+    %xshr8 = extract vec<i16, 16> %rshr, 8
+    %n337 = cne i16 %xshr8, -32768
+    jnz %n337, @f337, @g337
+@f337:
+    ret i64 82
+@g337:
+    %xshr9 = extract vec<i16, 16> %rshr, 9
+    %n338 = cne i16 %xshr9, -32768
+    jnz %n338, @f338, @g338
+@f338:
+    ret i64 83
+@g338:
+    %xshr10 = extract vec<i16, 16> %rshr, 10
+    %n339 = cne i16 %xshr10, 7567
+    jnz %n339, @f339, @g339
+@f339:
+    ret i64 84
+@g339:
+    %xshr11 = extract vec<i16, 16> %rshr, 11
+    %n340 = cne i16 %xshr11, 308
+    jnz %n340, @f340, @g340
+@f340:
+    ret i64 85
+@g340:
+    %xshr12 = extract vec<i16, 16> %rshr, 12
+    %n341 = cne i16 %xshr12, 3
+    jnz %n341, @f341, @g341
+@f341:
+    ret i64 86
+@g341:
+    %xshr13 = extract vec<i16, 16> %rshr, 13
+    %n342 = cne i16 %xshr13, 16
+    jnz %n342, @f342, @g342
+@f342:
+    ret i64 87
+@g342:
+    %xshr14 = extract vec<i16, 16> %rshr, 14
+    %n343 = cne i16 %xshr14, 8192
+    jnz %n343, @f343, @g343
+@f343:
+    ret i64 88
+@g343:
+    %xshr15 = extract vec<i16, 16> %rshr, 15
+    %n344 = cne i16 %xshr15, 32767
+    jnz %n344, @f344, @g344
+@f344:
+    ret i64 89
+@g344:
+    %rsar = sar vec<i16, 16> %a16, %c16
+    %xsar0 = extract vec<i16, 16> %rsar, 0
+    %n345 = cne i16 %xsar0, 16383
+    jnz %n345, @f345, @g345
+@f345:
+    ret i64 90
+@g345:
+    %xsar1 = extract vec<i16, 16> %rsar, 1
+    %n346 = cne i16 %xsar1, -1
+    jnz %n346, @f346, @g346
+@f346:
+    ret i64 91
+@g346:
+    %xsar2 = extract vec<i16, 16> %rsar, 2
+    %n347 = cne i16 %xsar2, -1
+    jnz %n347, @f347, @g347
+@f347:
+    ret i64 92
+@g347:
+    %xsar3 = extract vec<i16, 16> %rsar, 3
+    %n348 = cne i16 %xsar3, 10944
+    jnz %n348, @f348, @g348
+@f348:
+    ret i64 93
+@g348:
+    %xsar4 = extract vec<i16, 16> %rsar, 4
+    %n349 = cne i16 %xsar4, 16383
+    jnz %n349, @f349, @g349
+@f349:
+    ret i64 94
+@g349:
+    %xsar5 = extract vec<i16, 16> %rsar, 5
+    %n350 = cne i16 %xsar5, 19651
+    jnz %n350, @f350, @g350
+@f350:
+    ret i64 95
+@g350:
+    %xsar6 = extract vec<i16, 16> %rsar, 6
+    %n351 = cne i16 %xsar6, 0
+    jnz %n351, @f351, @g351
+@f351:
+    ret i64 96
+@g351:
+    %xsar7 = extract vec<i16, 16> %rsar, 7
+    %n352 = cne i16 %xsar7, -32768
+    jnz %n352, @f352, @g352
+@f352:
+    ret i64 97
+@g352:
+    %xsar8 = extract vec<i16, 16> %rsar, 8
+    %n353 = cne i16 %xsar8, -32768
+    jnz %n353, @f353, @g353
+@f353:
+    ret i64 98
+@g353:
+    %xsar9 = extract vec<i16, 16> %rsar, 9
+    %n354 = cne i16 %xsar9, -32768
+    jnz %n354, @f354, @g354
+@f354:
+    ret i64 99
+@g354:
+    %xsar10 = extract vec<i16, 16> %rsar, 10
+    %n355 = cne i16 %xsar10, 7567
+    jnz %n355, @f355, @g355
+@f355:
+    ret i64 100
+@g355:
+    %xsar11 = extract vec<i16, 16> %rsar, 11
+    %n356 = cne i16 %xsar11, 308
+    jnz %n356, @f356, @g356
+@f356:
+    ret i64 101
+@g356:
+    %xsar12 = extract vec<i16, 16> %rsar, 12
+    %n357 = cne i16 %xsar12, -1
+    jnz %n357, @f357, @g357
+@f357:
+    ret i64 102
+@g357:
+    %xsar13 = extract vec<i16, 16> %rsar, 13
+    %n358 = cne i16 %xsar13, -16
+    jnz %n358, @f358, @g358
+@f358:
+    ret i64 103
+@g358:
+    %xsar14 = extract vec<i16, 16> %rsar, 14
+    %n359 = cne i16 %xsar14, -8192
+    jnz %n359, @f359, @g359
+@f359:
+    ret i64 104
+@g359:
+    %xsar15 = extract vec<i16, 16> %rsar, 15
+    %n360 = cne i16 %xsar15, -1
+    jnz %n360, @f360, @g360
+@f360:
+    ret i64 105
+@g360:
+    ret i64 0
+}
+func i64 @s_u16_8() {
+@entry:
+    %a0 = splat vec<u16, 8> 0
+    %a1 = insert vec<u16, 8> %a0, 57106, 0
+    %a2 = insert vec<u16, 8> %a1, 27689, 1
+    %a3 = insert vec<u16, 8> %a2, 0, 2
+    %a4 = insert vec<u16, 8> %a3, 0, 3
+    %a5 = insert vec<u16, 8> %a4, 1, 4
+    %a6 = insert vec<u16, 8> %a5, 28609, 5
+    %a7 = insert vec<u16, 8> %a6, 1, 6
+    %a8 = insert vec<u16, 8> %a7, 0, 7
+    %c0 = splat vec<u16, 8> 0
+    %c1 = insert vec<u16, 8> %c0, 8, 0
+    %c2 = insert vec<u16, 8> %c1, 0, 1
+    %c3 = insert vec<u16, 8> %c2, 17, 2
+    %c4 = insert vec<u16, 8> %c3, 1, 3
+    %c5 = insert vec<u16, 8> %c4, 16, 4
+    %c6 = insert vec<u16, 8> %c5, 16, 5
+    %c7 = insert vec<u16, 8> %c6, 17, 6
+    %c8 = insert vec<u16, 8> %c7, 1, 7
+    %rshl = shl vec<u16, 8> %a8, %c8
+    %xshl0 = extract vec<u16, 8> %rshl, 0
+    %n361 = cne u16 %xshl0, 4608
+    jnz %n361, @f361, @g361
+@f361:
+    ret i64 106
+@g361:
+    %xshl1 = extract vec<u16, 8> %rshl, 1
+    %n362 = cne u16 %xshl1, 27689
+    jnz %n362, @f362, @g362
+@f362:
+    ret i64 107
+@g362:
+    %xshl2 = extract vec<u16, 8> %rshl, 2
+    %n363 = cne u16 %xshl2, 0
+    jnz %n363, @f363, @g363
+@f363:
+    ret i64 108
+@g363:
+    %xshl3 = extract vec<u16, 8> %rshl, 3
+    %n364 = cne u16 %xshl3, 0
+    jnz %n364, @f364, @g364
+@f364:
+    ret i64 109
+@g364:
+    %xshl4 = extract vec<u16, 8> %rshl, 4
+    %n365 = cne u16 %xshl4, 1
+    jnz %n365, @f365, @g365
+@f365:
+    ret i64 110
+@g365:
+    %xshl5 = extract vec<u16, 8> %rshl, 5
+    %n366 = cne u16 %xshl5, 28609
+    jnz %n366, @f366, @g366
+@f366:
+    ret i64 111
+@g366:
+    %xshl6 = extract vec<u16, 8> %rshl, 6
+    %n367 = cne u16 %xshl6, 2
+    jnz %n367, @f367, @g367
+@f367:
+    ret i64 112
+@g367:
+    %xshl7 = extract vec<u16, 8> %rshl, 7
+    %n368 = cne u16 %xshl7, 0
+    jnz %n368, @f368, @g368
+@f368:
+    ret i64 113
+@g368:
+    %rshr = shr vec<u16, 8> %a8, %c8
+    %xshr0 = extract vec<u16, 8> %rshr, 0
+    %n369 = cne u16 %xshr0, 223
+    jnz %n369, @f369, @g369
+@f369:
+    ret i64 114
+@g369:
+    %xshr1 = extract vec<u16, 8> %rshr, 1
+    %n370 = cne u16 %xshr1, 27689
+    jnz %n370, @f370, @g370
+@f370:
+    ret i64 115
+@g370:
+    %xshr2 = extract vec<u16, 8> %rshr, 2
+    %n371 = cne u16 %xshr2, 0
+    jnz %n371, @f371, @g371
+@f371:
+    ret i64 116
+@g371:
+    %xshr3 = extract vec<u16, 8> %rshr, 3
+    %n372 = cne u16 %xshr3, 0
+    jnz %n372, @f372, @g372
+@f372:
+    ret i64 117
+@g372:
+    %xshr4 = extract vec<u16, 8> %rshr, 4
+    %n373 = cne u16 %xshr4, 1
+    jnz %n373, @f373, @g373
+@f373:
+    ret i64 118
+@g373:
+    %xshr5 = extract vec<u16, 8> %rshr, 5
+    %n374 = cne u16 %xshr5, 28609
+    jnz %n374, @f374, @g374
+@f374:
+    ret i64 119
+@g374:
+    %xshr6 = extract vec<u16, 8> %rshr, 6
+    %n375 = cne u16 %xshr6, 0
+    jnz %n375, @f375, @g375
+@f375:
+    ret i64 120
+@g375:
+    %xshr7 = extract vec<u16, 8> %rshr, 7
+    %n376 = cne u16 %xshr7, 0
+    jnz %n376, @f376, @g376
+@f376:
+    ret i64 121
+@g376:
+    %rsar = sar vec<u16, 8> %a8, %c8
+    %xsar0 = extract vec<u16, 8> %rsar, 0
+    %n377 = cne u16 %xsar0, 65503
+    jnz %n377, @f377, @g377
+@f377:
+    ret i64 122
+@g377:
+    %xsar1 = extract vec<u16, 8> %rsar, 1
+    %n378 = cne u16 %xsar1, 27689
+    jnz %n378, @f378, @g378
+@f378:
+    ret i64 123
+@g378:
+    %xsar2 = extract vec<u16, 8> %rsar, 2
+    %n379 = cne u16 %xsar2, 0
+    jnz %n379, @f379, @g379
+@f379:
+    ret i64 124
+@g379:
+    %xsar3 = extract vec<u16, 8> %rsar, 3
+    %n380 = cne u16 %xsar3, 0
+    jnz %n380, @f380, @g380
+@f380:
+    ret i64 125
+@g380:
+    %xsar4 = extract vec<u16, 8> %rsar, 4
+    %n381 = cne u16 %xsar4, 1
+    jnz %n381, @f381, @g381
+@f381:
+    ret i64 126
+@g381:
+    %xsar5 = extract vec<u16, 8> %rsar, 5
+    %n382 = cne u16 %xsar5, 28609
+    jnz %n382, @f382, @g382
+@f382:
+    ret i64 127
+@g382:
+    %xsar6 = extract vec<u16, 8> %rsar, 6
+    %n383 = cne u16 %xsar6, 0
+    jnz %n383, @f383, @g383
+@f383:
+    ret i64 128
+@g383:
+    %xsar7 = extract vec<u16, 8> %rsar, 7
+    %n384 = cne u16 %xsar7, 0
+    jnz %n384, @f384, @g384
+@f384:
+    ret i64 129
+@g384:
+    ret i64 0
+}
+func i64 @s_u16_16() {
+@entry:
+    %a0 = splat vec<u16, 16> 0
+    %a1 = insert vec<u16, 16> %a0, 19794, 0
+    %a2 = insert vec<u16, 16> %a1, 1, 1
+    %a3 = insert vec<u16, 16> %a2, 29627, 2
+    %a4 = insert vec<u16, 16> %a3, 52264, 3
+    %a5 = insert vec<u16, 16> %a4, 0, 4
+    %a6 = insert vec<u16, 16> %a5, 65535, 5
+    %a7 = insert vec<u16, 16> %a6, 65535, 6
+    %a8 = insert vec<u16, 16> %a7, 51464, 7
+    %a9 = insert vec<u16, 16> %a8, 0, 8
+    %a10 = insert vec<u16, 16> %a9, 1, 9
+    %a11 = insert vec<u16, 16> %a10, 65535, 10
+    %a12 = insert vec<u16, 16> %a11, 39570, 11
+    %a13 = insert vec<u16, 16> %a12, 0, 12
+    %a14 = insert vec<u16, 16> %a13, 0, 13
+    %a15 = insert vec<u16, 16> %a14, 133, 14
+    %a16 = insert vec<u16, 16> %a15, 35146, 15
+    %c0 = splat vec<u16, 16> 0
+    %c1 = insert vec<u16, 16> %c0, 1, 0
+    %c2 = insert vec<u16, 16> %c1, 1, 1
+    %c3 = insert vec<u16, 16> %c2, 0, 2
+    %c4 = insert vec<u16, 16> %c3, 16, 3
+    %c5 = insert vec<u16, 16> %c4, 16, 4
+    %c6 = insert vec<u16, 16> %c5, 15, 5
+    %c7 = insert vec<u16, 16> %c6, 0, 6
+    %c8 = insert vec<u16, 16> %c7, 15, 7
+    %c9 = insert vec<u16, 16> %c8, 17, 8
+    %c10 = insert vec<u16, 16> %c9, 15, 9
+    %c11 = insert vec<u16, 16> %c10, 0, 10
+    %c12 = insert vec<u16, 16> %c11, 16, 11
+    %c13 = insert vec<u16, 16> %c12, 16, 12
+    %c14 = insert vec<u16, 16> %c13, 0, 13
+    %c15 = insert vec<u16, 16> %c14, 15, 14
+    %c16 = insert vec<u16, 16> %c15, 15, 15
+    %rshl = shl vec<u16, 16> %a16, %c16
+    %xshl0 = extract vec<u16, 16> %rshl, 0
+    %n385 = cne u16 %xshl0, 39588
+    jnz %n385, @f385, @g385
+@f385:
+    ret i64 130
+@g385:
+    %xshl1 = extract vec<u16, 16> %rshl, 1
+    %n386 = cne u16 %xshl1, 2
+    jnz %n386, @f386, @g386
+@f386:
+    ret i64 131
+@g386:
+    %xshl2 = extract vec<u16, 16> %rshl, 2
+    %n387 = cne u16 %xshl2, 29627
+    jnz %n387, @f387, @g387
+@f387:
+    ret i64 132
+@g387:
+    %xshl3 = extract vec<u16, 16> %rshl, 3
+    %n388 = cne u16 %xshl3, 52264
+    jnz %n388, @f388, @g388
+@f388:
+    ret i64 133
+@g388:
+    %xshl4 = extract vec<u16, 16> %rshl, 4
+    %n389 = cne u16 %xshl4, 0
+    jnz %n389, @f389, @g389
+@f389:
+    ret i64 134
+@g389:
+    %xshl5 = extract vec<u16, 16> %rshl, 5
+    %n390 = cne u16 %xshl5, 32768
+    jnz %n390, @f390, @g390
+@f390:
+    ret i64 135
+@g390:
+    %xshl6 = extract vec<u16, 16> %rshl, 6
+    %n391 = cne u16 %xshl6, 65535
+    jnz %n391, @f391, @g391
+@f391:
+    ret i64 136
+@g391:
+    %xshl7 = extract vec<u16, 16> %rshl, 7
+    %n392 = cne u16 %xshl7, 0
+    jnz %n392, @f392, @g392
+@f392:
+    ret i64 137
+@g392:
+    %xshl8 = extract vec<u16, 16> %rshl, 8
+    %n393 = cne u16 %xshl8, 0
+    jnz %n393, @f393, @g393
+@f393:
+    ret i64 138
+@g393:
+    %xshl9 = extract vec<u16, 16> %rshl, 9
+    %n394 = cne u16 %xshl9, 32768
+    jnz %n394, @f394, @g394
+@f394:
+    ret i64 139
+@g394:
+    %xshl10 = extract vec<u16, 16> %rshl, 10
+    %n395 = cne u16 %xshl10, 65535
+    jnz %n395, @f395, @g395
+@f395:
+    ret i64 140
+@g395:
+    %xshl11 = extract vec<u16, 16> %rshl, 11
+    %n396 = cne u16 %xshl11, 39570
+    jnz %n396, @f396, @g396
+@f396:
+    ret i64 141
+@g396:
+    %xshl12 = extract vec<u16, 16> %rshl, 12
+    %n397 = cne u16 %xshl12, 0
+    jnz %n397, @f397, @g397
+@f397:
+    ret i64 142
+@g397:
+    %xshl13 = extract vec<u16, 16> %rshl, 13
+    %n398 = cne u16 %xshl13, 0
+    jnz %n398, @f398, @g398
+@f398:
+    ret i64 143
+@g398:
+    %xshl14 = extract vec<u16, 16> %rshl, 14
+    %n399 = cne u16 %xshl14, 32768
+    jnz %n399, @f399, @g399
+@f399:
+    ret i64 144
+@g399:
+    %xshl15 = extract vec<u16, 16> %rshl, 15
+    %n400 = cne u16 %xshl15, 0
+    jnz %n400, @f400, @g400
+@f400:
+    ret i64 145
+@g400:
+    %rshr = shr vec<u16, 16> %a16, %c16
+    %xshr0 = extract vec<u16, 16> %rshr, 0
+    %n401 = cne u16 %xshr0, 9897
+    jnz %n401, @f401, @g401
+@f401:
+    ret i64 146
+@g401:
+    %xshr1 = extract vec<u16, 16> %rshr, 1
+    %n402 = cne u16 %xshr1, 0
+    jnz %n402, @f402, @g402
+@f402:
+    ret i64 147
+@g402:
+    %xshr2 = extract vec<u16, 16> %rshr, 2
+    %n403 = cne u16 %xshr2, 29627
+    jnz %n403, @f403, @g403
+@f403:
+    ret i64 148
+@g403:
+    %xshr3 = extract vec<u16, 16> %rshr, 3
+    %n404 = cne u16 %xshr3, 52264
+    jnz %n404, @f404, @g404
+@f404:
+    ret i64 149
+@g404:
+    %xshr4 = extract vec<u16, 16> %rshr, 4
+    %n405 = cne u16 %xshr4, 0
+    jnz %n405, @f405, @g405
+@f405:
+    ret i64 150
+@g405:
+    %xshr5 = extract vec<u16, 16> %rshr, 5
+    %n406 = cne u16 %xshr5, 1
+    jnz %n406, @f406, @g406
+@f406:
+    ret i64 151
+@g406:
+    %xshr6 = extract vec<u16, 16> %rshr, 6
+    %n407 = cne u16 %xshr6, 65535
+    jnz %n407, @f407, @g407
+@f407:
+    ret i64 152
+@g407:
+    %xshr7 = extract vec<u16, 16> %rshr, 7
+    %n408 = cne u16 %xshr7, 1
+    jnz %n408, @f408, @g408
+@f408:
+    ret i64 153
+@g408:
+    %xshr8 = extract vec<u16, 16> %rshr, 8
+    %n409 = cne u16 %xshr8, 0
+    jnz %n409, @f409, @g409
+@f409:
+    ret i64 154
+@g409:
+    %xshr9 = extract vec<u16, 16> %rshr, 9
+    %n410 = cne u16 %xshr9, 0
+    jnz %n410, @f410, @g410
+@f410:
+    ret i64 155
+@g410:
+    %xshr10 = extract vec<u16, 16> %rshr, 10
+    %n411 = cne u16 %xshr10, 65535
+    jnz %n411, @f411, @g411
+@f411:
+    ret i64 156
+@g411:
+    %xshr11 = extract vec<u16, 16> %rshr, 11
+    %n412 = cne u16 %xshr11, 39570
+    jnz %n412, @f412, @g412
+@f412:
+    ret i64 157
+@g412:
+    %xshr12 = extract vec<u16, 16> %rshr, 12
+    %n413 = cne u16 %xshr12, 0
+    jnz %n413, @f413, @g413
+@f413:
+    ret i64 158
+@g413:
+    %xshr13 = extract vec<u16, 16> %rshr, 13
+    %n414 = cne u16 %xshr13, 0
+    jnz %n414, @f414, @g414
+@f414:
+    ret i64 159
+@g414:
+    %xshr14 = extract vec<u16, 16> %rshr, 14
+    %n415 = cne u16 %xshr14, 0
+    jnz %n415, @f415, @g415
+@f415:
+    ret i64 160
+@g415:
+    %xshr15 = extract vec<u16, 16> %rshr, 15
+    %n416 = cne u16 %xshr15, 1
+    jnz %n416, @f416, @g416
+@f416:
+    ret i64 161
+@g416:
+    %rsar = sar vec<u16, 16> %a16, %c16
+    %xsar0 = extract vec<u16, 16> %rsar, 0
+    %n417 = cne u16 %xsar0, 9897
+    jnz %n417, @f417, @g417
+@f417:
+    ret i64 162
+@g417:
+    %xsar1 = extract vec<u16, 16> %rsar, 1
+    %n418 = cne u16 %xsar1, 0
+    jnz %n418, @f418, @g418
+@f418:
+    ret i64 163
+@g418:
+    %xsar2 = extract vec<u16, 16> %rsar, 2
+    %n419 = cne u16 %xsar2, 29627
+    jnz %n419, @f419, @g419
+@f419:
+    ret i64 164
+@g419:
+    %xsar3 = extract vec<u16, 16> %rsar, 3
+    %n420 = cne u16 %xsar3, 52264
+    jnz %n420, @f420, @g420
+@f420:
+    ret i64 165
+@g420:
+    %xsar4 = extract vec<u16, 16> %rsar, 4
+    %n421 = cne u16 %xsar4, 0
+    jnz %n421, @f421, @g421
+@f421:
+    ret i64 166
+@g421:
+    %xsar5 = extract vec<u16, 16> %rsar, 5
+    %n422 = cne u16 %xsar5, 65535
+    jnz %n422, @f422, @g422
+@f422:
+    ret i64 167
+@g422:
+    %xsar6 = extract vec<u16, 16> %rsar, 6
+    %n423 = cne u16 %xsar6, 65535
+    jnz %n423, @f423, @g423
+@f423:
+    ret i64 168
+@g423:
+    %xsar7 = extract vec<u16, 16> %rsar, 7
+    %n424 = cne u16 %xsar7, 65535
+    jnz %n424, @f424, @g424
+@f424:
+    ret i64 169
+@g424:
+    %xsar8 = extract vec<u16, 16> %rsar, 8
+    %n425 = cne u16 %xsar8, 0
+    jnz %n425, @f425, @g425
+@f425:
+    ret i64 170
+@g425:
+    %xsar9 = extract vec<u16, 16> %rsar, 9
+    %n426 = cne u16 %xsar9, 0
+    jnz %n426, @f426, @g426
+@f426:
+    ret i64 171
+@g426:
+    %xsar10 = extract vec<u16, 16> %rsar, 10
+    %n427 = cne u16 %xsar10, 65535
+    jnz %n427, @f427, @g427
+@f427:
+    ret i64 172
+@g427:
+    %xsar11 = extract vec<u16, 16> %rsar, 11
+    %n428 = cne u16 %xsar11, 39570
+    jnz %n428, @f428, @g428
+@f428:
+    ret i64 173
+@g428:
+    %xsar12 = extract vec<u16, 16> %rsar, 12
+    %n429 = cne u16 %xsar12, 0
+    jnz %n429, @f429, @g429
+@f429:
+    ret i64 174
+@g429:
+    %xsar13 = extract vec<u16, 16> %rsar, 13
+    %n430 = cne u16 %xsar13, 0
+    jnz %n430, @f430, @g430
+@f430:
+    ret i64 175
+@g430:
+    %xsar14 = extract vec<u16, 16> %rsar, 14
+    %n431 = cne u16 %xsar14, 0
+    jnz %n431, @f431, @g431
+@f431:
+    ret i64 176
+@g431:
+    %xsar15 = extract vec<u16, 16> %rsar, 15
+    %n432 = cne u16 %xsar15, 65535
+    jnz %n432, @f432, @g432
+@f432:
+    ret i64 177
+@g432:
+    ret i64 0
+}
+func i64 @s_i32_4() {
+@entry:
+    %a0 = splat vec<i32, 4> 0
+    %a1 = insert vec<i32, 4> %a0, -2147483648, 0
+    %a2 = insert vec<i32, 4> %a1, -1, 1
+    %a3 = insert vec<i32, 4> %a2, 1720673966, 2
+    %a4 = insert vec<i32, 4> %a3, -2147483648, 3
+    %c0 = splat vec<i32, 4> 0
+    %c1 = insert vec<i32, 4> %c0, 32, 0
+    %c2 = insert vec<i32, 4> %c1, 7, 1
+    %c3 = insert vec<i32, 4> %c2, 31, 2
+    %c4 = insert vec<i32, 4> %c3, 30, 3
+    %rshl = shl vec<i32, 4> %a4, %c4
+    %xshl0 = extract vec<i32, 4> %rshl, 0
+    %n433 = cne i32 %xshl0, -2147483648
+    jnz %n433, @f433, @g433
+@f433:
+    ret i64 178
+@g433:
+    %xshl1 = extract vec<i32, 4> %rshl, 1
+    %n434 = cne i32 %xshl1, -128
+    jnz %n434, @f434, @g434
+@f434:
+    ret i64 179
+@g434:
+    %xshl2 = extract vec<i32, 4> %rshl, 2
+    %n435 = cne i32 %xshl2, 0
+    jnz %n435, @f435, @g435
+@f435:
+    ret i64 180
+@g435:
+    %xshl3 = extract vec<i32, 4> %rshl, 3
+    %n436 = cne i32 %xshl3, 0
+    jnz %n436, @f436, @g436
+@f436:
+    ret i64 181
+@g436:
+    %rshr = shr vec<i32, 4> %a4, %c4
+    %xshr0 = extract vec<i32, 4> %rshr, 0
+    %n437 = cne i32 %xshr0, -2147483648
+    jnz %n437, @f437, @g437
+@f437:
+    ret i64 182
+@g437:
+    %xshr1 = extract vec<i32, 4> %rshr, 1
+    %n438 = cne i32 %xshr1, 33554431
+    jnz %n438, @f438, @g438
+@f438:
+    ret i64 183
+@g438:
+    %xshr2 = extract vec<i32, 4> %rshr, 2
+    %n439 = cne i32 %xshr2, 0
+    jnz %n439, @f439, @g439
+@f439:
+    ret i64 184
+@g439:
+    %xshr3 = extract vec<i32, 4> %rshr, 3
+    %n440 = cne i32 %xshr3, 2
+    jnz %n440, @f440, @g440
+@f440:
+    ret i64 185
+@g440:
+    %rsar = sar vec<i32, 4> %a4, %c4
+    %xsar0 = extract vec<i32, 4> %rsar, 0
+    %n441 = cne i32 %xsar0, -2147483648
+    jnz %n441, @f441, @g441
+@f441:
+    ret i64 186
+@g441:
+    %xsar1 = extract vec<i32, 4> %rsar, 1
+    %n442 = cne i32 %xsar1, -1
+    jnz %n442, @f442, @g442
+@f442:
+    ret i64 187
+@g442:
+    %xsar2 = extract vec<i32, 4> %rsar, 2
+    %n443 = cne i32 %xsar2, 0
+    jnz %n443, @f443, @g443
+@f443:
+    ret i64 188
+@g443:
+    %xsar3 = extract vec<i32, 4> %rsar, 3
+    %n444 = cne i32 %xsar3, -2
+    jnz %n444, @f444, @g444
+@f444:
+    ret i64 189
+@g444:
+    ret i64 0
+}
+func i64 @s_i32_8() {
+@entry:
+    %a0 = splat vec<i32, 8> 0
+    %a1 = insert vec<i32, 8> %a0, -1203593435, 0
+    %a2 = insert vec<i32, 8> %a1, -61927731, 1
+    %a3 = insert vec<i32, 8> %a2, -1, 2
+    %a4 = insert vec<i32, 8> %a3, -2147483648, 3
+    %a5 = insert vec<i32, 8> %a4, 1595561417, 4
+    %a6 = insert vec<i32, 8> %a5, -2105720867, 5
+    %a7 = insert vec<i32, 8> %a6, -1, 6
+    %a8 = insert vec<i32, 8> %a7, -2049559261, 7
+    %c0 = splat vec<i32, 8> 0
+    %c1 = insert vec<i32, 8> %c0, 1, 0
+    %c2 = insert vec<i32, 8> %c1, 33, 1
+    %c3 = insert vec<i32, 8> %c2, 0, 2
+    %c4 = insert vec<i32, 8> %c3, 32, 3
+    %c5 = insert vec<i32, 8> %c4, 1, 4
+    %c6 = insert vec<i32, 8> %c5, 31, 5
+    %c7 = insert vec<i32, 8> %c6, 1, 6
+    %c8 = insert vec<i32, 8> %c7, 33, 7
+    %rshl = shl vec<i32, 8> %a8, %c8
+    %xshl0 = extract vec<i32, 8> %rshl, 0
+    %n445 = cne i32 %xshl0, 1887780426
+    jnz %n445, @f445, @g445
+@f445:
+    ret i64 190
+@g445:
+    %xshl1 = extract vec<i32, 8> %rshl, 1
+    %n446 = cne i32 %xshl1, -123855462
+    jnz %n446, @f446, @g446
+@f446:
+    ret i64 191
+@g446:
+    %xshl2 = extract vec<i32, 8> %rshl, 2
+    %n447 = cne i32 %xshl2, -1
+    jnz %n447, @f447, @g447
+@f447:
+    ret i64 192
+@g447:
+    %xshl3 = extract vec<i32, 8> %rshl, 3
+    %n448 = cne i32 %xshl3, -2147483648
+    jnz %n448, @f448, @g448
+@f448:
+    ret i64 193
+@g448:
+    %xshl4 = extract vec<i32, 8> %rshl, 4
+    %n449 = cne i32 %xshl4, -1103844462
+    jnz %n449, @f449, @g449
+@f449:
+    ret i64 194
+@g449:
+    %xshl5 = extract vec<i32, 8> %rshl, 5
+    %n450 = cne i32 %xshl5, -2147483648
+    jnz %n450, @f450, @g450
+@f450:
+    ret i64 195
+@g450:
+    %xshl6 = extract vec<i32, 8> %rshl, 6
+    %n451 = cne i32 %xshl6, -2
+    jnz %n451, @f451, @g451
+@f451:
+    ret i64 196
+@g451:
+    %xshl7 = extract vec<i32, 8> %rshl, 7
+    %n452 = cne i32 %xshl7, 195848774
+    jnz %n452, @f452, @g452
+@f452:
+    ret i64 197
+@g452:
+    %rshr = shr vec<i32, 8> %a8, %c8
+    %xshr0 = extract vec<i32, 8> %rshr, 0
+    %n453 = cne i32 %xshr0, 1545686930
+    jnz %n453, @f453, @g453
+@f453:
+    ret i64 198
+@g453:
+    %xshr1 = extract vec<i32, 8> %rshr, 1
+    %n454 = cne i32 %xshr1, 2116519782
+    jnz %n454, @f454, @g454
+@f454:
+    ret i64 199
+@g454:
+    %xshr2 = extract vec<i32, 8> %rshr, 2
+    %n455 = cne i32 %xshr2, -1
+    jnz %n455, @f455, @g455
+@f455:
+    ret i64 200
+@g455:
+    %xshr3 = extract vec<i32, 8> %rshr, 3
+    %n456 = cne i32 %xshr3, -2147483648
+    jnz %n456, @f456, @g456
+@f456:
+    ret i64 201
+@g456:
+    %xshr4 = extract vec<i32, 8> %rshr, 4
+    %n457 = cne i32 %xshr4, 797780708
+    jnz %n457, @f457, @g457
+@f457:
+    ret i64 202
+@g457:
+    %xshr5 = extract vec<i32, 8> %rshr, 5
+    %n458 = cne i32 %xshr5, 1
+    jnz %n458, @f458, @g458
+@f458:
+    ret i64 203
+@g458:
+    %xshr6 = extract vec<i32, 8> %rshr, 6
+    %n459 = cne i32 %xshr6, 2147483647
+    jnz %n459, @f459, @g459
+@f459:
+    ret i64 204
+@g459:
+    %xshr7 = extract vec<i32, 8> %rshr, 7
+    %n460 = cne i32 %xshr7, 1122704017
+    jnz %n460, @f460, @g460
+@f460:
+    ret i64 205
+@g460:
+    %rsar = sar vec<i32, 8> %a8, %c8
+    %xsar0 = extract vec<i32, 8> %rsar, 0
+    %n461 = cne i32 %xsar0, -601796718
+    jnz %n461, @f461, @g461
+@f461:
+    ret i64 206
+@g461:
+    %xsar1 = extract vec<i32, 8> %rsar, 1
+    %n462 = cne i32 %xsar1, -30963866
+    jnz %n462, @f462, @g462
+@f462:
+    ret i64 207
+@g462:
+    %xsar2 = extract vec<i32, 8> %rsar, 2
+    %n463 = cne i32 %xsar2, -1
+    jnz %n463, @f463, @g463
+@f463:
+    ret i64 208
+@g463:
+    %xsar3 = extract vec<i32, 8> %rsar, 3
+    %n464 = cne i32 %xsar3, -2147483648
+    jnz %n464, @f464, @g464
+@f464:
+    ret i64 209
+@g464:
+    %xsar4 = extract vec<i32, 8> %rsar, 4
+    %n465 = cne i32 %xsar4, 797780708
+    jnz %n465, @f465, @g465
+@f465:
+    ret i64 210
+@g465:
+    %xsar5 = extract vec<i32, 8> %rsar, 5
+    %n466 = cne i32 %xsar5, -1
+    jnz %n466, @f466, @g466
+@f466:
+    ret i64 211
+@g466:
+    %xsar6 = extract vec<i32, 8> %rsar, 6
+    %n467 = cne i32 %xsar6, -1
+    jnz %n467, @f467, @g467
+@f467:
+    ret i64 212
+@g467:
+    %xsar7 = extract vec<i32, 8> %rsar, 7
+    %n468 = cne i32 %xsar7, -1024779631
+    jnz %n468, @f468, @g468
+@f468:
+    ret i64 213
+@g468:
+    ret i64 0
+}
+func i64 @s_u32_4() {
+@entry:
+    %a0 = splat vec<u32, 4> 0
+    %a1 = insert vec<u32, 4> %a0, 1, 0
+    %a2 = insert vec<u32, 4> %a1, 1, 1
+    %a3 = insert vec<u32, 4> %a2, 268121518, 2
+    %a4 = insert vec<u32, 4> %a3, 572363866, 3
+    %c0 = splat vec<u32, 4> 0
+    %c1 = insert vec<u32, 4> %c0, 1, 0
+    %c2 = insert vec<u32, 4> %c1, 33, 1
+    %c3 = insert vec<u32, 4> %c2, 33, 2
+    %c4 = insert vec<u32, 4> %c3, 1, 3
+    %rshl = shl vec<u32, 4> %a4, %c4
+    %xshl0 = extract vec<u32, 4> %rshl, 0
+    %n469 = cne u32 %xshl0, 2
+    jnz %n469, @f469, @g469
+@f469:
+    ret i64 214
+@g469:
+    %xshl1 = extract vec<u32, 4> %rshl, 1
+    %n470 = cne u32 %xshl1, 2
+    jnz %n470, @f470, @g470
+@f470:
+    ret i64 215
+@g470:
+    %xshl2 = extract vec<u32, 4> %rshl, 2
+    %n471 = cne u32 %xshl2, 536243036
+    jnz %n471, @f471, @g471
+@f471:
+    ret i64 216
+@g471:
+    %xshl3 = extract vec<u32, 4> %rshl, 3
+    %n472 = cne u32 %xshl3, 1144727732
+    jnz %n472, @f472, @g472
+@f472:
+    ret i64 217
+@g472:
+    %rshr = shr vec<u32, 4> %a4, %c4
+    %xshr0 = extract vec<u32, 4> %rshr, 0
+    %n473 = cne u32 %xshr0, 0
+    jnz %n473, @f473, @g473
+@f473:
+    ret i64 218
+@g473:
+    %xshr1 = extract vec<u32, 4> %rshr, 1
+    %n474 = cne u32 %xshr1, 0
+    jnz %n474, @f474, @g474
+@f474:
+    ret i64 219
+@g474:
+    %xshr2 = extract vec<u32, 4> %rshr, 2
+    %n475 = cne u32 %xshr2, 134060759
+    jnz %n475, @f475, @g475
+@f475:
+    ret i64 220
+@g475:
+    %xshr3 = extract vec<u32, 4> %rshr, 3
+    %n476 = cne u32 %xshr3, 286181933
+    jnz %n476, @f476, @g476
+@f476:
+    ret i64 221
+@g476:
+    %rsar = sar vec<u32, 4> %a4, %c4
+    %xsar0 = extract vec<u32, 4> %rsar, 0
+    %n477 = cne u32 %xsar0, 0
+    jnz %n477, @f477, @g477
+@f477:
+    ret i64 222
+@g477:
+    %xsar1 = extract vec<u32, 4> %rsar, 1
+    %n478 = cne u32 %xsar1, 0
+    jnz %n478, @f478, @g478
+@f478:
+    ret i64 223
+@g478:
+    %xsar2 = extract vec<u32, 4> %rsar, 2
+    %n479 = cne u32 %xsar2, 134060759
+    jnz %n479, @f479, @g479
+@f479:
+    ret i64 224
+@g479:
+    %xsar3 = extract vec<u32, 4> %rsar, 3
+    %n480 = cne u32 %xsar3, 286181933
+    jnz %n480, @f480, @g480
+@f480:
+    ret i64 225
+@g480:
+    ret i64 0
+}
+func i64 @s_u32_8() {
+@entry:
+    %a0 = splat vec<u32, 8> 0
+    %a1 = insert vec<u32, 8> %a0, 4294967295, 0
+    %a2 = insert vec<u32, 8> %a1, 0, 1
+    %a3 = insert vec<u32, 8> %a2, 0, 2
+    %a4 = insert vec<u32, 8> %a3, 4294967295, 3
+    %a5 = insert vec<u32, 8> %a4, 0, 4
+    %a6 = insert vec<u32, 8> %a5, 2757083608, 5
+    %a7 = insert vec<u32, 8> %a6, 3747448750, 6
+    %a8 = insert vec<u32, 8> %a7, 0, 7
+    %c0 = splat vec<u32, 8> 0
+    %c1 = insert vec<u32, 8> %c0, 1, 0
+    %c2 = insert vec<u32, 8> %c1, 31, 1
+    %c3 = insert vec<u32, 8> %c2, 0, 2
+    %c4 = insert vec<u32, 8> %c3, 12, 3
+    %c5 = insert vec<u32, 8> %c4, 32, 4
+    %c6 = insert vec<u32, 8> %c5, 31, 5
+    %c7 = insert vec<u32, 8> %c6, 0, 6
+    %c8 = insert vec<u32, 8> %c7, 0, 7
+    %rshl = shl vec<u32, 8> %a8, %c8
+    %xshl0 = extract vec<u32, 8> %rshl, 0
+    %n481 = cne u32 %xshl0, 4294967294
+    jnz %n481, @f481, @g481
+@f481:
+    ret i64 226
+@g481:
+    %xshl1 = extract vec<u32, 8> %rshl, 1
+    %n482 = cne u32 %xshl1, 0
+    jnz %n482, @f482, @g482
+@f482:
+    ret i64 227
+@g482:
+    %xshl2 = extract vec<u32, 8> %rshl, 2
+    %n483 = cne u32 %xshl2, 0
+    jnz %n483, @f483, @g483
+@f483:
+    ret i64 228
+@g483:
+    %xshl3 = extract vec<u32, 8> %rshl, 3
+    %n484 = cne u32 %xshl3, 4294963200
+    jnz %n484, @f484, @g484
+@f484:
+    ret i64 229
+@g484:
+    %xshl4 = extract vec<u32, 8> %rshl, 4
+    %n485 = cne u32 %xshl4, 0
+    jnz %n485, @f485, @g485
+@f485:
+    ret i64 230
+@g485:
+    %xshl5 = extract vec<u32, 8> %rshl, 5
+    %n486 = cne u32 %xshl5, 0
+    jnz %n486, @f486, @g486
+@f486:
+    ret i64 231
+@g486:
+    %xshl6 = extract vec<u32, 8> %rshl, 6
+    %n487 = cne u32 %xshl6, 3747448750
+    jnz %n487, @f487, @g487
+@f487:
+    ret i64 232
+@g487:
+    %xshl7 = extract vec<u32, 8> %rshl, 7
+    %n488 = cne u32 %xshl7, 0
+    jnz %n488, @f488, @g488
+@f488:
+    ret i64 233
+@g488:
+    %rshr = shr vec<u32, 8> %a8, %c8
+    %xshr0 = extract vec<u32, 8> %rshr, 0
+    %n489 = cne u32 %xshr0, 2147483647
+    jnz %n489, @f489, @g489
+@f489:
+    ret i64 234
+@g489:
+    %xshr1 = extract vec<u32, 8> %rshr, 1
+    %n490 = cne u32 %xshr1, 0
+    jnz %n490, @f490, @g490
+@f490:
+    ret i64 235
+@g490:
+    %xshr2 = extract vec<u32, 8> %rshr, 2
+    %n491 = cne u32 %xshr2, 0
+    jnz %n491, @f491, @g491
+@f491:
+    ret i64 236
+@g491:
+    %xshr3 = extract vec<u32, 8> %rshr, 3
+    %n492 = cne u32 %xshr3, 1048575
+    jnz %n492, @f492, @g492
+@f492:
+    ret i64 237
+@g492:
+    %xshr4 = extract vec<u32, 8> %rshr, 4
+    %n493 = cne u32 %xshr4, 0
+    jnz %n493, @f493, @g493
+@f493:
+    ret i64 238
+@g493:
+    %xshr5 = extract vec<u32, 8> %rshr, 5
+    %n494 = cne u32 %xshr5, 1
+    jnz %n494, @f494, @g494
+@f494:
+    ret i64 239
+@g494:
+    %xshr6 = extract vec<u32, 8> %rshr, 6
+    %n495 = cne u32 %xshr6, 3747448750
+    jnz %n495, @f495, @g495
+@f495:
+    ret i64 240
+@g495:
+    %xshr7 = extract vec<u32, 8> %rshr, 7
+    %n496 = cne u32 %xshr7, 0
+    jnz %n496, @f496, @g496
+@f496:
+    ret i64 241
+@g496:
+    %rsar = sar vec<u32, 8> %a8, %c8
+    %xsar0 = extract vec<u32, 8> %rsar, 0
+    %n497 = cne u32 %xsar0, 4294967295
+    jnz %n497, @f497, @g497
+@f497:
+    ret i64 242
+@g497:
+    %xsar1 = extract vec<u32, 8> %rsar, 1
+    %n498 = cne u32 %xsar1, 0
+    jnz %n498, @f498, @g498
+@f498:
+    ret i64 243
+@g498:
+    %xsar2 = extract vec<u32, 8> %rsar, 2
+    %n499 = cne u32 %xsar2, 0
+    jnz %n499, @f499, @g499
+@f499:
+    ret i64 244
+@g499:
+    %xsar3 = extract vec<u32, 8> %rsar, 3
+    %n500 = cne u32 %xsar3, 4294967295
+    jnz %n500, @f500, @g500
+@f500:
+    ret i64 245
+@g500:
+    %xsar4 = extract vec<u32, 8> %rsar, 4
+    %n501 = cne u32 %xsar4, 0
+    jnz %n501, @f501, @g501
+@f501:
+    ret i64 246
+@g501:
+    %xsar5 = extract vec<u32, 8> %rsar, 5
+    %n502 = cne u32 %xsar5, 4294967295
+    jnz %n502, @f502, @g502
+@f502:
+    ret i64 247
+@g502:
+    %xsar6 = extract vec<u32, 8> %rsar, 6
+    %n503 = cne u32 %xsar6, 3747448750
+    jnz %n503, @f503, @g503
+@f503:
+    ret i64 248
+@g503:
+    %xsar7 = extract vec<u32, 8> %rsar, 7
+    %n504 = cne u32 %xsar7, 0
+    jnz %n504, @f504, @g504
+@f504:
+    ret i64 249
+@g504:
+    ret i64 0
+}
+func i64 @s_i64_2() {
+@entry:
+    %a0 = splat vec<i64, 2> 0
+    %a1 = insert vec<i64, 2> %a0, 9223372036854775807, 0
+    %a2 = insert vec<i64, 2> %a1, -1, 1
+    %c0 = splat vec<i64, 2> 0
+    %c1 = insert vec<i64, 2> %c0, 63, 0
+    %c2 = insert vec<i64, 2> %c1, 64, 1
+    %rshl = shl vec<i64, 2> %a2, %c2
+    %xshl0 = extract vec<i64, 2> %rshl, 0
+    %n505 = cne i64 %xshl0, -9223372036854775808
+    jnz %n505, @f505, @g505
+@f505:
+    ret i64 250
+@g505:
+    %xshl1 = extract vec<i64, 2> %rshl, 1
+    %n506 = cne i64 %xshl1, -1
+    jnz %n506, @f506, @g506
+@f506:
+    ret i64 251
+@g506:
+    %rshr = shr vec<i64, 2> %a2, %c2
+    %xshr0 = extract vec<i64, 2> %rshr, 0
+    %n507 = cne i64 %xshr0, 0
+    jnz %n507, @f507, @g507
+@f507:
+    ret i64 252
+@g507:
+    %xshr1 = extract vec<i64, 2> %rshr, 1
+    %n508 = cne i64 %xshr1, -1
+    jnz %n508, @f508, @g508
+@f508:
+    ret i64 253
+@g508:
+    %rsar = sar vec<i64, 2> %a2, %c2
+    %xsar0 = extract vec<i64, 2> %rsar, 0
+    %n509 = cne i64 %xsar0, 0
+    jnz %n509, @f509, @g509
+@f509:
+    ret i64 254
+@g509:
+    %xsar1 = extract vec<i64, 2> %rsar, 1
+    %n510 = cne i64 %xsar1, -1
+    jnz %n510, @f510, @g510
+@f510:
+    ret i64 255
+@g510:
+    ret i64 0
+}
+func i64 @s_i64_4() {
+@entry:
+    %a0 = splat vec<i64, 4> 0
+    %a1 = insert vec<i64, 4> %a0, -1, 0
+    %a2 = insert vec<i64, 4> %a1, -9223372036854775808, 1
+    %a3 = insert vec<i64, 4> %a2, -1, 2
+    %a4 = insert vec<i64, 4> %a3, -1, 3
+    %c0 = splat vec<i64, 4> 0
+    %c1 = insert vec<i64, 4> %c0, 64, 0
+    %c2 = insert vec<i64, 4> %c1, 65, 1
+    %c3 = insert vec<i64, 4> %c2, 1, 2
+    %c4 = insert vec<i64, 4> %c3, 63, 3
+    %rshl = shl vec<i64, 4> %a4, %c4
+    %xshl0 = extract vec<i64, 4> %rshl, 0
+    %n511 = cne i64 %xshl0, -1
+    jnz %n511, @f511, @g511
+@f511:
+    ret i64 1
+@g511:
+    %xshl1 = extract vec<i64, 4> %rshl, 1
+    %n512 = cne i64 %xshl1, 0
+    jnz %n512, @f512, @g512
+@f512:
+    ret i64 2
+@g512:
+    %xshl2 = extract vec<i64, 4> %rshl, 2
+    %n513 = cne i64 %xshl2, -2
+    jnz %n513, @f513, @g513
+@f513:
+    ret i64 3
+@g513:
+    %xshl3 = extract vec<i64, 4> %rshl, 3
+    %n514 = cne i64 %xshl3, -9223372036854775808
+    jnz %n514, @f514, @g514
+@f514:
+    ret i64 4
+@g514:
+    %rshr = shr vec<i64, 4> %a4, %c4
+    %xshr0 = extract vec<i64, 4> %rshr, 0
+    %n515 = cne i64 %xshr0, -1
+    jnz %n515, @f515, @g515
+@f515:
+    ret i64 5
+@g515:
+    %xshr1 = extract vec<i64, 4> %rshr, 1
+    %n516 = cne i64 %xshr1, 4611686018427387904
+    jnz %n516, @f516, @g516
+@f516:
+    ret i64 6
+@g516:
+    %xshr2 = extract vec<i64, 4> %rshr, 2
+    %n517 = cne i64 %xshr2, 9223372036854775807
+    jnz %n517, @f517, @g517
+@f517:
+    ret i64 7
+@g517:
+    %xshr3 = extract vec<i64, 4> %rshr, 3
+    %n518 = cne i64 %xshr3, 1
+    jnz %n518, @f518, @g518
+@f518:
+    ret i64 8
+@g518:
+    %rsar = sar vec<i64, 4> %a4, %c4
+    %xsar0 = extract vec<i64, 4> %rsar, 0
+    %n519 = cne i64 %xsar0, -1
+    jnz %n519, @f519, @g519
+@f519:
+    ret i64 9
+@g519:
+    %xsar1 = extract vec<i64, 4> %rsar, 1
+    %n520 = cne i64 %xsar1, -4611686018427387904
+    jnz %n520, @f520, @g520
+@f520:
+    ret i64 10
+@g520:
+    %xsar2 = extract vec<i64, 4> %rsar, 2
+    %n521 = cne i64 %xsar2, -1
+    jnz %n521, @f521, @g521
+@f521:
+    ret i64 11
+@g521:
+    %xsar3 = extract vec<i64, 4> %rsar, 3
+    %n522 = cne i64 %xsar3, -1
+    jnz %n522, @f522, @g522
+@f522:
+    ret i64 12
+@g522:
+    ret i64 0
+}
+func i64 @s_u64_2() {
+@entry:
+    %a0 = splat vec<u64, 2> 0
+    %a1 = insert vec<u64, 2> %a0, 0, 0
+    %a2 = insert vec<u64, 2> %a1, 18446744073709551615, 1
+    %c0 = splat vec<u64, 2> 0
+    %c1 = insert vec<u64, 2> %c0, 1, 0
+    %c2 = insert vec<u64, 2> %c1, 65, 1
+    %rshl = shl vec<u64, 2> %a2, %c2
+    %xshl0 = extract vec<u64, 2> %rshl, 0
+    %n523 = cne u64 %xshl0, 0
+    jnz %n523, @f523, @g523
+@f523:
+    ret i64 13
+@g523:
+    %xshl1 = extract vec<u64, 2> %rshl, 1
+    %n524 = cne u64 %xshl1, 18446744073709551614
+    jnz %n524, @f524, @g524
+@f524:
+    ret i64 14
+@g524:
+    %rshr = shr vec<u64, 2> %a2, %c2
+    %xshr0 = extract vec<u64, 2> %rshr, 0
+    %n525 = cne u64 %xshr0, 0
+    jnz %n525, @f525, @g525
+@f525:
+    ret i64 15
+@g525:
+    %xshr1 = extract vec<u64, 2> %rshr, 1
+    %n526 = cne u64 %xshr1, 9223372036854775807
+    jnz %n526, @f526, @g526
+@f526:
+    ret i64 16
+@g526:
+    %rsar = sar vec<u64, 2> %a2, %c2
+    %xsar0 = extract vec<u64, 2> %rsar, 0
+    %n527 = cne u64 %xsar0, 0
+    jnz %n527, @f527, @g527
+@f527:
+    ret i64 17
+@g527:
+    %xsar1 = extract vec<u64, 2> %rsar, 1
+    %n528 = cne u64 %xsar1, 18446744073709551615
+    jnz %n528, @f528, @g528
+@f528:
+    ret i64 18
+@g528:
+    ret i64 0
+}
+func i64 @s_u64_4() {
+@entry:
+    %a0 = splat vec<u64, 4> 0
+    %a1 = insert vec<u64, 4> %a0, 1, 0
+    %a2 = insert vec<u64, 4> %a1, 1, 1
+    %a3 = insert vec<u64, 4> %a2, 7823724632923535346, 2
+    %a4 = insert vec<u64, 4> %a3, 0, 3
+    %c0 = splat vec<u64, 4> 0
+    %c1 = insert vec<u64, 4> %c0, 64, 0
+    %c2 = insert vec<u64, 4> %c1, 63, 1
+    %c3 = insert vec<u64, 4> %c2, 63, 2
+    %c4 = insert vec<u64, 4> %c3, 82, 3
+    %rshl = shl vec<u64, 4> %a4, %c4
+    %xshl0 = extract vec<u64, 4> %rshl, 0
+    %n529 = cne u64 %xshl0, 1
+    jnz %n529, @f529, @g529
+@f529:
+    ret i64 19
+@g529:
+    %xshl1 = extract vec<u64, 4> %rshl, 1
+    %n530 = cne u64 %xshl1, 9223372036854775808
+    jnz %n530, @f530, @g530
+@f530:
+    ret i64 20
+@g530:
+    %xshl2 = extract vec<u64, 4> %rshl, 2
+    %n531 = cne u64 %xshl2, 0
+    jnz %n531, @f531, @g531
+@f531:
+    ret i64 21
+@g531:
+    %xshl3 = extract vec<u64, 4> %rshl, 3
+    %n532 = cne u64 %xshl3, 0
+    jnz %n532, @f532, @g532
+@f532:
+    ret i64 22
+@g532:
+    %rshr = shr vec<u64, 4> %a4, %c4
+    %xshr0 = extract vec<u64, 4> %rshr, 0
+    %n533 = cne u64 %xshr0, 1
+    jnz %n533, @f533, @g533
+@f533:
+    ret i64 23
+@g533:
+    %xshr1 = extract vec<u64, 4> %rshr, 1
+    %n534 = cne u64 %xshr1, 0
+    jnz %n534, @f534, @g534
+@f534:
+    ret i64 24
+@g534:
+    %xshr2 = extract vec<u64, 4> %rshr, 2
+    %n535 = cne u64 %xshr2, 0
+    jnz %n535, @f535, @g535
+@f535:
+    ret i64 25
+@g535:
+    %xshr3 = extract vec<u64, 4> %rshr, 3
+    %n536 = cne u64 %xshr3, 0
+    jnz %n536, @f536, @g536
+@f536:
+    ret i64 26
+@g536:
+    %rsar = sar vec<u64, 4> %a4, %c4
+    %xsar0 = extract vec<u64, 4> %rsar, 0
+    %n537 = cne u64 %xsar0, 1
+    jnz %n537, @f537, @g537
+@f537:
+    ret i64 27
+@g537:
+    %xsar1 = extract vec<u64, 4> %rsar, 1
+    %n538 = cne u64 %xsar1, 0
+    jnz %n538, @f538, @g538
+@f538:
+    ret i64 28
+@g538:
+    %xsar2 = extract vec<u64, 4> %rsar, 2
+    %n539 = cne u64 %xsar2, 0
+    jnz %n539, @f539, @g539
+@f539:
+    ret i64 29
+@g539:
+    %xsar3 = extract vec<u64, 4> %rsar, 3
+    %n540 = cne u64 %xsar3, 0
+    jnz %n540, @f540, @g540
+@f540:
+    ret i64 30
+@g540:
+    ret i64 0
+}
+pub func i64 @main() {
+@entry:
+    %r0 = call i64 @s_i8_16()
+    %c0 = cne i64 %r0, 0
+    jnz %c0, @bad0, @ok0
+@bad0:
+    ret i64 %r0
+@ok0:
+    %r1 = call i64 @s_i8_32()
+    %c1 = cne i64 %r1, 0
+    jnz %c1, @bad1, @ok1
+@bad1:
+    ret i64 %r1
+@ok1:
+    %r2 = call i64 @s_u8_16()
+    %c2 = cne i64 %r2, 0
+    jnz %c2, @bad2, @ok2
+@bad2:
+    ret i64 %r2
+@ok2:
+    %r3 = call i64 @s_u8_32()
+    %c3 = cne i64 %r3, 0
+    jnz %c3, @bad3, @ok3
+@bad3:
+    ret i64 %r3
+@ok3:
+    %r4 = call i64 @s_i16_8()
+    %c4 = cne i64 %r4, 0
+    jnz %c4, @bad4, @ok4
+@bad4:
+    ret i64 %r4
+@ok4:
+    %r5 = call i64 @s_i16_16()
+    %c5 = cne i64 %r5, 0
+    jnz %c5, @bad5, @ok5
+@bad5:
+    ret i64 %r5
+@ok5:
+    %r6 = call i64 @s_u16_8()
+    %c6 = cne i64 %r6, 0
+    jnz %c6, @bad6, @ok6
+@bad6:
+    ret i64 %r6
+@ok6:
+    %r7 = call i64 @s_u16_16()
+    %c7 = cne i64 %r7, 0
+    jnz %c7, @bad7, @ok7
+@bad7:
+    ret i64 %r7
+@ok7:
+    %r8 = call i64 @s_i32_4()
+    %c8 = cne i64 %r8, 0
+    jnz %c8, @bad8, @ok8
+@bad8:
+    ret i64 %r8
+@ok8:
+    %r9 = call i64 @s_i32_8()
+    %c9 = cne i64 %r9, 0
+    jnz %c9, @bad9, @ok9
+@bad9:
+    ret i64 %r9
+@ok9:
+    %r10 = call i64 @s_u32_4()
+    %c10 = cne i64 %r10, 0
+    jnz %c10, @bad10, @ok10
+@bad10:
+    ret i64 %r10
+@ok10:
+    %r11 = call i64 @s_u32_8()
+    %c11 = cne i64 %r11, 0
+    jnz %c11, @bad11, @ok11
+@bad11:
+    ret i64 %r11
+@ok11:
+    %r12 = call i64 @s_i64_2()
+    %c12 = cne i64 %r12, 0
+    jnz %c12, @bad12, @ok12
+@bad12:
+    ret i64 %r12
+@ok12:
+    %r13 = call i64 @s_i64_4()
+    %c13 = cne i64 %r13, 0
+    jnz %c13, @bad13, @ok13
+@bad13:
+    ret i64 %r13
+@ok13:
+    %r14 = call i64 @s_u64_2()
+    %c14 = cne i64 %r14, 0
+    jnz %c14, @bad14, @ok14
+@bad14:
+    ret i64 %r14
+@ok14:
+    %r15 = call i64 @s_u64_4()
+    %c15 = cne i64 %r15, 0
+    jnz %c15, @bad15, @ok15
+@bad15:
+    ret i64 %r15
+@ok15:
+    ret i64 0
+}

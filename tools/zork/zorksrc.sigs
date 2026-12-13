@@ -1,0 +1,271 @@
+/*
+ * tools/zork/zorksrc.sigs — read Zork's data as @zork declarations (book
+ * 23.21), for the tools beside it (`use[tools::zork::zorksrc]`).
+ *
+ * Zork's built-in codes, explanations and idioms live in std::zork as Sigma
+ * source, one declaration per line:
+ *
+ *   sigma/lib/std/zork/catalog.sig   @zork code["S009", error, "Cannot ...", "8.6,8.9"];
+ *                                    (generated from the book by gencatalog.sigs)
+ *   sigma/lib/std/zork/explain.sig   @zork explain["S009", why, "text", "reason"];
+ *   sigma/lib/std/zork/idioms.sig    @zork idiom["fn_", "why", "fix"];
+ *
+ * The compiler embeds these files (sigma/zork/registry.sig) and libraries
+ * declare their own codes the same way. decls[] gives every declaration of a
+ * file; legacy[] gives each as the row the old .reg files held, so the checks
+ * stay written against one simple row format.
+ *
+ * Records are text, one per line. decls: LINE, FORM, then each argument as
+ * "s:" TEXT (a string) or "w:" NAME (a word), separated by US (\x1f), with a
+ * newline inside a string written as RS (\x1e). legacy: LINE, a tab, the row.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[std::fmt];
+
+const STD: str = "sigma/lib/std/zork/";
+const US: str  = "\x1f";
+
+// the file of a kind: catalog, explain or idioms
+export func zpath[kind: str] return[own str!_] {
+    mut f: str = "idioms.sig";
+    if[strings::equal[kind, "catalog"]] {
+        set f = "catalog.sig";
+    } elif[strings::equal[kind, "explain"]] {
+        set f = "explain.sig";
+    };
+    return Ok[text::concat[STD, f]?];
+}
+
+// the declaration form of a kind
+export func form_of[kind: str] return[str] {
+    if[strings::equal[kind, "catalog"]] {
+        return "code";
+    };
+    if[strings::equal[kind, "explain"]] {
+        return "explain";
+    };
+    return "idiom";
+}
+
+// severity word <-> letter
+export func sev_word[l: str] return[str] {
+    if[strings::equal[l, "e"]] { return "error"; };
+    if[strings::equal[l, "w"]] { return "warning"; };
+    if[strings::equal[l, "f"]] { return "fatal"; };
+    if[strings::equal[l, "r"]] { return "retired"; };
+    return l;
+}
+
+export func sev_letter[w: str] return[str] {
+    if[strings::equal[w, "error"]] { return "e"; };
+    if[strings::equal[w, "warning"]] { return "w"; };
+    if[strings::equal[w, "fatal"]] { return "f"; };
+    if[strings::equal[w, "retired"]] { return "r"; };
+    return w;
+}
+
+// a Sigma string literal of s
+export func quote[s: str] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    b.append["\""]?;
+    over[i = 0 until strings::len[s]] {
+        expr c = s[i];
+        if[c == 92] {
+            b.append["\\\\"]?;
+        } elif[c == 34] {
+            b.append["\\\""]?;
+        } else {
+            b.append[s[i until i + 1] as str]?;
+        };
+    };
+    b.append["\""]?;
+    return Ok[b.to_owned[]?];
+}
+
+func is_blank[c: u8] return[bool] {
+    return c == 32 || c == 9 || c == 10;
+}
+
+// parse `[a, b, ...]` from t[i] == '[' into b; the index after ']'
+func args_into[t: str, i0: i64, b: text::builder] return[i64!_] {
+    mut i = i0 + 1;
+    expr n     = strings::len[t];
+    limit {
+        limit[i < n && is_blank[t[i]]][i += 1] {};
+        if[t[i] == 93] {
+            return Ok[i + 1];
+        };
+        b.append[US]?;
+        if[t[i] == 34] {
+            b.append["s:"]?;
+            mut j = i + 1;
+            limit[t[j] != 34][j += 1] {
+                if[t[j] == 92] {
+                    set j += 1;
+                    expr e = t[j];
+                    if[e == 110] {
+                        b.append["\x1e"]?;
+                    } elif[e == 116] {
+                        b.append["\t"]?;
+                    } else {
+                        b.append[t[j until j + 1] as str]?;
+                    };
+                } elif[t[j] == 10] {
+                    b.append["\x1e"]?;
+                } else {
+                    b.append[t[j until j + 1] as str]?;
+                };
+            };
+            set i = j + 1;
+        } else {
+            mut j = i;
+            limit[j < n && (strings::is_alnum[t[j]] || t[j] == 95)][j += 1] {};
+            if[j == i || strings::is_digit[t[i]]] {
+                return Err[0];
+            };
+            b.append["w:"]?;
+            b.append[t[i until j] as str]?;
+            set i = j;
+        };
+        limit[i < n && is_blank[t[i]]][i += 1] {};
+        if[t[i] == 44] {
+            set i += 1;
+        };
+    };
+    return Ok[i];
+}
+
+// every @zork declaration of the file, one record per line (see the top)
+export func decls[file: str] return[own str!_] {
+    expr src    = script::read[file]?;
+    expr t      = src[..];
+    mut re = regex::compile["^@zork ([a-z]+)\\[", regex::MULTILINE]?;
+    mut m  = regex::captures_new[];
+    mut b  = text::builder_new[heap::default_allocator[]];
+    mut at = 0;
+    mut ln = 1;
+    mut lp = 0; // ln counts the newlines before lp
+    limit[re.search[t, at, m]] {
+        limit[lp < m.start[0]][lp += 1] {
+            if[t[lp] == 10] {
+                set ln += 1;
+            };
+        };
+        b.append[fmt_i[ln]?[..]]?;
+        b.append[US]?;
+        b.append[re.group[t, m, 1]]?;
+        expr after = args_into[t, m.end[0] - 1, b]?;
+        b.append["\n"]?;
+        set at = after;
+    };
+    re.deinit[];
+    m.deinit[];
+    return Ok[b.to_owned[]?];
+}
+
+func fmt_i[v: i64] return[own str!_] {
+    return Ok[fmt::cat[[v]]?];
+}
+
+// field i of a US-separated record ("" past the end)
+export func field[rec: str, i: i64] return[str] {
+    mut k  = 0;
+    mut at = 0;
+    limit[at <= strings::len[rec]] {
+        mut e = at;
+        limit[e < strings::len[rec] && rec[e] != 31][e += 1] {};
+        if[k == i] {
+            return rec[at until e] as str;
+        };
+        set k += 1;
+        set at = e + 1;
+    };
+    return "";
+}
+
+export func nfields[rec: str] return[i64] {
+    return strings::count_byte[rec, 31] + 1;
+}
+
+// argument j of a decls record (its value, past "s:" / "w:")
+export func arg[rec: str, j: i64] return[str] {
+    expr f = field[rec, j + 2];
+    if[strings::len[f] < 2] {
+        return "";
+    };
+    return f[2 until strings::len[f]] as str;
+}
+
+// is argument j a string (else a word)?
+export func arg_is_str[rec: str, j: i64] return[bool] {
+    return strings::starts_with[field[rec, j + 2], "s:"];
+}
+
+export func nargs[rec: str] return[i64] {
+    return nfields[rec] - 2;
+}
+
+// each declaration of the kind as its old .reg row: LINE \t ROW per line
+export func legacy[kind: str] return[own str!_] {
+    expr p     = zpath[kind]?;
+    expr ds    = decls[p[..]]?;
+    expr d     = ds[..];
+    mut b = text::builder_new[heap::default_allocator[]];
+    mut at = 0;
+    limit[at < strings::len[d]] {
+        expr e   = script::line_end[d, at];
+        expr rec = d[at until e] as str;
+        set at   = e + 1;
+        if[!strings::equal[field[rec, 1], form_of[kind]]] {
+            continue;
+        };
+        b.append[field[rec, 0]]?;
+        b.append["\t"]?;
+        expr na = nargs[rec];
+        if[strings::equal[kind, "catalog"]] {
+            mut refs = "-";
+            if[na > 3 && strings::len[arg[rec, 3]] > 0] {
+                set refs = arg[rec, 3];
+            };
+            b.append[arg[rec, 0]]?;
+            b.append["  "]?;
+            b.append[sev_letter[arg[rec, 1]]]?;
+            b.append["  "]?;
+            b.append[refs]?;
+            // %-22s
+            over[k = strings::len[refs] until 22] {
+                b.append[" "]?;
+            };
+            b.append[" "]?;
+            b.append[arg[rec, 2]]?;
+        } elif[strings::equal[kind, "explain"]] {
+            mut reason = "";
+            if[na > 3] {
+                set reason = arg[rec, 3];
+            };
+            mut first = true;
+            expr parts     = [arg[rec, 0], reason, arg[rec, 1], arg[rec, 2]];
+            over[k = 0 until 4] {
+                if[strings::len[parts[k]] > 0] {
+                    if[!first] {
+                        b.append[" "]?;
+                    };
+                    b.append[parts[k]]?;
+                    set first = false;
+                };
+            };
+        } else {
+            b.append[arg[rec, 0]]?;
+            b.append[" | "]?;
+            b.append[arg[rec, 1]]?;
+            b.append[" | "]?;
+            b.append[arg[rec, 2]]?;
+        };
+        b.append["\n"]?;
+    };
+    return Ok[b.to_owned[]?];
+}

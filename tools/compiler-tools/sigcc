@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# sigcc — Sigma's C compiler (book 26.4.2): the in-tree C compiler (sigma/sigcc) emitting sigIL.
+#
+#   tools/compiler-tools/sigcc [--sigil-target=amd64|arm64|rv64] [-I dir] -o out.sigil in.c
+#
+# The output is sigIL text for build/sigil, alongside Sigma's own.
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+exec "$ROOT/build/sigcc" "$@"

@@ -1,0 +1,33 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/syscall.sigs — the syscall op on every target (book
+ * 30.11): each program writes "Hi!" with write(2) and exits with the byte
+ * count (3).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing the syscall op on all targets (book 30.11)"];
+const TS: array[str, 3] = ["arm64", "amd64", "rv64"];
+over[i = 0 until 3] {
+    expr t = TS[i];
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        continue;
+    };
+    expr src = check::cat[["tests/sigil/test_", t, "_syscall.sigil"]]?;
+    expr s   = check::cat[["build/syscall_", t, ".s"]]?;
+    expr exe = check::cat[["build/syscall_", t]]?;
+    expr o   = check::cat[["build/syscall_", t, ".out"]]?;
+    sigil::emit[["-t", sigil::tname[t], src[..]], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    expr rc  = sigil::exec_to[t, [exe[..]], o[..], ""]?;
+    expr got = script::read[o[..]]?;
+    check::ok[rc == 3 && strings::equal[got[..], "Hi!"], check::cat[["syscall on ", t]]?[..]]?;
+};
+
+io::print["OK: syscall op works on arm64, amd64, rv64\n"];

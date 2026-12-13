@@ -1,0 +1,59 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/cra.sigs [FINDINGS] — replay afl crashes: each
+ * FINDINGS/crashes/id* (default afl-find) in turn goes to bug.ssa and through
+ * sigma/sigil/qbe; the first that exits other than 0 or 1 (a crash) stops
+ * here with bug.ssa holding it. Progress is kept in /tmp/bug.id, so a rerun
+ * resumes after the last crash looked at.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::process::cmd];
+
+cmd::set_echo[false];
+mut find: str = "afl-find";
+if[script::arg_count[] > 0] {
+    set find = script::arg[0];
+};
+
+expr bugf = "/tmp/bug.id";
+if[!script::exists[bugf]] {
+    script::write[bugf, "1\n"]?;
+};
+
+expr pat     = text::join[[find, "/crashes/id*"], ""]?;
+expr crashes = script::glob[pat[..]]?;
+expr cs      = crashes[..];
+expr total   = strings::count_byte[cs, 10];
+limit[true] {
+    expr ids = script::read[bugf]?;
+    expr id  = strings::parse_i64[strings::trim[ids[..]]]?;
+    if[total < id] {
+        script::status[["rm", "-f", "bug.ssa"]]?;
+        io::print["All done!\n"];
+        return 0;
+    };
+    mut at = 0;
+    over[k = 1 until id] {
+        set at = script::line_end[cs, at] + 1;
+    };
+    expr bug = cs[at until script::line_end[cs, at]] as str;
+    io::print["*** Crash ", script::pad_num[id, 0]?[..], "\n"];
+    script::run[["cp", bug, "bug.ssa"]]?;
+    mut c = cmd::new[];
+    c.args_from[["sigma/sigil/qbe", "bug.ssa"]];
+    c.stdout["/dev/null"];
+    mut ret = 128;
+    match c.status[] {
+        Ok[st] => { set ret = st; },
+        Err[e] => {},
+    };
+    if[ret != 0 && ret != 1] {
+        return 1;
+    };
+    expr next = text::join[[script::pad_num[id + 1, 0]?[..], "\n"], ""]?;
+    script::write[bugf, next[..]]?;
+};

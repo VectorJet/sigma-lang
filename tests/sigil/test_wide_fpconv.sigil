@@ -1,0 +1,64 @@
+// Float conversions of limb-band integers (book 30.10): sitofp / uitofp
+// from i128 / u256 and fptosi / fptoui into them, with negatives, values
+// past 2^64, round trips, and f32. Exit 0 = all checks pass; K = check K.
+pub func i64 @main() {
+@entry:
+    // 1: 2^100 as f64
+    %a1 = copy i128 1267650600228229401496703205376
+    %f1 = sitofp i128 %a1 to f64
+    %c1 = cne f64 %f1, 1267650600228229401496703205376.0
+    jnz %c1, @bad1, @ok1
+@bad1:
+    ret i64 1
+@ok1:
+    // 2: a negative value past 64 bits
+    %a2 = copy i128 -36893488147419103232
+    %f2 = sitofp i128 %a2 to f64
+    %c2 = cne f64 %f2, -36893488147419103232.0
+    jnz %c2, @bad2, @ok2
+@bad2:
+    ret i64 2
+@ok2:
+    // 3: f64 -> i128 -> f64 round trip of -3.5e20 (an integer double)
+    %x3 = copy f64 -350000000000000000000.0
+    %w3 = fptosi f64 %x3 to i128
+    %b3 = sitofp i128 %w3 to f64
+    %c3 = cne f64 %b3, %x3
+    jnz %c3, @bad3, @ok3
+@bad3:
+    ret i64 3
+@ok3:
+    // 4: truncation toward zero, then exact compare in the limb band
+    %x4 = copy f64 -7.9
+    %w4 = fptosi f64 %x4 to i128
+    %c4 = cne i128 %w4, -7
+    jnz %c4, @bad4, @ok4
+@bad4:
+    ret i64 4
+@ok4:
+    // 5: u256 from a double above 2^128, and back
+    %x5 = copy f64 1000000000000000000000000000000000000000000.0
+    %w5 = fptoui f64 %x5 to u256
+    %b5 = uitofp u256 %w5 to f64
+    %c5 = cne f64 %b5, %x5
+    jnz %c5, @bad5, @ok5
+@bad5:
+    ret i64 5
+@ok5:
+    // 6: an f32 result and an f32 source
+    %a6 = copy u128 16777216
+    %f6 = uitofp u128 %a6 to f32
+    %c6 = cne f32 %f6, 16777216.0
+    jnz %c6, @bad6, @ok6
+@bad6:
+    ret i64 6
+@ok6:
+    %x7 = copy f32 1024.75
+    %w7 = fptosi f32 %x7 to i128
+    %c7 = cne i128 %w7, 1024
+    jnz %c7, @bad7, @ok7
+@bad7:
+    ret i64 7
+@ok7:
+    ret i64 0
+}

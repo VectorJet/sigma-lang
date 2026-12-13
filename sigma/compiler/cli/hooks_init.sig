@@ -1,0 +1,967 @@
+/*
+ * the late-bound functions of core/hooks: each higher module's own
+ * function, set once before the compiler does anything (cli/main)
+ */
+use[
+    zork_registry_load,
+    from sigma::zork::registry
+];
+use[
+    drv_ctx_query_int,
+    drv_ctx_query_link,
+    from sigma::compiler::driver::driver
+];
+use[
+    path_dir,
+    proj_cwd,
+    from sigma::compiler::driver::toml
+];
+use[
+    unit_add_deplib,
+    unit_lib_objs,
+    unit_small,
+    from sigma::compiler::driver::unit
+];
+use[
+    gget_G_dpfx,
+    gget_G_target,
+    from sigma::compiler::features::asm::lower
+];
+use[
+    new_local,
+    from sigma::compiler::features::bindings::check
+];
+use[
+    declare_local,
+    gen_copy,
+    gen_set_target,
+    from sigma::compiler::features::bindings::lower
+];
+use[
+    host_target,
+    from sigma::compiler::features::build::schedule
+];
+use[
+    check_closure,
+    closure_outer_name,
+    from sigma::compiler::features::closures::check
+];
+use[
+    capture_addr,
+    gen_closure_value,
+    ty_closure_any,
+    from sigma::compiler::features::closures::lower
+];
+use[
+    parse_closure,
+    from sigma::compiler::features::closures::parse
+];
+use[
+    eval_const,
+    gget_G_cv,
+    from sigma::compiler::features::comptime::check
+];
+use[
+    cte_const_now,
+    cte_defer,
+    cte_eval_now,
+    cte_generate,
+    cte_literal,
+    cte_needs,
+    cte_result,
+    cte_run_pending,
+    cte_try_bool,
+    cte_value,
+    cte_value_big,
+    cv_code_cat,
+    cv_code_node,
+    from sigma::compiler::features::comptime::eval
+];
+use[
+    check_decls_value,
+    from sigma::compiler::features::comptime::events
+];
+use[
+    gen_call_code,
+    gen_callee_is_foreign,
+    gen_callee_len,
+    gen_callee_text,
+    gen_catch_up,
+    gen_checking,
+    gen_is_generator,
+    gen_nest,
+    gen_resolve,
+    gget_G_gen_cat,
+    gset_G_gen_derive,
+    old_make_name,
+    from sigma::compiler::features::comptime::generate
+];
+use[
+    ext_find,
+    parse_ext_use,
+    quote_items,
+    from sigma::compiler::features::comptime::parse
+];
+use[
+    mk_node,
+    from sigma::compiler::features::contracts::check
+];
+use[
+    on_new_line,
+    on_new_line_at,
+    from sigma::compiler::features::contracts::parse
+];
+use[
+    parse_block,
+    parse_if,
+    from sigma::compiler::features::controlflow::parse
+];
+use[
+    member_find,
+    from sigma::compiler::features::declarations::layout
+];
+use[
+    bf_get_addr,
+    bf_set_addr,
+    gen_bitfield_field,
+    global_sym,
+    from sigma::compiler::features::declarations::lower
+];
+use[
+    parse_const,
+    parse_store,
+    parse_typedef,
+    from sigma::compiler::features::declarations::parse
+];
+use[
+    module_member,
+    sem_collect,
+    sem_resolve,
+    from sigma::compiler::features::declarations::resolve
+];
+use[
+    enum_backing_type,
+    enum_scalar_type,
+    from sigma::compiler::features::enums::model
+];
+use[
+    check_catch,
+    check_try,
+    result_infer_set,
+    union_only_int,
+    from sigma::compiler::features::errors::check
+];
+use[
+    gen_catch,
+    gen_try,
+    is_err_return,
+    from sigma::compiler::features::errors::lower
+];
+use[
+    bool_int,
+    char_lit_value,
+    check_expr,
+    check_private_member,
+    check_value,
+    concretize,
+    fold_int_text,
+    gget_G_fn_mark,
+    gset_G_fn_mark,
+    has_gparam_compare,
+    is_bit_op,
+    is_compare_op,
+    is_literal_tree,
+    is_type_expr,
+    lit_fits_u64,
+    lit_int_value,
+    lit_is_wide,
+    path_namespace,
+    path_text,
+    set_ty,
+    from sigma::compiler::features::expressions::check
+];
+use[
+    coerce,
+    decode_string,
+    gen_addr,
+    gen_arith,
+    gen_expr,
+    gen_field_base,
+    gen_memcpy,
+    gen_value_as,
+    ielem,
+    from sigma::compiler::features::expressions::lower
+];
+use[
+    check_apply,
+    check_function,
+    count_args,
+    deduce_return,
+    func_signature,
+    gget_G_fn,
+    gget_G_main,
+    gget_G_zork,
+    gset_G_fn,
+    gset_G_main,
+    named_result,
+    sema_fn_mark,
+    sema_main_decl,
+    sema_zork_entry,
+    zork_arg_context,
+    from sigma::compiler::features::functions::check
+];
+use[
+    func_sym,
+    gen_apply,
+    gen_return_value,
+    gget_G_ab,
+    gget_G_curfn,
+    gget_G_funcs_gen,
+    gget_G_gmain,
+    gget_G_gret,
+    gget_G_tmp,
+    gset_G_ab,
+    gset_G_curfn,
+    gset_G_gmain,
+    gset_G_gret,
+    gset_G_tmp,
+    itab_sym,
+    param_sig,
+    sym_slot,
+    from sigma::compiler::features::functions::lower
+];
+use[
+    parse_params,
+    from sigma::compiler::features::functions::parse
+];
+use[
+    gbind_find,
+    generic_store_of,
+    gget_G_gbinds,
+    gset_G_gbinds,
+    hasop_atoms,
+    hasop_fold,
+    hasop_params,
+    hasop_pop_all,
+    hasop_push_all,
+    hasop_true_params,
+    instantiate_store,
+    is_generic_decl,
+    store_iface_of,
+    type_args,
+    from sigma::compiler::features::generics::check
+];
+use[
+    check_match,
+    pattern_variant,
+    from sigma::compiler::features::match::check
+];
+use[
+    gen_match,
+    tuple_member_type,
+    from sigma::compiler::features::match::lower
+];
+use[
+    parse_arm_body,
+    parse_match,
+    from sigma::compiler::features::match::parse
+];
+use[
+    check_simd_binary,
+    resolve_simd_type,
+    from sigma::compiler::features::simd::check
+];
+use[
+    gen_simd_binary,
+    gen_simd_builtin,
+    gen_simd_unary,
+    from sigma::compiler::features::simd::lower
+];
+use[
+    is_top_stmt,
+    from sigma::compiler::features::timeline::check
+];
+use[
+    gen_hooks,
+    gen_module_inits,
+    from sigma::compiler::features::timeline::lower
+];
+use[
+    list_append_ty,
+    resolve_type,
+    from sigma::compiler::features::types::check
+];
+use[
+    is_type_keyword,
+    parse_func_type,
+    parse_type,
+    parse_type_atom,
+    from sigma::compiler::features::types::parse
+];
+use[
+    gen_union_type_record,
+    from sigma::compiler::features::unions::lower
+];
+use[
+    iface_use,
+    from sigma::compiler::features::use::lower
+];
+use[
+    scc_of,
+    use_candidates,
+    use_classify_header,
+    use_libdirs,
+    use_mod_count,
+    use_mod_is_header,
+    use_mod_path,
+    use_nlib,
+    use_ntopo,
+    use_topo_at,
+    from sigma::compiler::features::use::resolve
+];
+use[
+    zork_lang_decl_row,
+    from sigma::compiler::features::zork::check
+];
+use[
+    ctx_target_is,
+    from sigma::compiler::infrastructure::context::ctx
+];
+use[
+    lex_block_comment,
+    lex_line_comment,
+    from sigma::compiler::infrastructure::lexer::comments
+];
+use[
+    lex_ident,
+    lex_ident_start_at,
+    lex_ident_unicode,
+    lex_non_ascii,
+    from sigma::compiler::infrastructure::lexer::idents
+];
+use[
+    lex_number,
+    lex_number_is_float,
+    from sigma::compiler::infrastructure::lexer::numbers
+];
+use[
+    lex_char,
+    lex_string,
+    from sigma::compiler::infrastructure::lexer::quoted
+];
+use[
+    hex_val,
+    lex_kw_find,
+    lex_kw_put,
+    from sigma::compiler::infrastructure::lexer::scanner
+];
+use[
+    lex_check_source,
+    from sigma::compiler::infrastructure::lexer::source
+];
+use[
+    gget_G_attr_flags,
+    gget_G_frag,
+    gget_G_last_err,
+    gset_G_attr_flags,
+    gset_G_frag,
+    gset_G_last_err,
+    is_decl_kw,
+    looks_like_decl,
+    op_call_removed,
+    parse_item,
+    parse_modifiers,
+    parse_opaque,
+    parse_program,
+    parse_raw_body,
+    parse_stmt,
+    from sigma::compiler::infrastructure::parser::program
+];
+use[
+    gget_G_in_post,
+    gget_G_modprog,
+    gget_G_nslot,
+    gset_G_in_post,
+    gset_G_modprog,
+    gset_G_nslot,
+    sema_ensure_checked,
+    sema_pass_item,
+    from sigma::compiler::infrastructure::sema::driver
+];
+use[
+    check_block,
+    check_block_stmts,
+    check_stmt,
+    gget_G_fn_ret,
+    gget_G_loop,
+    gget_G_unsafe_depth,
+    gset_G_fn_ret,
+    gset_G_loop,
+    unsafe_block_used,
+    from sigma::compiler::infrastructure::sema::statements
+];
+use[
+    gget_G_data,
+    gget_G_ginst,
+    gget_G_types,
+    gset_G_uses_c,
+    from sigma::compiler::infrastructure::sigil::program
+];
+use[
+    gen_block,
+    gen_stmt,
+    gget_G_depth,
+    from sigma::compiler::infrastructure::sigil::statements
+];
+use[
+    assignable,
+    gget_G_lhash,
+    ty_bool,
+    ty_cons,
+    ty_i64,
+    ty_name,
+    ty_sig,
+    ty_size,
+    from sigma::compiler::infrastructure::types::database
+];
+use[
+    infer_set_add,
+    is_infer_set,
+    is_tag_union,
+    tuple_align,
+    tuple_size,
+    union_find_type,
+    union_niche,
+    union_payload_align,
+    union_payload_off,
+    union_payload_size,
+    union_subset,
+    union_tag_size,
+    from sigma::compiler::infrastructure::types::unions
+];
+use[
+    hook_assignable,
+    hook_bf_get_addr,
+    hook_bf_set_addr,
+    hook_bool_int,
+    hook_capture_addr,
+    hook_char_lit_value,
+    hook_check_apply,
+    hook_check_block,
+    hook_check_block_stmts,
+    hook_check_catch,
+    hook_check_closure,
+    hook_check_decls_value,
+    hook_check_expr,
+    hook_check_function,
+    hook_check_match,
+    hook_check_private_member,
+    hook_check_simd_binary,
+    hook_check_stmt,
+    hook_check_try,
+    hook_check_value,
+    hook_closure_outer_name,
+    hook_coerce,
+    hook_concretize,
+    hook_count_args,
+    hook_cte_const_now,
+    hook_cte_defer,
+    hook_cte_eval_now,
+    hook_cte_generate,
+    hook_cte_literal,
+    hook_cte_needs,
+    hook_cte_result,
+    hook_cte_run_pending,
+    hook_cte_try_bool,
+    hook_cte_value,
+    hook_cte_value_big,
+    hook_ctx_target_is,
+    hook_cv_code_cat,
+    hook_cv_code_node,
+    hook_declare_local,
+    hook_decode_string,
+    hook_deduce_return,
+    hook_drv_ctx_query_int,
+    hook_drv_ctx_query_link,
+    hook_enum_backing_type,
+    hook_enum_scalar_type,
+    hook_eval_const,
+    hook_ext_find,
+    hook_fold_int_text,
+    hook_func_signature,
+    hook_func_sym,
+    hook_gbind_find,
+    hook_gen_addr,
+    hook_gen_apply,
+    hook_gen_arith,
+    hook_gen_bitfield_field,
+    hook_gen_block,
+    hook_gen_call_code,
+    hook_gen_callee_is_foreign,
+    hook_gen_callee_len,
+    hook_gen_callee_text,
+    hook_gen_catch,
+    hook_gen_catch_up,
+    hook_gen_checking,
+    hook_gen_closure_value,
+    hook_gen_copy,
+    hook_gen_expr,
+    hook_gen_field_base,
+    hook_gen_hooks,
+    hook_gen_is_generator,
+    hook_gen_match,
+    hook_gen_memcpy,
+    hook_gen_module_inits,
+    hook_gen_nest,
+    hook_gen_resolve,
+    hook_gen_return_value,
+    hook_gen_set_target,
+    hook_gen_simd_binary,
+    hook_gen_simd_builtin,
+    hook_gen_simd_unary,
+    hook_gen_stmt,
+    hook_gen_try,
+    hook_gen_union_type_record,
+    hook_gen_value_as,
+    hook_generic_store_of,
+    hook_gget_G_ab,
+    hook_gget_G_attr_flags,
+    hook_gget_G_curfn,
+    hook_gget_G_cv,
+    hook_gget_G_data,
+    hook_gget_G_depth,
+    hook_gget_G_dpfx,
+    hook_gget_G_fn,
+    hook_gget_G_fn_mark,
+    hook_gget_G_fn_ret,
+    hook_gget_G_frag,
+    hook_gget_G_funcs_gen,
+    hook_gget_G_gbinds,
+    hook_gget_G_gen_cat,
+    hook_gget_G_ginst,
+    hook_gget_G_gmain,
+    hook_gget_G_gret,
+    hook_gget_G_in_post,
+    hook_gget_G_last_err,
+    hook_gget_G_lhash,
+    hook_gget_G_loop,
+    hook_gget_G_main,
+    hook_gget_G_modprog,
+    hook_gget_G_nslot,
+    hook_gget_G_target,
+    hook_gget_G_tmp,
+    hook_gget_G_types,
+    hook_gget_G_unsafe_depth,
+    hook_gget_G_zork,
+    hook_global_sym,
+    hook_gset_G_ab,
+    hook_gset_G_attr_flags,
+    hook_gset_G_curfn,
+    hook_gset_G_fn,
+    hook_gset_G_fn_mark,
+    hook_gset_G_fn_ret,
+    hook_gset_G_frag,
+    hook_gset_G_gbinds,
+    hook_gset_G_gen_derive,
+    hook_gset_G_gmain,
+    hook_gset_G_gret,
+    hook_gset_G_in_post,
+    hook_gset_G_last_err,
+    hook_gset_G_loop,
+    hook_gset_G_main,
+    hook_gset_G_modprog,
+    hook_gset_G_nslot,
+    hook_gset_G_tmp,
+    hook_gset_G_uses_c,
+    hook_has_gparam_compare,
+    hook_hasop_atoms,
+    hook_hasop_fold,
+    hook_hasop_params,
+    hook_hasop_pop_all,
+    hook_hasop_push_all,
+    hook_hasop_true_params,
+    hook_hex_val,
+    hook_host_target,
+    hook_ielem,
+    hook_iface_use,
+    hook_infer_set_add,
+    hook_instantiate_store,
+    hook_is_bit_op,
+    hook_is_compare_op,
+    hook_is_decl_kw,
+    hook_is_err_return,
+    hook_is_generic_decl,
+    hook_is_infer_set,
+    hook_is_literal_tree,
+    hook_is_tag_union,
+    hook_is_top_stmt,
+    hook_is_type_expr,
+    hook_is_type_keyword,
+    hook_itab_sym,
+    hook_lex_block_comment,
+    hook_lex_char,
+    hook_lex_check_source,
+    hook_lex_ident,
+    hook_lex_ident_start_at,
+    hook_lex_ident_unicode,
+    hook_lex_kw_find,
+    hook_lex_kw_put,
+    hook_lex_line_comment,
+    hook_lex_non_ascii,
+    hook_lex_number,
+    hook_lex_number_is_float,
+    hook_lex_string,
+    hook_list_append_ty,
+    hook_lit_fits_u64,
+    hook_lit_int_value,
+    hook_lit_is_wide,
+    hook_looks_like_decl,
+    hook_member_find,
+    hook_mk_node,
+    hook_module_member,
+    hook_named_result,
+    hook_new_local,
+    hook_old_make_name,
+    hook_on_new_line,
+    hook_on_new_line_at,
+    hook_op_call_removed,
+    hook_param_sig,
+    hook_parse_arm_body,
+    hook_parse_block,
+    hook_parse_closure,
+    hook_parse_const,
+    hook_parse_ext_use,
+    hook_parse_func_type,
+    hook_parse_if,
+    hook_parse_item,
+    hook_parse_match,
+    hook_parse_modifiers,
+    hook_parse_opaque,
+    hook_parse_params,
+    hook_parse_program,
+    hook_parse_raw_body,
+    hook_parse_stmt,
+    hook_parse_store,
+    hook_parse_type,
+    hook_parse_type_atom,
+    hook_parse_typedef,
+    hook_path_dir,
+    hook_path_namespace,
+    hook_path_text,
+    hook_pattern_variant,
+    hook_proj_cwd,
+    hook_quote_items,
+    hook_resolve_simd_type,
+    hook_resolve_type,
+    hook_result_infer_set,
+    hook_scc_of,
+    hook_sem_collect,
+    hook_sem_resolve,
+    hook_sema_ensure_checked,
+    hook_sema_fn_mark,
+    hook_sema_main_decl,
+    hook_sema_pass_item,
+    hook_sema_zork_entry,
+    hook_set_ty,
+    hook_store_iface_of,
+    hook_sym_slot,
+    hook_tuple_align,
+    hook_tuple_member_type,
+    hook_tuple_size,
+    hook_ty_bool,
+    hook_ty_closure_any,
+    hook_ty_cons,
+    hook_ty_i64,
+    hook_ty_name,
+    hook_ty_sig,
+    hook_ty_size,
+    hook_type_args,
+    hook_union_find_type,
+    hook_union_niche,
+    hook_union_only_int,
+    hook_union_payload_align,
+    hook_union_payload_off,
+    hook_union_payload_size,
+    hook_union_subset,
+    hook_union_tag_size,
+    hook_unit_add_deplib,
+    hook_unit_lib_objs,
+    hook_unit_small,
+    hook_unsafe_block_used,
+    hook_use_candidates,
+    hook_use_classify_header,
+    hook_use_libdirs,
+    hook_use_mod_count,
+    hook_use_mod_is_header,
+    hook_use_mod_path,
+    hook_use_nlib,
+    hook_use_ntopo,
+    hook_use_topo_at,
+    hook_zork_arg_context,
+    hook_zork_lang_decl_row,
+    hook_zork_registry_load,
+    from sigma::compiler::core::hooks
+];
+
+export func hooks_init[] {
+    hook_assignable[assignable];
+    hook_bf_get_addr[bf_get_addr];
+    hook_bf_set_addr[bf_set_addr];
+    hook_bool_int[bool_int];
+    hook_capture_addr[capture_addr];
+    hook_char_lit_value[char_lit_value];
+    hook_check_apply[check_apply];
+    hook_check_block[check_block];
+    hook_check_block_stmts[check_block_stmts];
+    hook_check_catch[check_catch];
+    hook_check_closure[check_closure];
+    hook_check_decls_value[check_decls_value];
+    hook_check_expr[check_expr];
+    hook_check_function[check_function];
+    hook_check_match[check_match];
+    hook_check_private_member[check_private_member];
+    hook_check_simd_binary[check_simd_binary];
+    hook_check_stmt[check_stmt];
+    hook_check_try[check_try];
+    hook_check_value[check_value];
+    hook_closure_outer_name[closure_outer_name];
+    hook_coerce[coerce];
+    hook_concretize[concretize];
+    hook_count_args[count_args];
+    hook_cte_const_now[cte_const_now];
+    hook_cte_defer[cte_defer];
+    hook_cte_eval_now[cte_eval_now];
+    hook_cte_generate[cte_generate];
+    hook_cte_literal[cte_literal];
+    hook_cte_needs[cte_needs];
+    hook_cte_result[cte_result];
+    hook_cte_run_pending[cte_run_pending];
+    hook_cte_try_bool[cte_try_bool];
+    hook_cte_value[cte_value];
+    hook_cte_value_big[cte_value_big];
+    hook_ctx_target_is[ctx_target_is];
+    hook_cv_code_cat[cv_code_cat];
+    hook_cv_code_node[cv_code_node];
+    hook_declare_local[declare_local];
+    hook_decode_string[decode_string];
+    hook_deduce_return[deduce_return];
+    hook_drv_ctx_query_int[drv_ctx_query_int];
+    hook_drv_ctx_query_link[drv_ctx_query_link];
+    hook_enum_backing_type[enum_backing_type];
+    hook_enum_scalar_type[enum_scalar_type];
+    hook_eval_const[eval_const];
+    hook_ext_find[ext_find];
+    hook_fold_int_text[fold_int_text];
+    hook_func_signature[func_signature];
+    hook_func_sym[func_sym];
+    hook_gbind_find[gbind_find];
+    hook_gen_addr[gen_addr];
+    hook_gen_apply[gen_apply];
+    hook_gen_arith[gen_arith];
+    hook_gen_bitfield_field[gen_bitfield_field];
+    hook_gen_block[gen_block];
+    hook_gen_call_code[gen_call_code];
+    hook_gen_callee_is_foreign[gen_callee_is_foreign];
+    hook_gen_callee_len[gen_callee_len];
+    hook_gen_callee_text[gen_callee_text];
+    hook_gen_catch[gen_catch];
+    hook_gen_catch_up[gen_catch_up];
+    hook_gen_checking[gen_checking];
+    hook_gen_closure_value[gen_closure_value];
+    hook_gen_copy[gen_copy];
+    hook_gen_expr[gen_expr];
+    hook_gen_field_base[gen_field_base];
+    hook_gen_hooks[gen_hooks];
+    hook_gen_is_generator[gen_is_generator];
+    hook_gen_match[gen_match];
+    hook_gen_memcpy[gen_memcpy];
+    hook_gen_module_inits[gen_module_inits];
+    hook_gen_nest[gen_nest];
+    hook_gen_resolve[gen_resolve];
+    hook_gen_return_value[gen_return_value];
+    hook_gen_set_target[gen_set_target];
+    hook_gen_simd_binary[gen_simd_binary];
+    hook_gen_simd_builtin[gen_simd_builtin];
+    hook_gen_simd_unary[gen_simd_unary];
+    hook_gen_stmt[gen_stmt];
+    hook_gen_try[gen_try];
+    hook_gen_union_type_record[gen_union_type_record];
+    hook_gen_value_as[gen_value_as];
+    hook_generic_store_of[generic_store_of];
+    hook_gget_G_ab[gget_G_ab];
+    hook_gget_G_attr_flags[gget_G_attr_flags];
+    hook_gget_G_curfn[gget_G_curfn];
+    hook_gget_G_cv[gget_G_cv];
+    hook_gget_G_data[gget_G_data];
+    hook_gget_G_depth[gget_G_depth];
+    hook_gget_G_dpfx[gget_G_dpfx];
+    hook_gget_G_fn[gget_G_fn];
+    hook_gget_G_fn_mark[gget_G_fn_mark];
+    hook_gget_G_fn_ret[gget_G_fn_ret];
+    hook_gget_G_frag[gget_G_frag];
+    hook_gget_G_funcs_gen[gget_G_funcs_gen];
+    hook_gget_G_gbinds[gget_G_gbinds];
+    hook_gget_G_gen_cat[gget_G_gen_cat];
+    hook_gget_G_ginst[gget_G_ginst];
+    hook_gget_G_gmain[gget_G_gmain];
+    hook_gget_G_gret[gget_G_gret];
+    hook_gget_G_in_post[gget_G_in_post];
+    hook_gget_G_last_err[gget_G_last_err];
+    hook_gget_G_lhash[gget_G_lhash];
+    hook_gget_G_loop[gget_G_loop];
+    hook_gget_G_main[gget_G_main];
+    hook_gget_G_modprog[gget_G_modprog];
+    hook_gget_G_nslot[gget_G_nslot];
+    hook_gget_G_target[gget_G_target];
+    hook_gget_G_tmp[gget_G_tmp];
+    hook_gget_G_types[gget_G_types];
+    hook_gget_G_unsafe_depth[gget_G_unsafe_depth];
+    hook_gget_G_zork[gget_G_zork];
+    hook_global_sym[global_sym];
+    hook_gset_G_ab[gset_G_ab];
+    hook_gset_G_attr_flags[gset_G_attr_flags];
+    hook_gset_G_curfn[gset_G_curfn];
+    hook_gset_G_fn[gset_G_fn];
+    hook_gset_G_fn_mark[gset_G_fn_mark];
+    hook_gset_G_fn_ret[gset_G_fn_ret];
+    hook_gset_G_frag[gset_G_frag];
+    hook_gset_G_gbinds[gset_G_gbinds];
+    hook_gset_G_gen_derive[gset_G_gen_derive];
+    hook_gset_G_gmain[gset_G_gmain];
+    hook_gset_G_gret[gset_G_gret];
+    hook_gset_G_in_post[gset_G_in_post];
+    hook_gset_G_last_err[gset_G_last_err];
+    hook_gset_G_loop[gset_G_loop];
+    hook_gset_G_main[gset_G_main];
+    hook_gset_G_modprog[gset_G_modprog];
+    hook_gset_G_nslot[gset_G_nslot];
+    hook_gset_G_tmp[gset_G_tmp];
+    hook_gset_G_uses_c[gset_G_uses_c];
+    hook_has_gparam_compare[has_gparam_compare];
+    hook_hasop_atoms[hasop_atoms];
+    hook_hasop_fold[hasop_fold];
+    hook_hasop_params[hasop_params];
+    hook_hasop_pop_all[hasop_pop_all];
+    hook_hasop_push_all[hasop_push_all];
+    hook_hasop_true_params[hasop_true_params];
+    hook_hex_val[hex_val];
+    hook_host_target[host_target];
+    hook_ielem[ielem];
+    hook_iface_use[iface_use];
+    hook_infer_set_add[infer_set_add];
+    hook_instantiate_store[instantiate_store];
+    hook_is_bit_op[is_bit_op];
+    hook_is_compare_op[is_compare_op];
+    hook_is_decl_kw[is_decl_kw];
+    hook_is_err_return[is_err_return];
+    hook_is_generic_decl[is_generic_decl];
+    hook_is_infer_set[is_infer_set];
+    hook_is_literal_tree[is_literal_tree];
+    hook_is_tag_union[is_tag_union];
+    hook_is_top_stmt[is_top_stmt];
+    hook_is_type_expr[is_type_expr];
+    hook_is_type_keyword[is_type_keyword];
+    hook_itab_sym[itab_sym];
+    hook_lex_block_comment[lex_block_comment];
+    hook_lex_char[lex_char];
+    hook_lex_check_source[lex_check_source];
+    hook_lex_ident[lex_ident];
+    hook_lex_ident_start_at[lex_ident_start_at];
+    hook_lex_ident_unicode[lex_ident_unicode];
+    hook_lex_kw_find[lex_kw_find];
+    hook_lex_kw_put[lex_kw_put];
+    hook_lex_line_comment[lex_line_comment];
+    hook_lex_non_ascii[lex_non_ascii];
+    hook_lex_number[lex_number];
+    hook_lex_number_is_float[lex_number_is_float];
+    hook_lex_string[lex_string];
+    hook_list_append_ty[list_append_ty];
+    hook_lit_fits_u64[lit_fits_u64];
+    hook_lit_int_value[lit_int_value];
+    hook_lit_is_wide[lit_is_wide];
+    hook_looks_like_decl[looks_like_decl];
+    hook_member_find[member_find];
+    hook_mk_node[mk_node];
+    hook_module_member[module_member];
+    hook_named_result[named_result];
+    hook_new_local[new_local];
+    hook_old_make_name[old_make_name];
+    hook_on_new_line[on_new_line];
+    hook_on_new_line_at[on_new_line_at];
+    hook_op_call_removed[op_call_removed];
+    hook_param_sig[param_sig];
+    hook_parse_arm_body[parse_arm_body];
+    hook_parse_block[parse_block];
+    hook_parse_closure[parse_closure];
+    hook_parse_const[parse_const];
+    hook_parse_ext_use[parse_ext_use];
+    hook_parse_func_type[parse_func_type];
+    hook_parse_if[parse_if];
+    hook_parse_item[parse_item];
+    hook_parse_match[parse_match];
+    hook_parse_modifiers[parse_modifiers];
+    hook_parse_opaque[parse_opaque];
+    hook_parse_params[parse_params];
+    hook_parse_program[parse_program];
+    hook_parse_raw_body[parse_raw_body];
+    hook_parse_stmt[parse_stmt];
+    hook_parse_store[parse_store];
+    hook_parse_type[parse_type];
+    hook_parse_type_atom[parse_type_atom];
+    hook_parse_typedef[parse_typedef];
+    hook_path_dir[path_dir];
+    hook_path_namespace[path_namespace];
+    hook_path_text[path_text];
+    hook_pattern_variant[pattern_variant];
+    hook_proj_cwd[proj_cwd];
+    hook_quote_items[quote_items];
+    hook_resolve_simd_type[resolve_simd_type];
+    hook_resolve_type[resolve_type];
+    hook_result_infer_set[result_infer_set];
+    hook_scc_of[scc_of];
+    hook_sem_collect[sem_collect];
+    hook_sem_resolve[sem_resolve];
+    hook_sema_ensure_checked[sema_ensure_checked];
+    hook_sema_fn_mark[sema_fn_mark];
+    hook_sema_main_decl[sema_main_decl];
+    hook_sema_pass_item[sema_pass_item];
+    hook_sema_zork_entry[sema_zork_entry];
+    hook_set_ty[set_ty];
+    hook_store_iface_of[store_iface_of];
+    hook_sym_slot[sym_slot];
+    hook_tuple_align[tuple_align];
+    hook_tuple_member_type[tuple_member_type];
+    hook_tuple_size[tuple_size];
+    hook_ty_bool[ty_bool];
+    hook_ty_closure_any[ty_closure_any];
+    hook_ty_cons[ty_cons];
+    hook_ty_i64[ty_i64];
+    hook_ty_name[ty_name];
+    hook_ty_sig[ty_sig];
+    hook_ty_size[ty_size];
+    hook_type_args[type_args];
+    hook_union_find_type[union_find_type];
+    hook_union_niche[union_niche];
+    hook_union_only_int[union_only_int];
+    hook_union_payload_align[union_payload_align];
+    hook_union_payload_off[union_payload_off];
+    hook_union_payload_size[union_payload_size];
+    hook_union_subset[union_subset];
+    hook_union_tag_size[union_tag_size];
+    hook_unit_add_deplib[unit_add_deplib];
+    hook_unit_lib_objs[unit_lib_objs];
+    hook_unit_small[unit_small];
+    hook_unsafe_block_used[unsafe_block_used];
+    hook_use_candidates[use_candidates];
+    hook_use_classify_header[use_classify_header];
+    hook_use_libdirs[use_libdirs];
+    hook_use_mod_count[use_mod_count];
+    hook_use_mod_is_header[use_mod_is_header];
+    hook_use_mod_path[use_mod_path];
+    hook_use_nlib[use_nlib];
+    hook_use_ntopo[use_ntopo];
+    hook_use_topo_at[use_topo_at];
+    hook_zork_arg_context[zork_arg_context];
+    hook_zork_lang_decl_row[zork_lang_decl_row];
+    hook_zork_registry_load[zork_registry_load];
+}

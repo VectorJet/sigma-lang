@@ -1,0 +1,13 @@
+[Zork][Semantic] error[S007]: Argument of type str does not match parameter type i64
+  --> tests/diag/provenance/because_wrap.sig:10:22
+    |
+ 10 |     return takes_i64[a_binding_name_long_enough_to_wrap_the_because_row];
+    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = because: a_binding_name_long_enough_to_wrap_the_because_row is str because
+               of line 9: mut a_binding_name_long_enough_to_wrap_the_because_row
+               = "a string initializer that also takes space";
+    = why:  'takes_i64' needs a signed 64-bit integer for 'x', but this argument
+            is a string, which is read-only text.
+    = fix:  Convert the argument with as, or change the parameter type.
+    = book: 2.2.3

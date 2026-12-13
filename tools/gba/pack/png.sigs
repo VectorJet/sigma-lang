@@ -1,0 +1,304 @@
+/*
+ * tools/gba/pack/png.sigs — a small PNG decoder (every colour type and bit
+ * depth, interlaced or not) to core::Img.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[tools::gba::pack::core];
+
+func channels_of[ctype: i64] return[i64] {
+    if[ctype == 0 || ctype == 3] {
+        return 1;
+    };
+    if[ctype == 2] {
+        return 3;
+    };
+    if[ctype == 4] {
+        return 2;
+    };
+    if[ctype == 6] {
+        return 4;
+    };
+    return 0;
+}
+
+// undo the scanline filters of `rows` rows from raw[pos..] into out
+// (rows * rowbytes bytes); the new pos, or -1 on a bad filter type
+func unfilter[raw: str, pos0: i64, rows: i64, rowbytes: i64, bpp: i64, out: vector::vector[i64]] return[i64] {
+    mut pos = pos0;
+    over[r = 0 until rows] {
+        if[pos + 1 + rowbytes > core::slen[raw]] {
+            return 0 - 1;
+        };
+        expr ft   = raw[pos] as i64;
+        expr base = out.count[];
+        over[i = 0 until rowbytes] {
+            out.push[raw[pos + 1 + i] as i64];
+        };
+        set pos += 1 + rowbytes;
+        expr prev = base - rowbytes; // the previous row (r > 0)
+        over[i = 0 until rowbytes] {
+            expr x = out.get[base + i];
+            mut a  = 0;
+            mut b  = 0;
+            mut c  = 0;
+            if[i >= bpp] {
+                set a = out.get[base + i - bpp];
+            };
+            if[r > 0] {
+                set b = out.get[prev + i];
+                if[i >= bpp] {
+                    set c = out.get[prev + i - bpp];
+                };
+            };
+            if[ft == 0] {
+                continue;
+            } elif[ft == 1] {
+                out.put[base + i, (x + a) & 255];
+            } elif[ft == 2] {
+                out.put[base + i, (x + b) & 255];
+            } elif[ft == 3] {
+                out.put[base + i, (x + ((a + b) >> 1)) & 255];
+            } elif[ft == 4] {
+                expr p   = a + b - c;
+                expr pa  = iabs[p - a];
+                expr pb  = iabs[p - b];
+                expr pc  = iabs[p - c];
+                mut pred = c;
+                if[pa <= pb && pa <= pc] {
+                    set pred = a;
+                } elif[pb <= pc] {
+                    set pred = b;
+                };
+                out.put[base + i, (x + pred) & 255];
+            } else {
+                return 0 - 2 - ft;
+            };
+        };
+    };
+    return pos;
+}
+
+func iabs[v: i64] return[i64] {
+    if[v < 0] {
+        return 0 - v;
+    };
+    return v;
+}
+
+// sample k of a row starting at `at` in rows (bytes as i64)
+func sample[rows: vector::vector[i64], at: i64, k: i64, depth: i64] return[i64] {
+    if[depth == 8] {
+        return rows.get[at + k];
+    };
+    if[depth == 16] {
+        return (rows.get[at + 2 * k] << 8) | rows.get[at + 2 * k + 1];
+    };
+    expr per  = 8 / depth;
+    expr mask = (1 << depth) - 1;
+    return (rows.get[at + k / per] >> (8 - depth * (k % per + 1))) & mask;
+}
+
+export func decode[data: str, name: str] return[core::Img!_] {
+    // \x89 P N G \r \n \x1a \n
+    expr sig = [137, 80, 78, 71, 13, 10, 26, 10];
+    mut ok   = core::slen[data] >= 8;
+    over[i = 0 until 8] {
+        if[ok && (data[i] as i64) != sig[i]] {
+            set ok = false;
+        };
+    };
+    if[!ok] {
+        core::fail[core::cat[[name, ": not a PNG file"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut pos       = 8;
+    mut have      = false;
+    mut w         = 0;
+    mut h         = 0;
+    mut depth     = 0;
+    mut ctype     = 0;
+    mut inter     = 0;
+    mut plte: str = "";
+    mut has_plte  = false;
+    mut trns: str = "";
+    mut has_trns  = false;
+    mut idat      = core::builder[];
+    limit[pos + 8 <= core::slen[data]] {
+        expr ln  = core::be32[data, pos];
+        expr typ = data[pos + 4 until pos + 8] as str;
+        mut e    = pos + 8 + ln;
+        if[e > core::slen[data]] {
+            set e = core::slen[data];
+        };
+        expr body = data[pos + 8 until e] as str;
+        set pos += 12 + ln;
+        if[strings::equal[typ, "IHDR"]] {
+            set have  = true;
+            set w     = core::be32[body, 0];
+            set h     = core::be32[body, 4];
+            set depth = body[8] as i64;
+            set ctype = body[9] as i64;
+            set inter = body[12] as i64;
+        } elif[strings::equal[typ, "PLTE"]] {
+            set plte     = body;
+            set has_plte = true;
+        } elif[strings::equal[typ, "tRNS"]] {
+            set trns     = body;
+            set has_trns = true;
+        } elif[strings::equal[typ, "IDAT"]] {
+            idat.append[body]?;
+        } elif[strings::equal[typ, "IEND"]] {
+            break;
+        };
+    };
+    if[!have] {
+        core::fail[core::cat[[name, ": missing IHDR"]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr channels = channels_of[ctype];
+    if[channels == 0] {
+        core::fail[core::cat[[name, ": bad PNG colour type ", ctype]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[ctype == 3 && !has_plte] {
+        core::fail[core::cat[[name, ": indexed PNG without a palette"]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr bits = channels * depth;
+    mut bpp   = bits / 8;
+    if[bpp < 1] {
+        set bpp = 1;
+    };
+    mut raw: str = "";
+    match script::zlib_decompress[idat.as_str[]] {
+        Ok[r] => { set raw = r; },
+        Err[e] => {
+            core::fail[core::cat[[name, ": corrupt PNG data (Error -3 while decompressing data)"]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    // passes: x0, y0, dx, dy
+    mut passes = [0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    mut npass  = 1;
+    if[inter != 0] {
+        set passes = [0, 0, 8, 8, 4, 0, 8, 8, 0, 4, 4, 8, 2, 0, 4, 4, 0, 2, 2, 4, 1, 0, 2, 2, 0, 1, 1, 2];
+        set npass  = 7;
+    };
+    // per pixel: its samples, `channels` each
+    mut full = core::ivec_n[w * h * channels, 0];
+    mut rpos = 0;
+    over[p = 0 until npass] {
+        expr x0 = passes[p * 4];
+        expr y0 = passes[p * 4 + 1];
+        expr dx = passes[p * 4 + 2];
+        expr dy = passes[p * 4 + 3];
+        expr pw = (w - x0 + dx - 1) / dx;
+        expr ph = (h - y0 + dy - 1) / dy;
+        if[pw <= 0 || ph <= 0] {
+            continue;
+        };
+        expr rowbytes = (pw * bits + 7) / 8;
+        mut rows      = core::ivec[];
+        set rpos      = unfilter[raw[..], rpos, ph, rowbytes, bpp, rows];
+        if[rpos == 0 - 1] {
+            core::fail[core::cat[[name, ": corrupt PNG data (truncated image data)"]]?[..]];
+            return Err[core::failed[]];
+        };
+        if[rpos < 0] {
+            expr ft = 0 - rpos - 2;
+            core::fail[core::cat[["PNG: bad filter type ", ft]]?[..]];
+            return Err[core::failed[]];
+        };
+        over[ry = 0 until ph] {
+            over[rx = 0 until pw] {
+                expr o = ((y0 + ry * dy) * w + x0 + rx * dx) * channels;
+                over[k = 0 until channels] {
+                    full.put[o + k, sample[rows, ry * rowbytes, rx * channels + k, depth]];
+                };
+            };
+        };
+    };
+    expr maxv = (1 << depth) - 1;
+    mut key_n = 0;
+    mut k0    = 0;
+    mut k1    = 0;
+    mut k2    = 0;
+    if[has_trns && ctype == 0 && core::slen[trns] >= 2] {
+        set key_n = 1;
+        set k0    = core::be16[trns, 0];
+    } elif[has_trns && ctype == 2 && core::slen[trns] >= 6] {
+        set key_n = 3;
+        set k0    = core::be16[trns, 0];
+        set k1    = core::be16[trns, 2];
+        set k2    = core::be16[trns, 4];
+    };
+    mut rgba = core::builder[];
+    over[i = 0 until w * h] {
+        expr o = i * channels;
+        mut r  = 0;
+        mut g  = 0;
+        mut b  = 0;
+        mut a  = 255;
+        if[ctype == 0] {
+            set g = full.get[o] * 255 / maxv;
+            set r = g;
+            set b = g;
+        } elif[ctype == 2] {
+            set r = full.get[o] * 255 / maxv;
+            set g = full.get[o + 1] * 255 / maxv;
+            set b = full.get[o + 2] * 255 / maxv;
+        } elif[ctype == 3] {
+            expr ix = full.get[o];
+            if[ix * 3 + 2 >= core::slen[plte]] {
+                core::fail[core::cat[[name, ": palette index out of range"]]?[..]];
+                return Err[core::failed[]];
+            };
+            set r = plte[ix * 3] as i64;
+            set g = plte[ix * 3 + 1] as i64;
+            set b = plte[ix * 3 + 2] as i64;
+            if[has_trns && ix < core::slen[trns]] {
+                set a = trns[ix] as i64;
+            };
+        } elif[ctype == 4] {
+            set g = full.get[o] * 255 / maxv;
+            set r = g;
+            set b = g;
+            set a = full.get[o + 1] * 255 / maxv;
+        } else {
+            set r = full.get[o] * 255 / maxv;
+            set g = full.get[o + 1] * 255 / maxv;
+            set b = full.get[o + 2] * 255 / maxv;
+            set a = full.get[o + 3] * 255 / maxv;
+        };
+        if[key_n == 1 && full.get[o] == k0] {
+            set a = 0;
+        } elif[key_n == 3 && full.get[o] == k0 && full.get[o + 1] == k1 && full.get[o + 2] == k2] {
+            set a = 0;
+        };
+        core::put8[rgba, r]?;
+        core::put8[rgba, g]?;
+        core::put8[rgba, b]?;
+        core::put8[rgba, a]?;
+    };
+    return Ok[core::img_from_rgba[w, h, rgba.as_str[], 128]];
+}
+
+export func load[path: str] return[core::Img!_] {
+    mut data: str = "";
+    match script::read[path] {
+        Ok[d] => { set data = d; },
+        Err[e] => {
+            core::fail[core::cat[[
+                "cannot read ",
+                path,
+                ": [Errno 2] No such file or directory: ",
+                core::repr[path]?[..],
+            ]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return decode[data, path];
+}

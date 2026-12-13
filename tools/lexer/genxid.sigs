@@ -1,0 +1,164 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/lexer/genxid.sigs [--check] [UCD] — generate the lexer's Unicode
+ * identifier table, sigma/compiler/infrastructure/lexer/unicode/xid.txt.
+ * Run from the repository root.
+ *
+ * Sigma identifiers follow Unicode UAX #31 (book 28.7): an identifier starts
+ * with an XID_Start character or _ and continues with XID_Continue
+ * characters. The table lists the non-ASCII code points of both properties
+ * as ranges, one per line, from a Unicode Character Database
+ * DerivedCoreProperties.txt (UCD; default build/external/ucd/DerivedCoreProperties.txt,
+ * whose version the table names). The lexer embeds the file (@embedFile) and
+ * reads it once at lex_init (infrastructure/lexer/unicode.sig).
+ *
+ * --check exits 1 when xid.txt is stale instead of rewriting it.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+
+const OUT: str = "sigma/compiler/infrastructure/lexer/unicode/xid.txt";
+const MAX: i64 = 1114112;
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func hexv[c: u8] return[i64] {
+    if[strings::is_digit[c]] {
+        return (c as i64) - 48;
+    };
+    return ((strings::to_lower[c] as i64) - 97) + 10;
+}
+
+func parse_hex[s: str] return[i64] {
+    mut v = 0;
+    over[i = 0 until slen[s]] {
+        set v = v * 16 + hexv[s[i]];
+    };
+    return v;
+}
+
+// v as six upper-case hex digits
+func hex6[v: i64] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    mut k = 5;
+    limit[k >= 0][k -= 1] {
+        expr d = (v >> (k * 4)) & 15;
+        b.append[["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"][d]]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+mut check     = false;
+mut ucd: str  = "build/external/ucd/DerivedCoreProperties.txt";
+over[i = 0 until script::arg_count[]] {
+    if[strings::equal[script::arg[i], "--check"]] {
+        set check = true;
+    } else {
+        set ucd = script::arg[i];
+    };
+};
+expr src = script::read[ucd]?;
+expr s   = src[..];
+// the version, from "# DerivedCoreProperties-17.0.0.txt"
+mut version: str = "?";
+{
+    expr first = s[0 until script::line_end[s, 0]] as str;
+    expr dash  = strings::find_byte[first, 45];
+    expr dot   = strings::find[first, ".txt"];
+    if[dash >= 0 && dot > dash] {
+        set version = first[dash + 1 until dot] as str;
+    };
+};
+// per code point: 0 neither, 1 XID_Continue, 2 XID_Start (and so continue)
+mut cls = vector::vector_new[i64][heap::default_allocator[]];
+over[i = 0 until MAX] {
+    cls.push[0];
+};
+mut at = 0;
+limit[at < slen[s]] {
+    expr e    = script::line_end[s, at];
+    expr line = s[at until e] as str;
+    set at    = e + 1;
+    expr semi = strings::find_byte[line, 59];
+    if[slen[line] == 0 || line[0] == 35 || semi < 0] {
+        continue;
+    };
+    expr range = strings::trim[line[0 until semi] as str];
+    expr rest  = line[semi + 1 until slen[line]] as str;
+    expr prop  = script::ws_field[rest, 0];
+    mut k = 0;
+    if[strings::equal[prop, "XID_Start"]] {
+        set k = 2;
+    } elif[strings::equal[prop, "XID_Continue"]] {
+        set k = 1;
+    } else {
+        continue;
+    };
+    expr dd    = strings::find[range, ".."];
+    mut lo = 0;
+    mut hi = 0;
+    if[dd >= 0] {
+        set lo = parse_hex[range[0 until dd] as str];
+        set hi = parse_hex[range[dd + 2 until slen[range]] as str];
+    } else {
+        set lo = parse_hex[range];
+        set hi = lo;
+    };
+    over[cp = lo to hi] {
+        if[cls.get[cp] < k] {
+            cls.put[cp, k];
+        };
+    };
+};
+mut out = text::builder_new[heap::default_allocator[]];
+out.append["# lexer/unicode/xid.txt — Unicode identifier characters. GENERATED, DO NOT EDIT.\n#\n"]?;
+out.append["# Regenerate with: sigc run tools/lexer/genxid.sigs\n"]?;
+expr vl = text::join[["# Unicode ", version, " (UAX #31 XID_Start / XID_Continue), non-ASCII code points only.\n"], ""]?;
+out.append[vl[..]]?;
+out.append["#\n# One range per line:  FIRST  LAST  CLASS   (hexadecimal code points)\n"]?;
+out.append["#   S  XID_Start: may start an identifier (and continue one)\n"]?;
+out.append["#   C  XID_Continue only: may continue an identifier, not start it\n\n"]?;
+mut start = 0 - 1;
+mut kind  = 0;
+over[cp = 128 to MAX] {
+    // MAX itself closes the last range
+    mut k = 0;
+    if[cp < MAX && !(cp >= 55296 && cp <= 57343)] {
+        set k = cls.get[cp];
+    };
+    if[start >= 0 && k == kind] {
+        continue;
+    };
+    if[start >= 0] {
+        expr a = hex6[start]?;
+        expr b = hex6[cp - 1]?;
+        mut letter: str = "C";
+        if[kind == 2] {
+            set letter = "S";
+        };
+        expr l = text::join[[a[..], " ", b[..], " ", letter, "\n"], ""]?;
+        out.append[l[..]]?;
+        set start = 0 - 1;
+    };
+    if[k != 0] {
+        set start = cp;
+        set kind  = k;
+    };
+};
+expr t = out.to_owned[]?;
+if[check] {
+    if[!script::exists[OUT] || !strings::equal[script::read[OUT]?[..], t[..]]] {
+        io::print[f"genxid: {OUT} is stale\n"];
+        return 1;
+    };
+    return 0;
+};
+script::write[OUT, t[..]]?;
+io::print[f"wrote {OUT}\n"];

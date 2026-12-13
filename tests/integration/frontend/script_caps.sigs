@@ -1,0 +1,7 @@
+// caps[...] grants what the script imports.
+// expect-out: ok
+caps[fs];
+use[std::io];
+use[std::fs];
+
+io::print["ok\n"];

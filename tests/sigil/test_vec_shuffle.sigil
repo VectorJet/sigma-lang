@@ -1,0 +1,6249 @@
+// Ch29 29.15.3 shuffle: every 2-lane pattern of 64-bit vectors and 150
+// random 4-lane patterns of i32/f32 vectors (native halves and fallbacks).
+// Exit 0 = pass, otherwise ((K-1) mod 255) + 1 for failed check K.
+func i64 @batch0() {
+@entry:
+    %a0_0 = splat vec<i64, 2> 0
+    %a0_1 = insert vec<i64, 2> %a0_0, 10, 0
+    %a0_2 = insert vec<i64, 2> %a0_1, 11, 1
+    %b0_0 = splat vec<i64, 2> 0
+    %b0_1 = insert vec<i64, 2> %b0_0, -20, 0
+    %b0_2 = insert vec<i64, 2> %b0_1, -21, 1
+    %s0 = shuffle vec<i64, 2> %a0_2, %b0_2, [0, 0]
+    %e0_0 = extract vec<i64, 2> %s0, 0
+    %n1 = cne i64 %e0_0, 10
+    jnz %n1, @f1, @g1
+@f1:
+    ret i64 1
+@g1:
+    %e0_1 = extract vec<i64, 2> %s0, 1
+    %n2 = cne i64 %e0_1, 10
+    jnz %n2, @f2, @g2
+@f2:
+    ret i64 2
+@g2:
+    %a1_0 = splat vec<i64, 2> 0
+    %a1_1 = insert vec<i64, 2> %a1_0, 10, 0
+    %a1_2 = insert vec<i64, 2> %a1_1, 11, 1
+    %b1_0 = splat vec<i64, 2> 0
+    %b1_1 = insert vec<i64, 2> %b1_0, -20, 0
+    %b1_2 = insert vec<i64, 2> %b1_1, -21, 1
+    %s1 = shuffle vec<i64, 2> %a1_2, %b1_2, [0, 1]
+    %e1_0 = extract vec<i64, 2> %s1, 0
+    %n3 = cne i64 %e1_0, 10
+    jnz %n3, @f3, @g3
+@f3:
+    ret i64 3
+@g3:
+    %e1_1 = extract vec<i64, 2> %s1, 1
+    %n4 = cne i64 %e1_1, 11
+    jnz %n4, @f4, @g4
+@f4:
+    ret i64 4
+@g4:
+    %a2_0 = splat vec<i64, 2> 0
+    %a2_1 = insert vec<i64, 2> %a2_0, 10, 0
+    %a2_2 = insert vec<i64, 2> %a2_1, 11, 1
+    %b2_0 = splat vec<i64, 2> 0
+    %b2_1 = insert vec<i64, 2> %b2_0, -20, 0
+    %b2_2 = insert vec<i64, 2> %b2_1, -21, 1
+    %s2 = shuffle vec<i64, 2> %a2_2, %b2_2, [0, 2]
+    %e2_0 = extract vec<i64, 2> %s2, 0
+    %n5 = cne i64 %e2_0, 10
+    jnz %n5, @f5, @g5
+@f5:
+    ret i64 5
+@g5:
+    %e2_1 = extract vec<i64, 2> %s2, 1
+    %n6 = cne i64 %e2_1, -20
+    jnz %n6, @f6, @g6
+@f6:
+    ret i64 6
+@g6:
+    %a3_0 = splat vec<i64, 2> 0
+    %a3_1 = insert vec<i64, 2> %a3_0, 10, 0
+    %a3_2 = insert vec<i64, 2> %a3_1, 11, 1
+    %b3_0 = splat vec<i64, 2> 0
+    %b3_1 = insert vec<i64, 2> %b3_0, -20, 0
+    %b3_2 = insert vec<i64, 2> %b3_1, -21, 1
+    %s3 = shuffle vec<i64, 2> %a3_2, %b3_2, [0, 3]
+    %e3_0 = extract vec<i64, 2> %s3, 0
+    %n7 = cne i64 %e3_0, 10
+    jnz %n7, @f7, @g7
+@f7:
+    ret i64 7
+@g7:
+    %e3_1 = extract vec<i64, 2> %s3, 1
+    %n8 = cne i64 %e3_1, -21
+    jnz %n8, @f8, @g8
+@f8:
+    ret i64 8
+@g8:
+    %a4_0 = splat vec<i64, 2> 0
+    %a4_1 = insert vec<i64, 2> %a4_0, 10, 0
+    %a4_2 = insert vec<i64, 2> %a4_1, 11, 1
+    %b4_0 = splat vec<i64, 2> 0
+    %b4_1 = insert vec<i64, 2> %b4_0, -20, 0
+    %b4_2 = insert vec<i64, 2> %b4_1, -21, 1
+    %s4 = shuffle vec<i64, 2> %a4_2, %b4_2, [1, 0]
+    %e4_0 = extract vec<i64, 2> %s4, 0
+    %n9 = cne i64 %e4_0, 11
+    jnz %n9, @f9, @g9
+@f9:
+    ret i64 9
+@g9:
+    %e4_1 = extract vec<i64, 2> %s4, 1
+    %n10 = cne i64 %e4_1, 10
+    jnz %n10, @f10, @g10
+@f10:
+    ret i64 10
+@g10:
+    %a5_0 = splat vec<i64, 2> 0
+    %a5_1 = insert vec<i64, 2> %a5_0, 10, 0
+    %a5_2 = insert vec<i64, 2> %a5_1, 11, 1
+    %b5_0 = splat vec<i64, 2> 0
+    %b5_1 = insert vec<i64, 2> %b5_0, -20, 0
+    %b5_2 = insert vec<i64, 2> %b5_1, -21, 1
+    %s5 = shuffle vec<i64, 2> %a5_2, %b5_2, [1, 1]
+    %e5_0 = extract vec<i64, 2> %s5, 0
+    %n11 = cne i64 %e5_0, 11
+    jnz %n11, @f11, @g11
+@f11:
+    ret i64 11
+@g11:
+    %e5_1 = extract vec<i64, 2> %s5, 1
+    %n12 = cne i64 %e5_1, 11
+    jnz %n12, @f12, @g12
+@f12:
+    ret i64 12
+@g12:
+    %a6_0 = splat vec<i64, 2> 0
+    %a6_1 = insert vec<i64, 2> %a6_0, 10, 0
+    %a6_2 = insert vec<i64, 2> %a6_1, 11, 1
+    %b6_0 = splat vec<i64, 2> 0
+    %b6_1 = insert vec<i64, 2> %b6_0, -20, 0
+    %b6_2 = insert vec<i64, 2> %b6_1, -21, 1
+    %s6 = shuffle vec<i64, 2> %a6_2, %b6_2, [1, 2]
+    %e6_0 = extract vec<i64, 2> %s6, 0
+    %n13 = cne i64 %e6_0, 11
+    jnz %n13, @f13, @g13
+@f13:
+    ret i64 13
+@g13:
+    %e6_1 = extract vec<i64, 2> %s6, 1
+    %n14 = cne i64 %e6_1, -20
+    jnz %n14, @f14, @g14
+@f14:
+    ret i64 14
+@g14:
+    %a7_0 = splat vec<i64, 2> 0
+    %a7_1 = insert vec<i64, 2> %a7_0, 10, 0
+    %a7_2 = insert vec<i64, 2> %a7_1, 11, 1
+    %b7_0 = splat vec<i64, 2> 0
+    %b7_1 = insert vec<i64, 2> %b7_0, -20, 0
+    %b7_2 = insert vec<i64, 2> %b7_1, -21, 1
+    %s7 = shuffle vec<i64, 2> %a7_2, %b7_2, [1, 3]
+    %e7_0 = extract vec<i64, 2> %s7, 0
+    %n15 = cne i64 %e7_0, 11
+    jnz %n15, @f15, @g15
+@f15:
+    ret i64 15
+@g15:
+    %e7_1 = extract vec<i64, 2> %s7, 1
+    %n16 = cne i64 %e7_1, -21
+    jnz %n16, @f16, @g16
+@f16:
+    ret i64 16
+@g16:
+    %a8_0 = splat vec<i64, 2> 0
+    %a8_1 = insert vec<i64, 2> %a8_0, 10, 0
+    %a8_2 = insert vec<i64, 2> %a8_1, 11, 1
+    %b8_0 = splat vec<i64, 2> 0
+    %b8_1 = insert vec<i64, 2> %b8_0, -20, 0
+    %b8_2 = insert vec<i64, 2> %b8_1, -21, 1
+    %s8 = shuffle vec<i64, 2> %a8_2, %b8_2, [2, 0]
+    %e8_0 = extract vec<i64, 2> %s8, 0
+    %n17 = cne i64 %e8_0, -20
+    jnz %n17, @f17, @g17
+@f17:
+    ret i64 17
+@g17:
+    %e8_1 = extract vec<i64, 2> %s8, 1
+    %n18 = cne i64 %e8_1, 10
+    jnz %n18, @f18, @g18
+@f18:
+    ret i64 18
+@g18:
+    %a9_0 = splat vec<i64, 2> 0
+    %a9_1 = insert vec<i64, 2> %a9_0, 10, 0
+    %a9_2 = insert vec<i64, 2> %a9_1, 11, 1
+    %b9_0 = splat vec<i64, 2> 0
+    %b9_1 = insert vec<i64, 2> %b9_0, -20, 0
+    %b9_2 = insert vec<i64, 2> %b9_1, -21, 1
+    %s9 = shuffle vec<i64, 2> %a9_2, %b9_2, [2, 1]
+    %e9_0 = extract vec<i64, 2> %s9, 0
+    %n19 = cne i64 %e9_0, -20
+    jnz %n19, @f19, @g19
+@f19:
+    ret i64 19
+@g19:
+    %e9_1 = extract vec<i64, 2> %s9, 1
+    %n20 = cne i64 %e9_1, 11
+    jnz %n20, @f20, @g20
+@f20:
+    ret i64 20
+@g20:
+    %a10_0 = splat vec<i64, 2> 0
+    %a10_1 = insert vec<i64, 2> %a10_0, 10, 0
+    %a10_2 = insert vec<i64, 2> %a10_1, 11, 1
+    %b10_0 = splat vec<i64, 2> 0
+    %b10_1 = insert vec<i64, 2> %b10_0, -20, 0
+    %b10_2 = insert vec<i64, 2> %b10_1, -21, 1
+    %s10 = shuffle vec<i64, 2> %a10_2, %b10_2, [2, 2]
+    %e10_0 = extract vec<i64, 2> %s10, 0
+    %n21 = cne i64 %e10_0, -20
+    jnz %n21, @f21, @g21
+@f21:
+    ret i64 21
+@g21:
+    %e10_1 = extract vec<i64, 2> %s10, 1
+    %n22 = cne i64 %e10_1, -20
+    jnz %n22, @f22, @g22
+@f22:
+    ret i64 22
+@g22:
+    %a11_0 = splat vec<i64, 2> 0
+    %a11_1 = insert vec<i64, 2> %a11_0, 10, 0
+    %a11_2 = insert vec<i64, 2> %a11_1, 11, 1
+    %b11_0 = splat vec<i64, 2> 0
+    %b11_1 = insert vec<i64, 2> %b11_0, -20, 0
+    %b11_2 = insert vec<i64, 2> %b11_1, -21, 1
+    %s11 = shuffle vec<i64, 2> %a11_2, %b11_2, [2, 3]
+    %e11_0 = extract vec<i64, 2> %s11, 0
+    %n23 = cne i64 %e11_0, -20
+    jnz %n23, @f23, @g23
+@f23:
+    ret i64 23
+@g23:
+    %e11_1 = extract vec<i64, 2> %s11, 1
+    %n24 = cne i64 %e11_1, -21
+    jnz %n24, @f24, @g24
+@f24:
+    ret i64 24
+@g24:
+    %a12_0 = splat vec<i64, 2> 0
+    %a12_1 = insert vec<i64, 2> %a12_0, 10, 0
+    %a12_2 = insert vec<i64, 2> %a12_1, 11, 1
+    %b12_0 = splat vec<i64, 2> 0
+    %b12_1 = insert vec<i64, 2> %b12_0, -20, 0
+    %b12_2 = insert vec<i64, 2> %b12_1, -21, 1
+    %s12 = shuffle vec<i64, 2> %a12_2, %b12_2, [3, 0]
+    %e12_0 = extract vec<i64, 2> %s12, 0
+    %n25 = cne i64 %e12_0, -21
+    jnz %n25, @f25, @g25
+@f25:
+    ret i64 25
+@g25:
+    %e12_1 = extract vec<i64, 2> %s12, 1
+    %n26 = cne i64 %e12_1, 10
+    jnz %n26, @f26, @g26
+@f26:
+    ret i64 26
+@g26:
+    %a13_0 = splat vec<i64, 2> 0
+    %a13_1 = insert vec<i64, 2> %a13_0, 10, 0
+    %a13_2 = insert vec<i64, 2> %a13_1, 11, 1
+    %b13_0 = splat vec<i64, 2> 0
+    %b13_1 = insert vec<i64, 2> %b13_0, -20, 0
+    %b13_2 = insert vec<i64, 2> %b13_1, -21, 1
+    %s13 = shuffle vec<i64, 2> %a13_2, %b13_2, [3, 1]
+    %e13_0 = extract vec<i64, 2> %s13, 0
+    %n27 = cne i64 %e13_0, -21
+    jnz %n27, @f27, @g27
+@f27:
+    ret i64 27
+@g27:
+    %e13_1 = extract vec<i64, 2> %s13, 1
+    %n28 = cne i64 %e13_1, 11
+    jnz %n28, @f28, @g28
+@f28:
+    ret i64 28
+@g28:
+    %a14_0 = splat vec<i64, 2> 0
+    %a14_1 = insert vec<i64, 2> %a14_0, 10, 0
+    %a14_2 = insert vec<i64, 2> %a14_1, 11, 1
+    %b14_0 = splat vec<i64, 2> 0
+    %b14_1 = insert vec<i64, 2> %b14_0, -20, 0
+    %b14_2 = insert vec<i64, 2> %b14_1, -21, 1
+    %s14 = shuffle vec<i64, 2> %a14_2, %b14_2, [3, 2]
+    %e14_0 = extract vec<i64, 2> %s14, 0
+    %n29 = cne i64 %e14_0, -21
+    jnz %n29, @f29, @g29
+@f29:
+    ret i64 29
+@g29:
+    %e14_1 = extract vec<i64, 2> %s14, 1
+    %n30 = cne i64 %e14_1, -20
+    jnz %n30, @f30, @g30
+@f30:
+    ret i64 30
+@g30:
+    %a15_0 = splat vec<i64, 2> 0
+    %a15_1 = insert vec<i64, 2> %a15_0, 10, 0
+    %a15_2 = insert vec<i64, 2> %a15_1, 11, 1
+    %b15_0 = splat vec<i64, 2> 0
+    %b15_1 = insert vec<i64, 2> %b15_0, -20, 0
+    %b15_2 = insert vec<i64, 2> %b15_1, -21, 1
+    %s15 = shuffle vec<i64, 2> %a15_2, %b15_2, [3, 3]
+    %e15_0 = extract vec<i64, 2> %s15, 0
+    %n31 = cne i64 %e15_0, -21
+    jnz %n31, @f31, @g31
+@f31:
+    ret i64 31
+@g31:
+    %e15_1 = extract vec<i64, 2> %s15, 1
+    %n32 = cne i64 %e15_1, -21
+    jnz %n32, @f32, @g32
+@f32:
+    ret i64 32
+@g32:
+    %a16_0 = splat vec<f64, 2> 0.0
+    %a16_1 = insert vec<f64, 2> %a16_0, 1.5, 0
+    %a16_2 = insert vec<f64, 2> %a16_1, 2.5, 1
+    %b16_0 = splat vec<f64, 2> 0.0
+    %b16_1 = insert vec<f64, 2> %b16_0, -7.25, 0
+    %b16_2 = insert vec<f64, 2> %b16_1, -8.25, 1
+    %s16 = shuffle vec<f64, 2> %a16_2, %b16_2, [0, 0]
+    %e16_0 = extract vec<f64, 2> %s16, 0
+    %n33 = cne f64 %e16_0, 1.5
+    jnz %n33, @f33, @g33
+@f33:
+    ret i64 33
+@g33:
+    %e16_1 = extract vec<f64, 2> %s16, 1
+    %n34 = cne f64 %e16_1, 1.5
+    jnz %n34, @f34, @g34
+@f34:
+    ret i64 34
+@g34:
+    %a17_0 = splat vec<f64, 2> 0.0
+    %a17_1 = insert vec<f64, 2> %a17_0, 1.5, 0
+    %a17_2 = insert vec<f64, 2> %a17_1, 2.5, 1
+    %b17_0 = splat vec<f64, 2> 0.0
+    %b17_1 = insert vec<f64, 2> %b17_0, -7.25, 0
+    %b17_2 = insert vec<f64, 2> %b17_1, -8.25, 1
+    %s17 = shuffle vec<f64, 2> %a17_2, %b17_2, [0, 1]
+    %e17_0 = extract vec<f64, 2> %s17, 0
+    %n35 = cne f64 %e17_0, 1.5
+    jnz %n35, @f35, @g35
+@f35:
+    ret i64 35
+@g35:
+    %e17_1 = extract vec<f64, 2> %s17, 1
+    %n36 = cne f64 %e17_1, 2.5
+    jnz %n36, @f36, @g36
+@f36:
+    ret i64 36
+@g36:
+    %a18_0 = splat vec<f64, 2> 0.0
+    %a18_1 = insert vec<f64, 2> %a18_0, 1.5, 0
+    %a18_2 = insert vec<f64, 2> %a18_1, 2.5, 1
+    %b18_0 = splat vec<f64, 2> 0.0
+    %b18_1 = insert vec<f64, 2> %b18_0, -7.25, 0
+    %b18_2 = insert vec<f64, 2> %b18_1, -8.25, 1
+    %s18 = shuffle vec<f64, 2> %a18_2, %b18_2, [0, 2]
+    %e18_0 = extract vec<f64, 2> %s18, 0
+    %n37 = cne f64 %e18_0, 1.5
+    jnz %n37, @f37, @g37
+@f37:
+    ret i64 37
+@g37:
+    %e18_1 = extract vec<f64, 2> %s18, 1
+    %n38 = cne f64 %e18_1, -7.25
+    jnz %n38, @f38, @g38
+@f38:
+    ret i64 38
+@g38:
+    %a19_0 = splat vec<f64, 2> 0.0
+    %a19_1 = insert vec<f64, 2> %a19_0, 1.5, 0
+    %a19_2 = insert vec<f64, 2> %a19_1, 2.5, 1
+    %b19_0 = splat vec<f64, 2> 0.0
+    %b19_1 = insert vec<f64, 2> %b19_0, -7.25, 0
+    %b19_2 = insert vec<f64, 2> %b19_1, -8.25, 1
+    %s19 = shuffle vec<f64, 2> %a19_2, %b19_2, [0, 3]
+    %e19_0 = extract vec<f64, 2> %s19, 0
+    %n39 = cne f64 %e19_0, 1.5
+    jnz %n39, @f39, @g39
+@f39:
+    ret i64 39
+@g39:
+    %e19_1 = extract vec<f64, 2> %s19, 1
+    %n40 = cne f64 %e19_1, -8.25
+    jnz %n40, @f40, @g40
+@f40:
+    ret i64 40
+@g40:
+    %a20_0 = splat vec<f64, 2> 0.0
+    %a20_1 = insert vec<f64, 2> %a20_0, 1.5, 0
+    %a20_2 = insert vec<f64, 2> %a20_1, 2.5, 1
+    %b20_0 = splat vec<f64, 2> 0.0
+    %b20_1 = insert vec<f64, 2> %b20_0, -7.25, 0
+    %b20_2 = insert vec<f64, 2> %b20_1, -8.25, 1
+    %s20 = shuffle vec<f64, 2> %a20_2, %b20_2, [1, 0]
+    %e20_0 = extract vec<f64, 2> %s20, 0
+    %n41 = cne f64 %e20_0, 2.5
+    jnz %n41, @f41, @g41
+@f41:
+    ret i64 41
+@g41:
+    %e20_1 = extract vec<f64, 2> %s20, 1
+    %n42 = cne f64 %e20_1, 1.5
+    jnz %n42, @f42, @g42
+@f42:
+    ret i64 42
+@g42:
+    %a21_0 = splat vec<f64, 2> 0.0
+    %a21_1 = insert vec<f64, 2> %a21_0, 1.5, 0
+    %a21_2 = insert vec<f64, 2> %a21_1, 2.5, 1
+    %b21_0 = splat vec<f64, 2> 0.0
+    %b21_1 = insert vec<f64, 2> %b21_0, -7.25, 0
+    %b21_2 = insert vec<f64, 2> %b21_1, -8.25, 1
+    %s21 = shuffle vec<f64, 2> %a21_2, %b21_2, [1, 1]
+    %e21_0 = extract vec<f64, 2> %s21, 0
+    %n43 = cne f64 %e21_0, 2.5
+    jnz %n43, @f43, @g43
+@f43:
+    ret i64 43
+@g43:
+    %e21_1 = extract vec<f64, 2> %s21, 1
+    %n44 = cne f64 %e21_1, 2.5
+    jnz %n44, @f44, @g44
+@f44:
+    ret i64 44
+@g44:
+    %a22_0 = splat vec<f64, 2> 0.0
+    %a22_1 = insert vec<f64, 2> %a22_0, 1.5, 0
+    %a22_2 = insert vec<f64, 2> %a22_1, 2.5, 1
+    %b22_0 = splat vec<f64, 2> 0.0
+    %b22_1 = insert vec<f64, 2> %b22_0, -7.25, 0
+    %b22_2 = insert vec<f64, 2> %b22_1, -8.25, 1
+    %s22 = shuffle vec<f64, 2> %a22_2, %b22_2, [1, 2]
+    %e22_0 = extract vec<f64, 2> %s22, 0
+    %n45 = cne f64 %e22_0, 2.5
+    jnz %n45, @f45, @g45
+@f45:
+    ret i64 45
+@g45:
+    %e22_1 = extract vec<f64, 2> %s22, 1
+    %n46 = cne f64 %e22_1, -7.25
+    jnz %n46, @f46, @g46
+@f46:
+    ret i64 46
+@g46:
+    %a23_0 = splat vec<f64, 2> 0.0
+    %a23_1 = insert vec<f64, 2> %a23_0, 1.5, 0
+    %a23_2 = insert vec<f64, 2> %a23_1, 2.5, 1
+    %b23_0 = splat vec<f64, 2> 0.0
+    %b23_1 = insert vec<f64, 2> %b23_0, -7.25, 0
+    %b23_2 = insert vec<f64, 2> %b23_1, -8.25, 1
+    %s23 = shuffle vec<f64, 2> %a23_2, %b23_2, [1, 3]
+    %e23_0 = extract vec<f64, 2> %s23, 0
+    %n47 = cne f64 %e23_0, 2.5
+    jnz %n47, @f47, @g47
+@f47:
+    ret i64 47
+@g47:
+    %e23_1 = extract vec<f64, 2> %s23, 1
+    %n48 = cne f64 %e23_1, -8.25
+    jnz %n48, @f48, @g48
+@f48:
+    ret i64 48
+@g48:
+    %a24_0 = splat vec<f64, 2> 0.0
+    %a24_1 = insert vec<f64, 2> %a24_0, 1.5, 0
+    %a24_2 = insert vec<f64, 2> %a24_1, 2.5, 1
+    %b24_0 = splat vec<f64, 2> 0.0
+    %b24_1 = insert vec<f64, 2> %b24_0, -7.25, 0
+    %b24_2 = insert vec<f64, 2> %b24_1, -8.25, 1
+    %s24 = shuffle vec<f64, 2> %a24_2, %b24_2, [2, 0]
+    %e24_0 = extract vec<f64, 2> %s24, 0
+    %n49 = cne f64 %e24_0, -7.25
+    jnz %n49, @f49, @g49
+@f49:
+    ret i64 49
+@g49:
+    %e24_1 = extract vec<f64, 2> %s24, 1
+    %n50 = cne f64 %e24_1, 1.5
+    jnz %n50, @f50, @g50
+@f50:
+    ret i64 50
+@g50:
+    ret i64 0
+}
+func i64 @batch1() {
+@entry:
+    %a0_0 = splat vec<f64, 2> 0.0
+    %a0_1 = insert vec<f64, 2> %a0_0, 1.5, 0
+    %a0_2 = insert vec<f64, 2> %a0_1, 2.5, 1
+    %b0_0 = splat vec<f64, 2> 0.0
+    %b0_1 = insert vec<f64, 2> %b0_0, -7.25, 0
+    %b0_2 = insert vec<f64, 2> %b0_1, -8.25, 1
+    %s0 = shuffle vec<f64, 2> %a0_2, %b0_2, [2, 1]
+    %e0_0 = extract vec<f64, 2> %s0, 0
+    %n51 = cne f64 %e0_0, -7.25
+    jnz %n51, @f51, @g51
+@f51:
+    ret i64 51
+@g51:
+    %e0_1 = extract vec<f64, 2> %s0, 1
+    %n52 = cne f64 %e0_1, 2.5
+    jnz %n52, @f52, @g52
+@f52:
+    ret i64 52
+@g52:
+    %a1_0 = splat vec<f64, 2> 0.0
+    %a1_1 = insert vec<f64, 2> %a1_0, 1.5, 0
+    %a1_2 = insert vec<f64, 2> %a1_1, 2.5, 1
+    %b1_0 = splat vec<f64, 2> 0.0
+    %b1_1 = insert vec<f64, 2> %b1_0, -7.25, 0
+    %b1_2 = insert vec<f64, 2> %b1_1, -8.25, 1
+    %s1 = shuffle vec<f64, 2> %a1_2, %b1_2, [2, 2]
+    %e1_0 = extract vec<f64, 2> %s1, 0
+    %n53 = cne f64 %e1_0, -7.25
+    jnz %n53, @f53, @g53
+@f53:
+    ret i64 53
+@g53:
+    %e1_1 = extract vec<f64, 2> %s1, 1
+    %n54 = cne f64 %e1_1, -7.25
+    jnz %n54, @f54, @g54
+@f54:
+    ret i64 54
+@g54:
+    %a2_0 = splat vec<f64, 2> 0.0
+    %a2_1 = insert vec<f64, 2> %a2_0, 1.5, 0
+    %a2_2 = insert vec<f64, 2> %a2_1, 2.5, 1
+    %b2_0 = splat vec<f64, 2> 0.0
+    %b2_1 = insert vec<f64, 2> %b2_0, -7.25, 0
+    %b2_2 = insert vec<f64, 2> %b2_1, -8.25, 1
+    %s2 = shuffle vec<f64, 2> %a2_2, %b2_2, [2, 3]
+    %e2_0 = extract vec<f64, 2> %s2, 0
+    %n55 = cne f64 %e2_0, -7.25
+    jnz %n55, @f55, @g55
+@f55:
+    ret i64 55
+@g55:
+    %e2_1 = extract vec<f64, 2> %s2, 1
+    %n56 = cne f64 %e2_1, -8.25
+    jnz %n56, @f56, @g56
+@f56:
+    ret i64 56
+@g56:
+    %a3_0 = splat vec<f64, 2> 0.0
+    %a3_1 = insert vec<f64, 2> %a3_0, 1.5, 0
+    %a3_2 = insert vec<f64, 2> %a3_1, 2.5, 1
+    %b3_0 = splat vec<f64, 2> 0.0
+    %b3_1 = insert vec<f64, 2> %b3_0, -7.25, 0
+    %b3_2 = insert vec<f64, 2> %b3_1, -8.25, 1
+    %s3 = shuffle vec<f64, 2> %a3_2, %b3_2, [3, 0]
+    %e3_0 = extract vec<f64, 2> %s3, 0
+    %n57 = cne f64 %e3_0, -8.25
+    jnz %n57, @f57, @g57
+@f57:
+    ret i64 57
+@g57:
+    %e3_1 = extract vec<f64, 2> %s3, 1
+    %n58 = cne f64 %e3_1, 1.5
+    jnz %n58, @f58, @g58
+@f58:
+    ret i64 58
+@g58:
+    %a4_0 = splat vec<f64, 2> 0.0
+    %a4_1 = insert vec<f64, 2> %a4_0, 1.5, 0
+    %a4_2 = insert vec<f64, 2> %a4_1, 2.5, 1
+    %b4_0 = splat vec<f64, 2> 0.0
+    %b4_1 = insert vec<f64, 2> %b4_0, -7.25, 0
+    %b4_2 = insert vec<f64, 2> %b4_1, -8.25, 1
+    %s4 = shuffle vec<f64, 2> %a4_2, %b4_2, [3, 1]
+    %e4_0 = extract vec<f64, 2> %s4, 0
+    %n59 = cne f64 %e4_0, -8.25
+    jnz %n59, @f59, @g59
+@f59:
+    ret i64 59
+@g59:
+    %e4_1 = extract vec<f64, 2> %s4, 1
+    %n60 = cne f64 %e4_1, 2.5
+    jnz %n60, @f60, @g60
+@f60:
+    ret i64 60
+@g60:
+    %a5_0 = splat vec<f64, 2> 0.0
+    %a5_1 = insert vec<f64, 2> %a5_0, 1.5, 0
+    %a5_2 = insert vec<f64, 2> %a5_1, 2.5, 1
+    %b5_0 = splat vec<f64, 2> 0.0
+    %b5_1 = insert vec<f64, 2> %b5_0, -7.25, 0
+    %b5_2 = insert vec<f64, 2> %b5_1, -8.25, 1
+    %s5 = shuffle vec<f64, 2> %a5_2, %b5_2, [3, 2]
+    %e5_0 = extract vec<f64, 2> %s5, 0
+    %n61 = cne f64 %e5_0, -8.25
+    jnz %n61, @f61, @g61
+@f61:
+    ret i64 61
+@g61:
+    %e5_1 = extract vec<f64, 2> %s5, 1
+    %n62 = cne f64 %e5_1, -7.25
+    jnz %n62, @f62, @g62
+@f62:
+    ret i64 62
+@g62:
+    %a6_0 = splat vec<f64, 2> 0.0
+    %a6_1 = insert vec<f64, 2> %a6_0, 1.5, 0
+    %a6_2 = insert vec<f64, 2> %a6_1, 2.5, 1
+    %b6_0 = splat vec<f64, 2> 0.0
+    %b6_1 = insert vec<f64, 2> %b6_0, -7.25, 0
+    %b6_2 = insert vec<f64, 2> %b6_1, -8.25, 1
+    %s6 = shuffle vec<f64, 2> %a6_2, %b6_2, [3, 3]
+    %e6_0 = extract vec<f64, 2> %s6, 0
+    %n63 = cne f64 %e6_0, -8.25
+    jnz %n63, @f63, @g63
+@f63:
+    ret i64 63
+@g63:
+    %e6_1 = extract vec<f64, 2> %s6, 1
+    %n64 = cne f64 %e6_1, -8.25
+    jnz %n64, @f64, @g64
+@f64:
+    ret i64 64
+@g64:
+    %a7_0 = splat vec<u64, 2> 0
+    %a7_1 = insert vec<u64, 2> %a7_0, 10, 0
+    %a7_2 = insert vec<u64, 2> %a7_1, 11, 1
+    %b7_0 = splat vec<u64, 2> 0
+    %b7_1 = insert vec<u64, 2> %b7_0, 900, 0
+    %b7_2 = insert vec<u64, 2> %b7_1, 901, 1
+    %s7 = shuffle vec<u64, 2> %a7_2, %b7_2, [0, 0]
+    %e7_0 = extract vec<u64, 2> %s7, 0
+    %n65 = cne u64 %e7_0, 10
+    jnz %n65, @f65, @g65
+@f65:
+    ret i64 65
+@g65:
+    %e7_1 = extract vec<u64, 2> %s7, 1
+    %n66 = cne u64 %e7_1, 10
+    jnz %n66, @f66, @g66
+@f66:
+    ret i64 66
+@g66:
+    %a8_0 = splat vec<u64, 2> 0
+    %a8_1 = insert vec<u64, 2> %a8_0, 10, 0
+    %a8_2 = insert vec<u64, 2> %a8_1, 11, 1
+    %b8_0 = splat vec<u64, 2> 0
+    %b8_1 = insert vec<u64, 2> %b8_0, 900, 0
+    %b8_2 = insert vec<u64, 2> %b8_1, 901, 1
+    %s8 = shuffle vec<u64, 2> %a8_2, %b8_2, [0, 1]
+    %e8_0 = extract vec<u64, 2> %s8, 0
+    %n67 = cne u64 %e8_0, 10
+    jnz %n67, @f67, @g67
+@f67:
+    ret i64 67
+@g67:
+    %e8_1 = extract vec<u64, 2> %s8, 1
+    %n68 = cne u64 %e8_1, 11
+    jnz %n68, @f68, @g68
+@f68:
+    ret i64 68
+@g68:
+    %a9_0 = splat vec<u64, 2> 0
+    %a9_1 = insert vec<u64, 2> %a9_0, 10, 0
+    %a9_2 = insert vec<u64, 2> %a9_1, 11, 1
+    %b9_0 = splat vec<u64, 2> 0
+    %b9_1 = insert vec<u64, 2> %b9_0, 900, 0
+    %b9_2 = insert vec<u64, 2> %b9_1, 901, 1
+    %s9 = shuffle vec<u64, 2> %a9_2, %b9_2, [0, 2]
+    %e9_0 = extract vec<u64, 2> %s9, 0
+    %n69 = cne u64 %e9_0, 10
+    jnz %n69, @f69, @g69
+@f69:
+    ret i64 69
+@g69:
+    %e9_1 = extract vec<u64, 2> %s9, 1
+    %n70 = cne u64 %e9_1, 900
+    jnz %n70, @f70, @g70
+@f70:
+    ret i64 70
+@g70:
+    %a10_0 = splat vec<u64, 2> 0
+    %a10_1 = insert vec<u64, 2> %a10_0, 10, 0
+    %a10_2 = insert vec<u64, 2> %a10_1, 11, 1
+    %b10_0 = splat vec<u64, 2> 0
+    %b10_1 = insert vec<u64, 2> %b10_0, 900, 0
+    %b10_2 = insert vec<u64, 2> %b10_1, 901, 1
+    %s10 = shuffle vec<u64, 2> %a10_2, %b10_2, [0, 3]
+    %e10_0 = extract vec<u64, 2> %s10, 0
+    %n71 = cne u64 %e10_0, 10
+    jnz %n71, @f71, @g71
+@f71:
+    ret i64 71
+@g71:
+    %e10_1 = extract vec<u64, 2> %s10, 1
+    %n72 = cne u64 %e10_1, 901
+    jnz %n72, @f72, @g72
+@f72:
+    ret i64 72
+@g72:
+    %a11_0 = splat vec<u64, 2> 0
+    %a11_1 = insert vec<u64, 2> %a11_0, 10, 0
+    %a11_2 = insert vec<u64, 2> %a11_1, 11, 1
+    %b11_0 = splat vec<u64, 2> 0
+    %b11_1 = insert vec<u64, 2> %b11_0, 900, 0
+    %b11_2 = insert vec<u64, 2> %b11_1, 901, 1
+    %s11 = shuffle vec<u64, 2> %a11_2, %b11_2, [1, 0]
+    %e11_0 = extract vec<u64, 2> %s11, 0
+    %n73 = cne u64 %e11_0, 11
+    jnz %n73, @f73, @g73
+@f73:
+    ret i64 73
+@g73:
+    %e11_1 = extract vec<u64, 2> %s11, 1
+    %n74 = cne u64 %e11_1, 10
+    jnz %n74, @f74, @g74
+@f74:
+    ret i64 74
+@g74:
+    %a12_0 = splat vec<u64, 2> 0
+    %a12_1 = insert vec<u64, 2> %a12_0, 10, 0
+    %a12_2 = insert vec<u64, 2> %a12_1, 11, 1
+    %b12_0 = splat vec<u64, 2> 0
+    %b12_1 = insert vec<u64, 2> %b12_0, 900, 0
+    %b12_2 = insert vec<u64, 2> %b12_1, 901, 1
+    %s12 = shuffle vec<u64, 2> %a12_2, %b12_2, [1, 1]
+    %e12_0 = extract vec<u64, 2> %s12, 0
+    %n75 = cne u64 %e12_0, 11
+    jnz %n75, @f75, @g75
+@f75:
+    ret i64 75
+@g75:
+    %e12_1 = extract vec<u64, 2> %s12, 1
+    %n76 = cne u64 %e12_1, 11
+    jnz %n76, @f76, @g76
+@f76:
+    ret i64 76
+@g76:
+    %a13_0 = splat vec<u64, 2> 0
+    %a13_1 = insert vec<u64, 2> %a13_0, 10, 0
+    %a13_2 = insert vec<u64, 2> %a13_1, 11, 1
+    %b13_0 = splat vec<u64, 2> 0
+    %b13_1 = insert vec<u64, 2> %b13_0, 900, 0
+    %b13_2 = insert vec<u64, 2> %b13_1, 901, 1
+    %s13 = shuffle vec<u64, 2> %a13_2, %b13_2, [1, 2]
+    %e13_0 = extract vec<u64, 2> %s13, 0
+    %n77 = cne u64 %e13_0, 11
+    jnz %n77, @f77, @g77
+@f77:
+    ret i64 77
+@g77:
+    %e13_1 = extract vec<u64, 2> %s13, 1
+    %n78 = cne u64 %e13_1, 900
+    jnz %n78, @f78, @g78
+@f78:
+    ret i64 78
+@g78:
+    %a14_0 = splat vec<u64, 2> 0
+    %a14_1 = insert vec<u64, 2> %a14_0, 10, 0
+    %a14_2 = insert vec<u64, 2> %a14_1, 11, 1
+    %b14_0 = splat vec<u64, 2> 0
+    %b14_1 = insert vec<u64, 2> %b14_0, 900, 0
+    %b14_2 = insert vec<u64, 2> %b14_1, 901, 1
+    %s14 = shuffle vec<u64, 2> %a14_2, %b14_2, [1, 3]
+    %e14_0 = extract vec<u64, 2> %s14, 0
+    %n79 = cne u64 %e14_0, 11
+    jnz %n79, @f79, @g79
+@f79:
+    ret i64 79
+@g79:
+    %e14_1 = extract vec<u64, 2> %s14, 1
+    %n80 = cne u64 %e14_1, 901
+    jnz %n80, @f80, @g80
+@f80:
+    ret i64 80
+@g80:
+    %a15_0 = splat vec<u64, 2> 0
+    %a15_1 = insert vec<u64, 2> %a15_0, 10, 0
+    %a15_2 = insert vec<u64, 2> %a15_1, 11, 1
+    %b15_0 = splat vec<u64, 2> 0
+    %b15_1 = insert vec<u64, 2> %b15_0, 900, 0
+    %b15_2 = insert vec<u64, 2> %b15_1, 901, 1
+    %s15 = shuffle vec<u64, 2> %a15_2, %b15_2, [2, 0]
+    %e15_0 = extract vec<u64, 2> %s15, 0
+    %n81 = cne u64 %e15_0, 900
+    jnz %n81, @f81, @g81
+@f81:
+    ret i64 81
+@g81:
+    %e15_1 = extract vec<u64, 2> %s15, 1
+    %n82 = cne u64 %e15_1, 10
+    jnz %n82, @f82, @g82
+@f82:
+    ret i64 82
+@g82:
+    %a16_0 = splat vec<u64, 2> 0
+    %a16_1 = insert vec<u64, 2> %a16_0, 10, 0
+    %a16_2 = insert vec<u64, 2> %a16_1, 11, 1
+    %b16_0 = splat vec<u64, 2> 0
+    %b16_1 = insert vec<u64, 2> %b16_0, 900, 0
+    %b16_2 = insert vec<u64, 2> %b16_1, 901, 1
+    %s16 = shuffle vec<u64, 2> %a16_2, %b16_2, [2, 1]
+    %e16_0 = extract vec<u64, 2> %s16, 0
+    %n83 = cne u64 %e16_0, 900
+    jnz %n83, @f83, @g83
+@f83:
+    ret i64 83
+@g83:
+    %e16_1 = extract vec<u64, 2> %s16, 1
+    %n84 = cne u64 %e16_1, 11
+    jnz %n84, @f84, @g84
+@f84:
+    ret i64 84
+@g84:
+    %a17_0 = splat vec<u64, 2> 0
+    %a17_1 = insert vec<u64, 2> %a17_0, 10, 0
+    %a17_2 = insert vec<u64, 2> %a17_1, 11, 1
+    %b17_0 = splat vec<u64, 2> 0
+    %b17_1 = insert vec<u64, 2> %b17_0, 900, 0
+    %b17_2 = insert vec<u64, 2> %b17_1, 901, 1
+    %s17 = shuffle vec<u64, 2> %a17_2, %b17_2, [2, 2]
+    %e17_0 = extract vec<u64, 2> %s17, 0
+    %n85 = cne u64 %e17_0, 900
+    jnz %n85, @f85, @g85
+@f85:
+    ret i64 85
+@g85:
+    %e17_1 = extract vec<u64, 2> %s17, 1
+    %n86 = cne u64 %e17_1, 900
+    jnz %n86, @f86, @g86
+@f86:
+    ret i64 86
+@g86:
+    %a18_0 = splat vec<u64, 2> 0
+    %a18_1 = insert vec<u64, 2> %a18_0, 10, 0
+    %a18_2 = insert vec<u64, 2> %a18_1, 11, 1
+    %b18_0 = splat vec<u64, 2> 0
+    %b18_1 = insert vec<u64, 2> %b18_0, 900, 0
+    %b18_2 = insert vec<u64, 2> %b18_1, 901, 1
+    %s18 = shuffle vec<u64, 2> %a18_2, %b18_2, [2, 3]
+    %e18_0 = extract vec<u64, 2> %s18, 0
+    %n87 = cne u64 %e18_0, 900
+    jnz %n87, @f87, @g87
+@f87:
+    ret i64 87
+@g87:
+    %e18_1 = extract vec<u64, 2> %s18, 1
+    %n88 = cne u64 %e18_1, 901
+    jnz %n88, @f88, @g88
+@f88:
+    ret i64 88
+@g88:
+    %a19_0 = splat vec<u64, 2> 0
+    %a19_1 = insert vec<u64, 2> %a19_0, 10, 0
+    %a19_2 = insert vec<u64, 2> %a19_1, 11, 1
+    %b19_0 = splat vec<u64, 2> 0
+    %b19_1 = insert vec<u64, 2> %b19_0, 900, 0
+    %b19_2 = insert vec<u64, 2> %b19_1, 901, 1
+    %s19 = shuffle vec<u64, 2> %a19_2, %b19_2, [3, 0]
+    %e19_0 = extract vec<u64, 2> %s19, 0
+    %n89 = cne u64 %e19_0, 901
+    jnz %n89, @f89, @g89
+@f89:
+    ret i64 89
+@g89:
+    %e19_1 = extract vec<u64, 2> %s19, 1
+    %n90 = cne u64 %e19_1, 10
+    jnz %n90, @f90, @g90
+@f90:
+    ret i64 90
+@g90:
+    %a20_0 = splat vec<u64, 2> 0
+    %a20_1 = insert vec<u64, 2> %a20_0, 10, 0
+    %a20_2 = insert vec<u64, 2> %a20_1, 11, 1
+    %b20_0 = splat vec<u64, 2> 0
+    %b20_1 = insert vec<u64, 2> %b20_0, 900, 0
+    %b20_2 = insert vec<u64, 2> %b20_1, 901, 1
+    %s20 = shuffle vec<u64, 2> %a20_2, %b20_2, [3, 1]
+    %e20_0 = extract vec<u64, 2> %s20, 0
+    %n91 = cne u64 %e20_0, 901
+    jnz %n91, @f91, @g91
+@f91:
+    ret i64 91
+@g91:
+    %e20_1 = extract vec<u64, 2> %s20, 1
+    %n92 = cne u64 %e20_1, 11
+    jnz %n92, @f92, @g92
+@f92:
+    ret i64 92
+@g92:
+    %a21_0 = splat vec<u64, 2> 0
+    %a21_1 = insert vec<u64, 2> %a21_0, 10, 0
+    %a21_2 = insert vec<u64, 2> %a21_1, 11, 1
+    %b21_0 = splat vec<u64, 2> 0
+    %b21_1 = insert vec<u64, 2> %b21_0, 900, 0
+    %b21_2 = insert vec<u64, 2> %b21_1, 901, 1
+    %s21 = shuffle vec<u64, 2> %a21_2, %b21_2, [3, 2]
+    %e21_0 = extract vec<u64, 2> %s21, 0
+    %n93 = cne u64 %e21_0, 901
+    jnz %n93, @f93, @g93
+@f93:
+    ret i64 93
+@g93:
+    %e21_1 = extract vec<u64, 2> %s21, 1
+    %n94 = cne u64 %e21_1, 900
+    jnz %n94, @f94, @g94
+@f94:
+    ret i64 94
+@g94:
+    %a22_0 = splat vec<u64, 2> 0
+    %a22_1 = insert vec<u64, 2> %a22_0, 10, 0
+    %a22_2 = insert vec<u64, 2> %a22_1, 11, 1
+    %b22_0 = splat vec<u64, 2> 0
+    %b22_1 = insert vec<u64, 2> %b22_0, 900, 0
+    %b22_2 = insert vec<u64, 2> %b22_1, 901, 1
+    %s22 = shuffle vec<u64, 2> %a22_2, %b22_2, [3, 3]
+    %e22_0 = extract vec<u64, 2> %s22, 0
+    %n95 = cne u64 %e22_0, 901
+    jnz %n95, @f95, @g95
+@f95:
+    ret i64 95
+@g95:
+    %e22_1 = extract vec<u64, 2> %s22, 1
+    %n96 = cne u64 %e22_1, 901
+    jnz %n96, @f96, @g96
+@f96:
+    ret i64 96
+@g96:
+    %a23_0 = splat vec<u32, 4> 0
+    %a23_1 = insert vec<u32, 4> %a23_0, 10, 0
+    %a23_2 = insert vec<u32, 4> %a23_1, 11, 1
+    %a23_3 = insert vec<u32, 4> %a23_2, 12, 2
+    %a23_4 = insert vec<u32, 4> %a23_3, 13, 3
+    %b23_0 = splat vec<u32, 4> 0
+    %b23_1 = insert vec<u32, 4> %b23_0, 900, 0
+    %b23_2 = insert vec<u32, 4> %b23_1, 901, 1
+    %b23_3 = insert vec<u32, 4> %b23_2, 902, 2
+    %b23_4 = insert vec<u32, 4> %b23_3, 903, 3
+    %s23 = shuffle vec<u32, 4> %a23_4, %b23_4, [1, 5, 4, 1]
+    %e23_0 = extract vec<u32, 4> %s23, 0
+    %n97 = cne u32 %e23_0, 11
+    jnz %n97, @f97, @g97
+@f97:
+    ret i64 97
+@g97:
+    %e23_1 = extract vec<u32, 4> %s23, 1
+    %n98 = cne u32 %e23_1, 901
+    jnz %n98, @f98, @g98
+@f98:
+    ret i64 98
+@g98:
+    %e23_2 = extract vec<u32, 4> %s23, 2
+    %n99 = cne u32 %e23_2, 900
+    jnz %n99, @f99, @g99
+@f99:
+    ret i64 99
+@g99:
+    %e23_3 = extract vec<u32, 4> %s23, 3
+    %n100 = cne u32 %e23_3, 11
+    jnz %n100, @f100, @g100
+@f100:
+    ret i64 100
+@g100:
+    %a24_0 = splat vec<u32, 4> 0
+    %a24_1 = insert vec<u32, 4> %a24_0, 10, 0
+    %a24_2 = insert vec<u32, 4> %a24_1, 11, 1
+    %a24_3 = insert vec<u32, 4> %a24_2, 12, 2
+    %a24_4 = insert vec<u32, 4> %a24_3, 13, 3
+    %b24_0 = splat vec<u32, 4> 0
+    %b24_1 = insert vec<u32, 4> %b24_0, 900, 0
+    %b24_2 = insert vec<u32, 4> %b24_1, 901, 1
+    %b24_3 = insert vec<u32, 4> %b24_2, 902, 2
+    %b24_4 = insert vec<u32, 4> %b24_3, 903, 3
+    %s24 = shuffle vec<u32, 4> %a24_4, %b24_4, [5, 6, 6, 0]
+    %e24_0 = extract vec<u32, 4> %s24, 0
+    %n101 = cne u32 %e24_0, 901
+    jnz %n101, @f101, @g101
+@f101:
+    ret i64 101
+@g101:
+    %e24_1 = extract vec<u32, 4> %s24, 1
+    %n102 = cne u32 %e24_1, 902
+    jnz %n102, @f102, @g102
+@f102:
+    ret i64 102
+@g102:
+    %e24_2 = extract vec<u32, 4> %s24, 2
+    %n103 = cne u32 %e24_2, 902
+    jnz %n103, @f103, @g103
+@f103:
+    ret i64 103
+@g103:
+    %e24_3 = extract vec<u32, 4> %s24, 3
+    %n104 = cne u32 %e24_3, 10
+    jnz %n104, @f104, @g104
+@f104:
+    ret i64 104
+@g104:
+    ret i64 0
+}
+func i64 @batch2() {
+@entry:
+    %a0_0 = splat vec<i32, 4> 0
+    %a0_1 = insert vec<i32, 4> %a0_0, 10, 0
+    %a0_2 = insert vec<i32, 4> %a0_1, 11, 1
+    %a0_3 = insert vec<i32, 4> %a0_2, 12, 2
+    %a0_4 = insert vec<i32, 4> %a0_3, 13, 3
+    %b0_0 = splat vec<i32, 4> 0
+    %b0_1 = insert vec<i32, 4> %b0_0, -20, 0
+    %b0_2 = insert vec<i32, 4> %b0_1, -21, 1
+    %b0_3 = insert vec<i32, 4> %b0_2, -22, 2
+    %b0_4 = insert vec<i32, 4> %b0_3, -23, 3
+    %s0 = shuffle vec<i32, 4> %a0_4, %b0_4, [1, 7, 3, 5]
+    %e0_0 = extract vec<i32, 4> %s0, 0
+    %n105 = cne i32 %e0_0, 11
+    jnz %n105, @f105, @g105
+@f105:
+    ret i64 105
+@g105:
+    %e0_1 = extract vec<i32, 4> %s0, 1
+    %n106 = cne i32 %e0_1, -23
+    jnz %n106, @f106, @g106
+@f106:
+    ret i64 106
+@g106:
+    %e0_2 = extract vec<i32, 4> %s0, 2
+    %n107 = cne i32 %e0_2, 13
+    jnz %n107, @f107, @g107
+@f107:
+    ret i64 107
+@g107:
+    %e0_3 = extract vec<i32, 4> %s0, 3
+    %n108 = cne i32 %e0_3, -21
+    jnz %n108, @f108, @g108
+@f108:
+    ret i64 108
+@g108:
+    %a1_0 = splat vec<i32, 4> 0
+    %a1_1 = insert vec<i32, 4> %a1_0, 10, 0
+    %a1_2 = insert vec<i32, 4> %a1_1, 11, 1
+    %a1_3 = insert vec<i32, 4> %a1_2, 12, 2
+    %a1_4 = insert vec<i32, 4> %a1_3, 13, 3
+    %b1_0 = splat vec<i32, 4> 0
+    %b1_1 = insert vec<i32, 4> %b1_0, -20, 0
+    %b1_2 = insert vec<i32, 4> %b1_1, -21, 1
+    %b1_3 = insert vec<i32, 4> %b1_2, -22, 2
+    %b1_4 = insert vec<i32, 4> %b1_3, -23, 3
+    %s1 = shuffle vec<i32, 4> %a1_4, %b1_4, [7, 5, 6, 3]
+    %e1_0 = extract vec<i32, 4> %s1, 0
+    %n109 = cne i32 %e1_0, -23
+    jnz %n109, @f109, @g109
+@f109:
+    ret i64 109
+@g109:
+    %e1_1 = extract vec<i32, 4> %s1, 1
+    %n110 = cne i32 %e1_1, -21
+    jnz %n110, @f110, @g110
+@f110:
+    ret i64 110
+@g110:
+    %e1_2 = extract vec<i32, 4> %s1, 2
+    %n111 = cne i32 %e1_2, -22
+    jnz %n111, @f111, @g111
+@f111:
+    ret i64 111
+@g111:
+    %e1_3 = extract vec<i32, 4> %s1, 3
+    %n112 = cne i32 %e1_3, 13
+    jnz %n112, @f112, @g112
+@f112:
+    ret i64 112
+@g112:
+    %a2_0 = splat vec<f32, 4> 0.0
+    %a2_1 = insert vec<f32, 4> %a2_0, 1.5, 0
+    %a2_2 = insert vec<f32, 4> %a2_1, 2.5, 1
+    %a2_3 = insert vec<f32, 4> %a2_2, 3.5, 2
+    %a2_4 = insert vec<f32, 4> %a2_3, 4.5, 3
+    %b2_0 = splat vec<f32, 4> 0.0
+    %b2_1 = insert vec<f32, 4> %b2_0, -7.25, 0
+    %b2_2 = insert vec<f32, 4> %b2_1, -8.25, 1
+    %b2_3 = insert vec<f32, 4> %b2_2, -9.25, 2
+    %b2_4 = insert vec<f32, 4> %b2_3, -10.25, 3
+    %s2 = shuffle vec<f32, 4> %a2_4, %b2_4, [2, 3, 6, 6]
+    %e2_0 = extract vec<f32, 4> %s2, 0
+    %n113 = cne f32 %e2_0, 3.5
+    jnz %n113, @f113, @g113
+@f113:
+    ret i64 113
+@g113:
+    %e2_1 = extract vec<f32, 4> %s2, 1
+    %n114 = cne f32 %e2_1, 4.5
+    jnz %n114, @f114, @g114
+@f114:
+    ret i64 114
+@g114:
+    %e2_2 = extract vec<f32, 4> %s2, 2
+    %n115 = cne f32 %e2_2, -9.25
+    jnz %n115, @f115, @g115
+@f115:
+    ret i64 115
+@g115:
+    %e2_3 = extract vec<f32, 4> %s2, 3
+    %n116 = cne f32 %e2_3, -9.25
+    jnz %n116, @f116, @g116
+@f116:
+    ret i64 116
+@g116:
+    %a3_0 = splat vec<u32, 4> 0
+    %a3_1 = insert vec<u32, 4> %a3_0, 10, 0
+    %a3_2 = insert vec<u32, 4> %a3_1, 11, 1
+    %a3_3 = insert vec<u32, 4> %a3_2, 12, 2
+    %a3_4 = insert vec<u32, 4> %a3_3, 13, 3
+    %b3_0 = splat vec<u32, 4> 0
+    %b3_1 = insert vec<u32, 4> %b3_0, 900, 0
+    %b3_2 = insert vec<u32, 4> %b3_1, 901, 1
+    %b3_3 = insert vec<u32, 4> %b3_2, 902, 2
+    %b3_4 = insert vec<u32, 4> %b3_3, 903, 3
+    %s3 = shuffle vec<u32, 4> %a3_4, %b3_4, [3, 6, 4, 4]
+    %e3_0 = extract vec<u32, 4> %s3, 0
+    %n117 = cne u32 %e3_0, 13
+    jnz %n117, @f117, @g117
+@f117:
+    ret i64 117
+@g117:
+    %e3_1 = extract vec<u32, 4> %s3, 1
+    %n118 = cne u32 %e3_1, 902
+    jnz %n118, @f118, @g118
+@f118:
+    ret i64 118
+@g118:
+    %e3_2 = extract vec<u32, 4> %s3, 2
+    %n119 = cne u32 %e3_2, 900
+    jnz %n119, @f119, @g119
+@f119:
+    ret i64 119
+@g119:
+    %e3_3 = extract vec<u32, 4> %s3, 3
+    %n120 = cne u32 %e3_3, 900
+    jnz %n120, @f120, @g120
+@f120:
+    ret i64 120
+@g120:
+    %a4_0 = splat vec<u32, 4> 0
+    %a4_1 = insert vec<u32, 4> %a4_0, 10, 0
+    %a4_2 = insert vec<u32, 4> %a4_1, 11, 1
+    %a4_3 = insert vec<u32, 4> %a4_2, 12, 2
+    %a4_4 = insert vec<u32, 4> %a4_3, 13, 3
+    %b4_0 = splat vec<u32, 4> 0
+    %b4_1 = insert vec<u32, 4> %b4_0, 900, 0
+    %b4_2 = insert vec<u32, 4> %b4_1, 901, 1
+    %b4_3 = insert vec<u32, 4> %b4_2, 902, 2
+    %b4_4 = insert vec<u32, 4> %b4_3, 903, 3
+    %s4 = shuffle vec<u32, 4> %a4_4, %b4_4, [3, 6, 7, 2]
+    %e4_0 = extract vec<u32, 4> %s4, 0
+    %n121 = cne u32 %e4_0, 13
+    jnz %n121, @f121, @g121
+@f121:
+    ret i64 121
+@g121:
+    %e4_1 = extract vec<u32, 4> %s4, 1
+    %n122 = cne u32 %e4_1, 902
+    jnz %n122, @f122, @g122
+@f122:
+    ret i64 122
+@g122:
+    %e4_2 = extract vec<u32, 4> %s4, 2
+    %n123 = cne u32 %e4_2, 903
+    jnz %n123, @f123, @g123
+@f123:
+    ret i64 123
+@g123:
+    %e4_3 = extract vec<u32, 4> %s4, 3
+    %n124 = cne u32 %e4_3, 12
+    jnz %n124, @f124, @g124
+@f124:
+    ret i64 124
+@g124:
+    %a5_0 = splat vec<f32, 4> 0.0
+    %a5_1 = insert vec<f32, 4> %a5_0, 1.5, 0
+    %a5_2 = insert vec<f32, 4> %a5_1, 2.5, 1
+    %a5_3 = insert vec<f32, 4> %a5_2, 3.5, 2
+    %a5_4 = insert vec<f32, 4> %a5_3, 4.5, 3
+    %b5_0 = splat vec<f32, 4> 0.0
+    %b5_1 = insert vec<f32, 4> %b5_0, -7.25, 0
+    %b5_2 = insert vec<f32, 4> %b5_1, -8.25, 1
+    %b5_3 = insert vec<f32, 4> %b5_2, -9.25, 2
+    %b5_4 = insert vec<f32, 4> %b5_3, -10.25, 3
+    %s5 = shuffle vec<f32, 4> %a5_4, %b5_4, [4, 7, 6, 1]
+    %e5_0 = extract vec<f32, 4> %s5, 0
+    %n125 = cne f32 %e5_0, -7.25
+    jnz %n125, @f125, @g125
+@f125:
+    ret i64 125
+@g125:
+    %e5_1 = extract vec<f32, 4> %s5, 1
+    %n126 = cne f32 %e5_1, -10.25
+    jnz %n126, @f126, @g126
+@f126:
+    ret i64 126
+@g126:
+    %e5_2 = extract vec<f32, 4> %s5, 2
+    %n127 = cne f32 %e5_2, -9.25
+    jnz %n127, @f127, @g127
+@f127:
+    ret i64 127
+@g127:
+    %e5_3 = extract vec<f32, 4> %s5, 3
+    %n128 = cne f32 %e5_3, 2.5
+    jnz %n128, @f128, @g128
+@f128:
+    ret i64 128
+@g128:
+    %a6_0 = splat vec<u32, 4> 0
+    %a6_1 = insert vec<u32, 4> %a6_0, 10, 0
+    %a6_2 = insert vec<u32, 4> %a6_1, 11, 1
+    %a6_3 = insert vec<u32, 4> %a6_2, 12, 2
+    %a6_4 = insert vec<u32, 4> %a6_3, 13, 3
+    %b6_0 = splat vec<u32, 4> 0
+    %b6_1 = insert vec<u32, 4> %b6_0, 900, 0
+    %b6_2 = insert vec<u32, 4> %b6_1, 901, 1
+    %b6_3 = insert vec<u32, 4> %b6_2, 902, 2
+    %b6_4 = insert vec<u32, 4> %b6_3, 903, 3
+    %s6 = shuffle vec<u32, 4> %a6_4, %b6_4, [5, 2, 4, 2]
+    %e6_0 = extract vec<u32, 4> %s6, 0
+    %n129 = cne u32 %e6_0, 901
+    jnz %n129, @f129, @g129
+@f129:
+    ret i64 129
+@g129:
+    %e6_1 = extract vec<u32, 4> %s6, 1
+    %n130 = cne u32 %e6_1, 12
+    jnz %n130, @f130, @g130
+@f130:
+    ret i64 130
+@g130:
+    %e6_2 = extract vec<u32, 4> %s6, 2
+    %n131 = cne u32 %e6_2, 900
+    jnz %n131, @f131, @g131
+@f131:
+    ret i64 131
+@g131:
+    %e6_3 = extract vec<u32, 4> %s6, 3
+    %n132 = cne u32 %e6_3, 12
+    jnz %n132, @f132, @g132
+@f132:
+    ret i64 132
+@g132:
+    %a7_0 = splat vec<u32, 4> 0
+    %a7_1 = insert vec<u32, 4> %a7_0, 10, 0
+    %a7_2 = insert vec<u32, 4> %a7_1, 11, 1
+    %a7_3 = insert vec<u32, 4> %a7_2, 12, 2
+    %a7_4 = insert vec<u32, 4> %a7_3, 13, 3
+    %b7_0 = splat vec<u32, 4> 0
+    %b7_1 = insert vec<u32, 4> %b7_0, 900, 0
+    %b7_2 = insert vec<u32, 4> %b7_1, 901, 1
+    %b7_3 = insert vec<u32, 4> %b7_2, 902, 2
+    %b7_4 = insert vec<u32, 4> %b7_3, 903, 3
+    %s7 = shuffle vec<u32, 4> %a7_4, %b7_4, [5, 1, 6, 2]
+    %e7_0 = extract vec<u32, 4> %s7, 0
+    %n133 = cne u32 %e7_0, 901
+    jnz %n133, @f133, @g133
+@f133:
+    ret i64 133
+@g133:
+    %e7_1 = extract vec<u32, 4> %s7, 1
+    %n134 = cne u32 %e7_1, 11
+    jnz %n134, @f134, @g134
+@f134:
+    ret i64 134
+@g134:
+    %e7_2 = extract vec<u32, 4> %s7, 2
+    %n135 = cne u32 %e7_2, 902
+    jnz %n135, @f135, @g135
+@f135:
+    ret i64 135
+@g135:
+    %e7_3 = extract vec<u32, 4> %s7, 3
+    %n136 = cne u32 %e7_3, 12
+    jnz %n136, @f136, @g136
+@f136:
+    ret i64 136
+@g136:
+    %a8_0 = splat vec<f32, 4> 0.0
+    %a8_1 = insert vec<f32, 4> %a8_0, 1.5, 0
+    %a8_2 = insert vec<f32, 4> %a8_1, 2.5, 1
+    %a8_3 = insert vec<f32, 4> %a8_2, 3.5, 2
+    %a8_4 = insert vec<f32, 4> %a8_3, 4.5, 3
+    %b8_0 = splat vec<f32, 4> 0.0
+    %b8_1 = insert vec<f32, 4> %b8_0, -7.25, 0
+    %b8_2 = insert vec<f32, 4> %b8_1, -8.25, 1
+    %b8_3 = insert vec<f32, 4> %b8_2, -9.25, 2
+    %b8_4 = insert vec<f32, 4> %b8_3, -10.25, 3
+    %s8 = shuffle vec<f32, 4> %a8_4, %b8_4, [6, 7, 4, 2]
+    %e8_0 = extract vec<f32, 4> %s8, 0
+    %n137 = cne f32 %e8_0, -9.25
+    jnz %n137, @f137, @g137
+@f137:
+    ret i64 137
+@g137:
+    %e8_1 = extract vec<f32, 4> %s8, 1
+    %n138 = cne f32 %e8_1, -10.25
+    jnz %n138, @f138, @g138
+@f138:
+    ret i64 138
+@g138:
+    %e8_2 = extract vec<f32, 4> %s8, 2
+    %n139 = cne f32 %e8_2, -7.25
+    jnz %n139, @f139, @g139
+@f139:
+    ret i64 139
+@g139:
+    %e8_3 = extract vec<f32, 4> %s8, 3
+    %n140 = cne f32 %e8_3, 3.5
+    jnz %n140, @f140, @g140
+@f140:
+    ret i64 140
+@g140:
+    %a9_0 = splat vec<f32, 4> 0.0
+    %a9_1 = insert vec<f32, 4> %a9_0, 1.5, 0
+    %a9_2 = insert vec<f32, 4> %a9_1, 2.5, 1
+    %a9_3 = insert vec<f32, 4> %a9_2, 3.5, 2
+    %a9_4 = insert vec<f32, 4> %a9_3, 4.5, 3
+    %b9_0 = splat vec<f32, 4> 0.0
+    %b9_1 = insert vec<f32, 4> %b9_0, -7.25, 0
+    %b9_2 = insert vec<f32, 4> %b9_1, -8.25, 1
+    %b9_3 = insert vec<f32, 4> %b9_2, -9.25, 2
+    %b9_4 = insert vec<f32, 4> %b9_3, -10.25, 3
+    %s9 = shuffle vec<f32, 4> %a9_4, %b9_4, [3, 4, 0, 0]
+    %e9_0 = extract vec<f32, 4> %s9, 0
+    %n141 = cne f32 %e9_0, 4.5
+    jnz %n141, @f141, @g141
+@f141:
+    ret i64 141
+@g141:
+    %e9_1 = extract vec<f32, 4> %s9, 1
+    %n142 = cne f32 %e9_1, -7.25
+    jnz %n142, @f142, @g142
+@f142:
+    ret i64 142
+@g142:
+    %e9_2 = extract vec<f32, 4> %s9, 2
+    %n143 = cne f32 %e9_2, 1.5
+    jnz %n143, @f143, @g143
+@f143:
+    ret i64 143
+@g143:
+    %e9_3 = extract vec<f32, 4> %s9, 3
+    %n144 = cne f32 %e9_3, 1.5
+    jnz %n144, @f144, @g144
+@f144:
+    ret i64 144
+@g144:
+    %a10_0 = splat vec<f32, 4> 0.0
+    %a10_1 = insert vec<f32, 4> %a10_0, 1.5, 0
+    %a10_2 = insert vec<f32, 4> %a10_1, 2.5, 1
+    %a10_3 = insert vec<f32, 4> %a10_2, 3.5, 2
+    %a10_4 = insert vec<f32, 4> %a10_3, 4.5, 3
+    %b10_0 = splat vec<f32, 4> 0.0
+    %b10_1 = insert vec<f32, 4> %b10_0, -7.25, 0
+    %b10_2 = insert vec<f32, 4> %b10_1, -8.25, 1
+    %b10_3 = insert vec<f32, 4> %b10_2, -9.25, 2
+    %b10_4 = insert vec<f32, 4> %b10_3, -10.25, 3
+    %s10 = shuffle vec<f32, 4> %a10_4, %b10_4, [6, 2, 6, 2]
+    %e10_0 = extract vec<f32, 4> %s10, 0
+    %n145 = cne f32 %e10_0, -9.25
+    jnz %n145, @f145, @g145
+@f145:
+    ret i64 145
+@g145:
+    %e10_1 = extract vec<f32, 4> %s10, 1
+    %n146 = cne f32 %e10_1, 3.5
+    jnz %n146, @f146, @g146
+@f146:
+    ret i64 146
+@g146:
+    %e10_2 = extract vec<f32, 4> %s10, 2
+    %n147 = cne f32 %e10_2, -9.25
+    jnz %n147, @f147, @g147
+@f147:
+    ret i64 147
+@g147:
+    %e10_3 = extract vec<f32, 4> %s10, 3
+    %n148 = cne f32 %e10_3, 3.5
+    jnz %n148, @f148, @g148
+@f148:
+    ret i64 148
+@g148:
+    %a11_0 = splat vec<f32, 4> 0.0
+    %a11_1 = insert vec<f32, 4> %a11_0, 1.5, 0
+    %a11_2 = insert vec<f32, 4> %a11_1, 2.5, 1
+    %a11_3 = insert vec<f32, 4> %a11_2, 3.5, 2
+    %a11_4 = insert vec<f32, 4> %a11_3, 4.5, 3
+    %b11_0 = splat vec<f32, 4> 0.0
+    %b11_1 = insert vec<f32, 4> %b11_0, -7.25, 0
+    %b11_2 = insert vec<f32, 4> %b11_1, -8.25, 1
+    %b11_3 = insert vec<f32, 4> %b11_2, -9.25, 2
+    %b11_4 = insert vec<f32, 4> %b11_3, -10.25, 3
+    %s11 = shuffle vec<f32, 4> %a11_4, %b11_4, [0, 0, 0, 4]
+    %e11_0 = extract vec<f32, 4> %s11, 0
+    %n149 = cne f32 %e11_0, 1.5
+    jnz %n149, @f149, @g149
+@f149:
+    ret i64 149
+@g149:
+    %e11_1 = extract vec<f32, 4> %s11, 1
+    %n150 = cne f32 %e11_1, 1.5
+    jnz %n150, @f150, @g150
+@f150:
+    ret i64 150
+@g150:
+    %e11_2 = extract vec<f32, 4> %s11, 2
+    %n151 = cne f32 %e11_2, 1.5
+    jnz %n151, @f151, @g151
+@f151:
+    ret i64 151
+@g151:
+    %e11_3 = extract vec<f32, 4> %s11, 3
+    %n152 = cne f32 %e11_3, -7.25
+    jnz %n152, @f152, @g152
+@f152:
+    ret i64 152
+@g152:
+    %a12_0 = splat vec<i32, 4> 0
+    %a12_1 = insert vec<i32, 4> %a12_0, 10, 0
+    %a12_2 = insert vec<i32, 4> %a12_1, 11, 1
+    %a12_3 = insert vec<i32, 4> %a12_2, 12, 2
+    %a12_4 = insert vec<i32, 4> %a12_3, 13, 3
+    %b12_0 = splat vec<i32, 4> 0
+    %b12_1 = insert vec<i32, 4> %b12_0, -20, 0
+    %b12_2 = insert vec<i32, 4> %b12_1, -21, 1
+    %b12_3 = insert vec<i32, 4> %b12_2, -22, 2
+    %b12_4 = insert vec<i32, 4> %b12_3, -23, 3
+    %s12 = shuffle vec<i32, 4> %a12_4, %b12_4, [0, 0, 0, 0]
+    %e12_0 = extract vec<i32, 4> %s12, 0
+    %n153 = cne i32 %e12_0, 10
+    jnz %n153, @f153, @g153
+@f153:
+    ret i64 153
+@g153:
+    %e12_1 = extract vec<i32, 4> %s12, 1
+    %n154 = cne i32 %e12_1, 10
+    jnz %n154, @f154, @g154
+@f154:
+    ret i64 154
+@g154:
+    %e12_2 = extract vec<i32, 4> %s12, 2
+    %n155 = cne i32 %e12_2, 10
+    jnz %n155, @f155, @g155
+@f155:
+    ret i64 155
+@g155:
+    %e12_3 = extract vec<i32, 4> %s12, 3
+    %n156 = cne i32 %e12_3, 10
+    jnz %n156, @f156, @g156
+@f156:
+    ret i64 156
+@g156:
+    %a13_0 = splat vec<i32, 4> 0
+    %a13_1 = insert vec<i32, 4> %a13_0, 10, 0
+    %a13_2 = insert vec<i32, 4> %a13_1, 11, 1
+    %a13_3 = insert vec<i32, 4> %a13_2, 12, 2
+    %a13_4 = insert vec<i32, 4> %a13_3, 13, 3
+    %b13_0 = splat vec<i32, 4> 0
+    %b13_1 = insert vec<i32, 4> %b13_0, -20, 0
+    %b13_2 = insert vec<i32, 4> %b13_1, -21, 1
+    %b13_3 = insert vec<i32, 4> %b13_2, -22, 2
+    %b13_4 = insert vec<i32, 4> %b13_3, -23, 3
+    %s13 = shuffle vec<i32, 4> %a13_4, %b13_4, [2, 7, 5, 3]
+    %e13_0 = extract vec<i32, 4> %s13, 0
+    %n157 = cne i32 %e13_0, 12
+    jnz %n157, @f157, @g157
+@f157:
+    ret i64 157
+@g157:
+    %e13_1 = extract vec<i32, 4> %s13, 1
+    %n158 = cne i32 %e13_1, -23
+    jnz %n158, @f158, @g158
+@f158:
+    ret i64 158
+@g158:
+    %e13_2 = extract vec<i32, 4> %s13, 2
+    %n159 = cne i32 %e13_2, -21
+    jnz %n159, @f159, @g159
+@f159:
+    ret i64 159
+@g159:
+    %e13_3 = extract vec<i32, 4> %s13, 3
+    %n160 = cne i32 %e13_3, 13
+    jnz %n160, @f160, @g160
+@f160:
+    ret i64 160
+@g160:
+    %a14_0 = splat vec<i32, 4> 0
+    %a14_1 = insert vec<i32, 4> %a14_0, 10, 0
+    %a14_2 = insert vec<i32, 4> %a14_1, 11, 1
+    %a14_3 = insert vec<i32, 4> %a14_2, 12, 2
+    %a14_4 = insert vec<i32, 4> %a14_3, 13, 3
+    %b14_0 = splat vec<i32, 4> 0
+    %b14_1 = insert vec<i32, 4> %b14_0, -20, 0
+    %b14_2 = insert vec<i32, 4> %b14_1, -21, 1
+    %b14_3 = insert vec<i32, 4> %b14_2, -22, 2
+    %b14_4 = insert vec<i32, 4> %b14_3, -23, 3
+    %s14 = shuffle vec<i32, 4> %a14_4, %b14_4, [0, 3, 4, 7]
+    %e14_0 = extract vec<i32, 4> %s14, 0
+    %n161 = cne i32 %e14_0, 10
+    jnz %n161, @f161, @g161
+@f161:
+    ret i64 161
+@g161:
+    %e14_1 = extract vec<i32, 4> %s14, 1
+    %n162 = cne i32 %e14_1, 13
+    jnz %n162, @f162, @g162
+@f162:
+    ret i64 162
+@g162:
+    %e14_2 = extract vec<i32, 4> %s14, 2
+    %n163 = cne i32 %e14_2, -20
+    jnz %n163, @f163, @g163
+@f163:
+    ret i64 163
+@g163:
+    %e14_3 = extract vec<i32, 4> %s14, 3
+    %n164 = cne i32 %e14_3, -23
+    jnz %n164, @f164, @g164
+@f164:
+    ret i64 164
+@g164:
+    %a15_0 = splat vec<i32, 4> 0
+    %a15_1 = insert vec<i32, 4> %a15_0, 10, 0
+    %a15_2 = insert vec<i32, 4> %a15_1, 11, 1
+    %a15_3 = insert vec<i32, 4> %a15_2, 12, 2
+    %a15_4 = insert vec<i32, 4> %a15_3, 13, 3
+    %b15_0 = splat vec<i32, 4> 0
+    %b15_1 = insert vec<i32, 4> %b15_0, -20, 0
+    %b15_2 = insert vec<i32, 4> %b15_1, -21, 1
+    %b15_3 = insert vec<i32, 4> %b15_2, -22, 2
+    %b15_4 = insert vec<i32, 4> %b15_3, -23, 3
+    %s15 = shuffle vec<i32, 4> %a15_4, %b15_4, [2, 3, 1, 2]
+    %e15_0 = extract vec<i32, 4> %s15, 0
+    %n165 = cne i32 %e15_0, 12
+    jnz %n165, @f165, @g165
+@f165:
+    ret i64 165
+@g165:
+    %e15_1 = extract vec<i32, 4> %s15, 1
+    %n166 = cne i32 %e15_1, 13
+    jnz %n166, @f166, @g166
+@f166:
+    ret i64 166
+@g166:
+    %e15_2 = extract vec<i32, 4> %s15, 2
+    %n167 = cne i32 %e15_2, 11
+    jnz %n167, @f167, @g167
+@f167:
+    ret i64 167
+@g167:
+    %e15_3 = extract vec<i32, 4> %s15, 3
+    %n168 = cne i32 %e15_3, 12
+    jnz %n168, @f168, @g168
+@f168:
+    ret i64 168
+@g168:
+    %a16_0 = splat vec<i32, 4> 0
+    %a16_1 = insert vec<i32, 4> %a16_0, 10, 0
+    %a16_2 = insert vec<i32, 4> %a16_1, 11, 1
+    %a16_3 = insert vec<i32, 4> %a16_2, 12, 2
+    %a16_4 = insert vec<i32, 4> %a16_3, 13, 3
+    %b16_0 = splat vec<i32, 4> 0
+    %b16_1 = insert vec<i32, 4> %b16_0, -20, 0
+    %b16_2 = insert vec<i32, 4> %b16_1, -21, 1
+    %b16_3 = insert vec<i32, 4> %b16_2, -22, 2
+    %b16_4 = insert vec<i32, 4> %b16_3, -23, 3
+    %s16 = shuffle vec<i32, 4> %a16_4, %b16_4, [6, 3, 3, 3]
+    %e16_0 = extract vec<i32, 4> %s16, 0
+    %n169 = cne i32 %e16_0, -22
+    jnz %n169, @f169, @g169
+@f169:
+    ret i64 169
+@g169:
+    %e16_1 = extract vec<i32, 4> %s16, 1
+    %n170 = cne i32 %e16_1, 13
+    jnz %n170, @f170, @g170
+@f170:
+    ret i64 170
+@g170:
+    %e16_2 = extract vec<i32, 4> %s16, 2
+    %n171 = cne i32 %e16_2, 13
+    jnz %n171, @f171, @g171
+@f171:
+    ret i64 171
+@g171:
+    %e16_3 = extract vec<i32, 4> %s16, 3
+    %n172 = cne i32 %e16_3, 13
+    jnz %n172, @f172, @g172
+@f172:
+    ret i64 172
+@g172:
+    %a17_0 = splat vec<u32, 4> 0
+    %a17_1 = insert vec<u32, 4> %a17_0, 10, 0
+    %a17_2 = insert vec<u32, 4> %a17_1, 11, 1
+    %a17_3 = insert vec<u32, 4> %a17_2, 12, 2
+    %a17_4 = insert vec<u32, 4> %a17_3, 13, 3
+    %b17_0 = splat vec<u32, 4> 0
+    %b17_1 = insert vec<u32, 4> %b17_0, 900, 0
+    %b17_2 = insert vec<u32, 4> %b17_1, 901, 1
+    %b17_3 = insert vec<u32, 4> %b17_2, 902, 2
+    %b17_4 = insert vec<u32, 4> %b17_3, 903, 3
+    %s17 = shuffle vec<u32, 4> %a17_4, %b17_4, [3, 5, 3, 0]
+    %e17_0 = extract vec<u32, 4> %s17, 0
+    %n173 = cne u32 %e17_0, 13
+    jnz %n173, @f173, @g173
+@f173:
+    ret i64 173
+@g173:
+    %e17_1 = extract vec<u32, 4> %s17, 1
+    %n174 = cne u32 %e17_1, 901
+    jnz %n174, @f174, @g174
+@f174:
+    ret i64 174
+@g174:
+    %e17_2 = extract vec<u32, 4> %s17, 2
+    %n175 = cne u32 %e17_2, 13
+    jnz %n175, @f175, @g175
+@f175:
+    ret i64 175
+@g175:
+    %e17_3 = extract vec<u32, 4> %s17, 3
+    %n176 = cne u32 %e17_3, 10
+    jnz %n176, @f176, @g176
+@f176:
+    ret i64 176
+@g176:
+    %a18_0 = splat vec<u32, 4> 0
+    %a18_1 = insert vec<u32, 4> %a18_0, 10, 0
+    %a18_2 = insert vec<u32, 4> %a18_1, 11, 1
+    %a18_3 = insert vec<u32, 4> %a18_2, 12, 2
+    %a18_4 = insert vec<u32, 4> %a18_3, 13, 3
+    %b18_0 = splat vec<u32, 4> 0
+    %b18_1 = insert vec<u32, 4> %b18_0, 900, 0
+    %b18_2 = insert vec<u32, 4> %b18_1, 901, 1
+    %b18_3 = insert vec<u32, 4> %b18_2, 902, 2
+    %b18_4 = insert vec<u32, 4> %b18_3, 903, 3
+    %s18 = shuffle vec<u32, 4> %a18_4, %b18_4, [1, 4, 5, 3]
+    %e18_0 = extract vec<u32, 4> %s18, 0
+    %n177 = cne u32 %e18_0, 11
+    jnz %n177, @f177, @g177
+@f177:
+    ret i64 177
+@g177:
+    %e18_1 = extract vec<u32, 4> %s18, 1
+    %n178 = cne u32 %e18_1, 900
+    jnz %n178, @f178, @g178
+@f178:
+    ret i64 178
+@g178:
+    %e18_2 = extract vec<u32, 4> %s18, 2
+    %n179 = cne u32 %e18_2, 901
+    jnz %n179, @f179, @g179
+@f179:
+    ret i64 179
+@g179:
+    %e18_3 = extract vec<u32, 4> %s18, 3
+    %n180 = cne u32 %e18_3, 13
+    jnz %n180, @f180, @g180
+@f180:
+    ret i64 180
+@g180:
+    %a19_0 = splat vec<u32, 4> 0
+    %a19_1 = insert vec<u32, 4> %a19_0, 10, 0
+    %a19_2 = insert vec<u32, 4> %a19_1, 11, 1
+    %a19_3 = insert vec<u32, 4> %a19_2, 12, 2
+    %a19_4 = insert vec<u32, 4> %a19_3, 13, 3
+    %b19_0 = splat vec<u32, 4> 0
+    %b19_1 = insert vec<u32, 4> %b19_0, 900, 0
+    %b19_2 = insert vec<u32, 4> %b19_1, 901, 1
+    %b19_3 = insert vec<u32, 4> %b19_2, 902, 2
+    %b19_4 = insert vec<u32, 4> %b19_3, 903, 3
+    %s19 = shuffle vec<u32, 4> %a19_4, %b19_4, [6, 0, 5, 6]
+    %e19_0 = extract vec<u32, 4> %s19, 0
+    %n181 = cne u32 %e19_0, 902
+    jnz %n181, @f181, @g181
+@f181:
+    ret i64 181
+@g181:
+    %e19_1 = extract vec<u32, 4> %s19, 1
+    %n182 = cne u32 %e19_1, 10
+    jnz %n182, @f182, @g182
+@f182:
+    ret i64 182
+@g182:
+    %e19_2 = extract vec<u32, 4> %s19, 2
+    %n183 = cne u32 %e19_2, 901
+    jnz %n183, @f183, @g183
+@f183:
+    ret i64 183
+@g183:
+    %e19_3 = extract vec<u32, 4> %s19, 3
+    %n184 = cne u32 %e19_3, 902
+    jnz %n184, @f184, @g184
+@f184:
+    ret i64 184
+@g184:
+    %a20_0 = splat vec<f32, 4> 0.0
+    %a20_1 = insert vec<f32, 4> %a20_0, 1.5, 0
+    %a20_2 = insert vec<f32, 4> %a20_1, 2.5, 1
+    %a20_3 = insert vec<f32, 4> %a20_2, 3.5, 2
+    %a20_4 = insert vec<f32, 4> %a20_3, 4.5, 3
+    %b20_0 = splat vec<f32, 4> 0.0
+    %b20_1 = insert vec<f32, 4> %b20_0, -7.25, 0
+    %b20_2 = insert vec<f32, 4> %b20_1, -8.25, 1
+    %b20_3 = insert vec<f32, 4> %b20_2, -9.25, 2
+    %b20_4 = insert vec<f32, 4> %b20_3, -10.25, 3
+    %s20 = shuffle vec<f32, 4> %a20_4, %b20_4, [2, 4, 6, 1]
+    %e20_0 = extract vec<f32, 4> %s20, 0
+    %n185 = cne f32 %e20_0, 3.5
+    jnz %n185, @f185, @g185
+@f185:
+    ret i64 185
+@g185:
+    %e20_1 = extract vec<f32, 4> %s20, 1
+    %n186 = cne f32 %e20_1, -7.25
+    jnz %n186, @f186, @g186
+@f186:
+    ret i64 186
+@g186:
+    %e20_2 = extract vec<f32, 4> %s20, 2
+    %n187 = cne f32 %e20_2, -9.25
+    jnz %n187, @f187, @g187
+@f187:
+    ret i64 187
+@g187:
+    %e20_3 = extract vec<f32, 4> %s20, 3
+    %n188 = cne f32 %e20_3, 2.5
+    jnz %n188, @f188, @g188
+@f188:
+    ret i64 188
+@g188:
+    %a21_0 = splat vec<f32, 4> 0.0
+    %a21_1 = insert vec<f32, 4> %a21_0, 1.5, 0
+    %a21_2 = insert vec<f32, 4> %a21_1, 2.5, 1
+    %a21_3 = insert vec<f32, 4> %a21_2, 3.5, 2
+    %a21_4 = insert vec<f32, 4> %a21_3, 4.5, 3
+    %b21_0 = splat vec<f32, 4> 0.0
+    %b21_1 = insert vec<f32, 4> %b21_0, -7.25, 0
+    %b21_2 = insert vec<f32, 4> %b21_1, -8.25, 1
+    %b21_3 = insert vec<f32, 4> %b21_2, -9.25, 2
+    %b21_4 = insert vec<f32, 4> %b21_3, -10.25, 3
+    %s21 = shuffle vec<f32, 4> %a21_4, %b21_4, [0, 6, 6, 7]
+    %e21_0 = extract vec<f32, 4> %s21, 0
+    %n189 = cne f32 %e21_0, 1.5
+    jnz %n189, @f189, @g189
+@f189:
+    ret i64 189
+@g189:
+    %e21_1 = extract vec<f32, 4> %s21, 1
+    %n190 = cne f32 %e21_1, -9.25
+    jnz %n190, @f190, @g190
+@f190:
+    ret i64 190
+@g190:
+    %e21_2 = extract vec<f32, 4> %s21, 2
+    %n191 = cne f32 %e21_2, -9.25
+    jnz %n191, @f191, @g191
+@f191:
+    ret i64 191
+@g191:
+    %e21_3 = extract vec<f32, 4> %s21, 3
+    %n192 = cne f32 %e21_3, -10.25
+    jnz %n192, @f192, @g192
+@f192:
+    ret i64 192
+@g192:
+    %a22_0 = splat vec<i32, 4> 0
+    %a22_1 = insert vec<i32, 4> %a22_0, 10, 0
+    %a22_2 = insert vec<i32, 4> %a22_1, 11, 1
+    %a22_3 = insert vec<i32, 4> %a22_2, 12, 2
+    %a22_4 = insert vec<i32, 4> %a22_3, 13, 3
+    %b22_0 = splat vec<i32, 4> 0
+    %b22_1 = insert vec<i32, 4> %b22_0, -20, 0
+    %b22_2 = insert vec<i32, 4> %b22_1, -21, 1
+    %b22_3 = insert vec<i32, 4> %b22_2, -22, 2
+    %b22_4 = insert vec<i32, 4> %b22_3, -23, 3
+    %s22 = shuffle vec<i32, 4> %a22_4, %b22_4, [5, 6, 2, 2]
+    %e22_0 = extract vec<i32, 4> %s22, 0
+    %n193 = cne i32 %e22_0, -21
+    jnz %n193, @f193, @g193
+@f193:
+    ret i64 193
+@g193:
+    %e22_1 = extract vec<i32, 4> %s22, 1
+    %n194 = cne i32 %e22_1, -22
+    jnz %n194, @f194, @g194
+@f194:
+    ret i64 194
+@g194:
+    %e22_2 = extract vec<i32, 4> %s22, 2
+    %n195 = cne i32 %e22_2, 12
+    jnz %n195, @f195, @g195
+@f195:
+    ret i64 195
+@g195:
+    %e22_3 = extract vec<i32, 4> %s22, 3
+    %n196 = cne i32 %e22_3, 12
+    jnz %n196, @f196, @g196
+@f196:
+    ret i64 196
+@g196:
+    %a23_0 = splat vec<i32, 4> 0
+    %a23_1 = insert vec<i32, 4> %a23_0, 10, 0
+    %a23_2 = insert vec<i32, 4> %a23_1, 11, 1
+    %a23_3 = insert vec<i32, 4> %a23_2, 12, 2
+    %a23_4 = insert vec<i32, 4> %a23_3, 13, 3
+    %b23_0 = splat vec<i32, 4> 0
+    %b23_1 = insert vec<i32, 4> %b23_0, -20, 0
+    %b23_2 = insert vec<i32, 4> %b23_1, -21, 1
+    %b23_3 = insert vec<i32, 4> %b23_2, -22, 2
+    %b23_4 = insert vec<i32, 4> %b23_3, -23, 3
+    %s23 = shuffle vec<i32, 4> %a23_4, %b23_4, [5, 7, 6, 1]
+    %e23_0 = extract vec<i32, 4> %s23, 0
+    %n197 = cne i32 %e23_0, -21
+    jnz %n197, @f197, @g197
+@f197:
+    ret i64 197
+@g197:
+    %e23_1 = extract vec<i32, 4> %s23, 1
+    %n198 = cne i32 %e23_1, -23
+    jnz %n198, @f198, @g198
+@f198:
+    ret i64 198
+@g198:
+    %e23_2 = extract vec<i32, 4> %s23, 2
+    %n199 = cne i32 %e23_2, -22
+    jnz %n199, @f199, @g199
+@f199:
+    ret i64 199
+@g199:
+    %e23_3 = extract vec<i32, 4> %s23, 3
+    %n200 = cne i32 %e23_3, 11
+    jnz %n200, @f200, @g200
+@f200:
+    ret i64 200
+@g200:
+    %a24_0 = splat vec<f32, 4> 0.0
+    %a24_1 = insert vec<f32, 4> %a24_0, 1.5, 0
+    %a24_2 = insert vec<f32, 4> %a24_1, 2.5, 1
+    %a24_3 = insert vec<f32, 4> %a24_2, 3.5, 2
+    %a24_4 = insert vec<f32, 4> %a24_3, 4.5, 3
+    %b24_0 = splat vec<f32, 4> 0.0
+    %b24_1 = insert vec<f32, 4> %b24_0, -7.25, 0
+    %b24_2 = insert vec<f32, 4> %b24_1, -8.25, 1
+    %b24_3 = insert vec<f32, 4> %b24_2, -9.25, 2
+    %b24_4 = insert vec<f32, 4> %b24_3, -10.25, 3
+    %s24 = shuffle vec<f32, 4> %a24_4, %b24_4, [3, 7, 0, 7]
+    %e24_0 = extract vec<f32, 4> %s24, 0
+    %n201 = cne f32 %e24_0, 4.5
+    jnz %n201, @f201, @g201
+@f201:
+    ret i64 201
+@g201:
+    %e24_1 = extract vec<f32, 4> %s24, 1
+    %n202 = cne f32 %e24_1, -10.25
+    jnz %n202, @f202, @g202
+@f202:
+    ret i64 202
+@g202:
+    %e24_2 = extract vec<f32, 4> %s24, 2
+    %n203 = cne f32 %e24_2, 1.5
+    jnz %n203, @f203, @g203
+@f203:
+    ret i64 203
+@g203:
+    %e24_3 = extract vec<f32, 4> %s24, 3
+    %n204 = cne f32 %e24_3, -10.25
+    jnz %n204, @f204, @g204
+@f204:
+    ret i64 204
+@g204:
+    ret i64 0
+}
+func i64 @batch3() {
+@entry:
+    %a0_0 = splat vec<i32, 4> 0
+    %a0_1 = insert vec<i32, 4> %a0_0, 10, 0
+    %a0_2 = insert vec<i32, 4> %a0_1, 11, 1
+    %a0_3 = insert vec<i32, 4> %a0_2, 12, 2
+    %a0_4 = insert vec<i32, 4> %a0_3, 13, 3
+    %b0_0 = splat vec<i32, 4> 0
+    %b0_1 = insert vec<i32, 4> %b0_0, -20, 0
+    %b0_2 = insert vec<i32, 4> %b0_1, -21, 1
+    %b0_3 = insert vec<i32, 4> %b0_2, -22, 2
+    %b0_4 = insert vec<i32, 4> %b0_3, -23, 3
+    %s0 = shuffle vec<i32, 4> %a0_4, %b0_4, [3, 7, 2, 5]
+    %e0_0 = extract vec<i32, 4> %s0, 0
+    %n205 = cne i32 %e0_0, 13
+    jnz %n205, @f205, @g205
+@f205:
+    ret i64 205
+@g205:
+    %e0_1 = extract vec<i32, 4> %s0, 1
+    %n206 = cne i32 %e0_1, -23
+    jnz %n206, @f206, @g206
+@f206:
+    ret i64 206
+@g206:
+    %e0_2 = extract vec<i32, 4> %s0, 2
+    %n207 = cne i32 %e0_2, 12
+    jnz %n207, @f207, @g207
+@f207:
+    ret i64 207
+@g207:
+    %e0_3 = extract vec<i32, 4> %s0, 3
+    %n208 = cne i32 %e0_3, -21
+    jnz %n208, @f208, @g208
+@f208:
+    ret i64 208
+@g208:
+    %a1_0 = splat vec<i32, 4> 0
+    %a1_1 = insert vec<i32, 4> %a1_0, 10, 0
+    %a1_2 = insert vec<i32, 4> %a1_1, 11, 1
+    %a1_3 = insert vec<i32, 4> %a1_2, 12, 2
+    %a1_4 = insert vec<i32, 4> %a1_3, 13, 3
+    %b1_0 = splat vec<i32, 4> 0
+    %b1_1 = insert vec<i32, 4> %b1_0, -20, 0
+    %b1_2 = insert vec<i32, 4> %b1_1, -21, 1
+    %b1_3 = insert vec<i32, 4> %b1_2, -22, 2
+    %b1_4 = insert vec<i32, 4> %b1_3, -23, 3
+    %s1 = shuffle vec<i32, 4> %a1_4, %b1_4, [2, 0, 7, 0]
+    %e1_0 = extract vec<i32, 4> %s1, 0
+    %n209 = cne i32 %e1_0, 12
+    jnz %n209, @f209, @g209
+@f209:
+    ret i64 209
+@g209:
+    %e1_1 = extract vec<i32, 4> %s1, 1
+    %n210 = cne i32 %e1_1, 10
+    jnz %n210, @f210, @g210
+@f210:
+    ret i64 210
+@g210:
+    %e1_2 = extract vec<i32, 4> %s1, 2
+    %n211 = cne i32 %e1_2, -23
+    jnz %n211, @f211, @g211
+@f211:
+    ret i64 211
+@g211:
+    %e1_3 = extract vec<i32, 4> %s1, 3
+    %n212 = cne i32 %e1_3, 10
+    jnz %n212, @f212, @g212
+@f212:
+    ret i64 212
+@g212:
+    %a2_0 = splat vec<u32, 4> 0
+    %a2_1 = insert vec<u32, 4> %a2_0, 10, 0
+    %a2_2 = insert vec<u32, 4> %a2_1, 11, 1
+    %a2_3 = insert vec<u32, 4> %a2_2, 12, 2
+    %a2_4 = insert vec<u32, 4> %a2_3, 13, 3
+    %b2_0 = splat vec<u32, 4> 0
+    %b2_1 = insert vec<u32, 4> %b2_0, 900, 0
+    %b2_2 = insert vec<u32, 4> %b2_1, 901, 1
+    %b2_3 = insert vec<u32, 4> %b2_2, 902, 2
+    %b2_4 = insert vec<u32, 4> %b2_3, 903, 3
+    %s2 = shuffle vec<u32, 4> %a2_4, %b2_4, [7, 4, 0, 1]
+    %e2_0 = extract vec<u32, 4> %s2, 0
+    %n213 = cne u32 %e2_0, 903
+    jnz %n213, @f213, @g213
+@f213:
+    ret i64 213
+@g213:
+    %e2_1 = extract vec<u32, 4> %s2, 1
+    %n214 = cne u32 %e2_1, 900
+    jnz %n214, @f214, @g214
+@f214:
+    ret i64 214
+@g214:
+    %e2_2 = extract vec<u32, 4> %s2, 2
+    %n215 = cne u32 %e2_2, 10
+    jnz %n215, @f215, @g215
+@f215:
+    ret i64 215
+@g215:
+    %e2_3 = extract vec<u32, 4> %s2, 3
+    %n216 = cne u32 %e2_3, 11
+    jnz %n216, @f216, @g216
+@f216:
+    ret i64 216
+@g216:
+    %a3_0 = splat vec<f32, 4> 0.0
+    %a3_1 = insert vec<f32, 4> %a3_0, 1.5, 0
+    %a3_2 = insert vec<f32, 4> %a3_1, 2.5, 1
+    %a3_3 = insert vec<f32, 4> %a3_2, 3.5, 2
+    %a3_4 = insert vec<f32, 4> %a3_3, 4.5, 3
+    %b3_0 = splat vec<f32, 4> 0.0
+    %b3_1 = insert vec<f32, 4> %b3_0, -7.25, 0
+    %b3_2 = insert vec<f32, 4> %b3_1, -8.25, 1
+    %b3_3 = insert vec<f32, 4> %b3_2, -9.25, 2
+    %b3_4 = insert vec<f32, 4> %b3_3, -10.25, 3
+    %s3 = shuffle vec<f32, 4> %a3_4, %b3_4, [3, 5, 3, 1]
+    %e3_0 = extract vec<f32, 4> %s3, 0
+    %n217 = cne f32 %e3_0, 4.5
+    jnz %n217, @f217, @g217
+@f217:
+    ret i64 217
+@g217:
+    %e3_1 = extract vec<f32, 4> %s3, 1
+    %n218 = cne f32 %e3_1, -8.25
+    jnz %n218, @f218, @g218
+@f218:
+    ret i64 218
+@g218:
+    %e3_2 = extract vec<f32, 4> %s3, 2
+    %n219 = cne f32 %e3_2, 4.5
+    jnz %n219, @f219, @g219
+@f219:
+    ret i64 219
+@g219:
+    %e3_3 = extract vec<f32, 4> %s3, 3
+    %n220 = cne f32 %e3_3, 2.5
+    jnz %n220, @f220, @g220
+@f220:
+    ret i64 220
+@g220:
+    %a4_0 = splat vec<i32, 4> 0
+    %a4_1 = insert vec<i32, 4> %a4_0, 10, 0
+    %a4_2 = insert vec<i32, 4> %a4_1, 11, 1
+    %a4_3 = insert vec<i32, 4> %a4_2, 12, 2
+    %a4_4 = insert vec<i32, 4> %a4_3, 13, 3
+    %b4_0 = splat vec<i32, 4> 0
+    %b4_1 = insert vec<i32, 4> %b4_0, -20, 0
+    %b4_2 = insert vec<i32, 4> %b4_1, -21, 1
+    %b4_3 = insert vec<i32, 4> %b4_2, -22, 2
+    %b4_4 = insert vec<i32, 4> %b4_3, -23, 3
+    %s4 = shuffle vec<i32, 4> %a4_4, %b4_4, [2, 3, 1, 4]
+    %e4_0 = extract vec<i32, 4> %s4, 0
+    %n221 = cne i32 %e4_0, 12
+    jnz %n221, @f221, @g221
+@f221:
+    ret i64 221
+@g221:
+    %e4_1 = extract vec<i32, 4> %s4, 1
+    %n222 = cne i32 %e4_1, 13
+    jnz %n222, @f222, @g222
+@f222:
+    ret i64 222
+@g222:
+    %e4_2 = extract vec<i32, 4> %s4, 2
+    %n223 = cne i32 %e4_2, 11
+    jnz %n223, @f223, @g223
+@f223:
+    ret i64 223
+@g223:
+    %e4_3 = extract vec<i32, 4> %s4, 3
+    %n224 = cne i32 %e4_3, -20
+    jnz %n224, @f224, @g224
+@f224:
+    ret i64 224
+@g224:
+    %a5_0 = splat vec<f32, 4> 0.0
+    %a5_1 = insert vec<f32, 4> %a5_0, 1.5, 0
+    %a5_2 = insert vec<f32, 4> %a5_1, 2.5, 1
+    %a5_3 = insert vec<f32, 4> %a5_2, 3.5, 2
+    %a5_4 = insert vec<f32, 4> %a5_3, 4.5, 3
+    %b5_0 = splat vec<f32, 4> 0.0
+    %b5_1 = insert vec<f32, 4> %b5_0, -7.25, 0
+    %b5_2 = insert vec<f32, 4> %b5_1, -8.25, 1
+    %b5_3 = insert vec<f32, 4> %b5_2, -9.25, 2
+    %b5_4 = insert vec<f32, 4> %b5_3, -10.25, 3
+    %s5 = shuffle vec<f32, 4> %a5_4, %b5_4, [5, 0, 2, 5]
+    %e5_0 = extract vec<f32, 4> %s5, 0
+    %n225 = cne f32 %e5_0, -8.25
+    jnz %n225, @f225, @g225
+@f225:
+    ret i64 225
+@g225:
+    %e5_1 = extract vec<f32, 4> %s5, 1
+    %n226 = cne f32 %e5_1, 1.5
+    jnz %n226, @f226, @g226
+@f226:
+    ret i64 226
+@g226:
+    %e5_2 = extract vec<f32, 4> %s5, 2
+    %n227 = cne f32 %e5_2, 3.5
+    jnz %n227, @f227, @g227
+@f227:
+    ret i64 227
+@g227:
+    %e5_3 = extract vec<f32, 4> %s5, 3
+    %n228 = cne f32 %e5_3, -8.25
+    jnz %n228, @f228, @g228
+@f228:
+    ret i64 228
+@g228:
+    %a6_0 = splat vec<i32, 4> 0
+    %a6_1 = insert vec<i32, 4> %a6_0, 10, 0
+    %a6_2 = insert vec<i32, 4> %a6_1, 11, 1
+    %a6_3 = insert vec<i32, 4> %a6_2, 12, 2
+    %a6_4 = insert vec<i32, 4> %a6_3, 13, 3
+    %b6_0 = splat vec<i32, 4> 0
+    %b6_1 = insert vec<i32, 4> %b6_0, -20, 0
+    %b6_2 = insert vec<i32, 4> %b6_1, -21, 1
+    %b6_3 = insert vec<i32, 4> %b6_2, -22, 2
+    %b6_4 = insert vec<i32, 4> %b6_3, -23, 3
+    %s6 = shuffle vec<i32, 4> %a6_4, %b6_4, [3, 6, 3, 4]
+    %e6_0 = extract vec<i32, 4> %s6, 0
+    %n229 = cne i32 %e6_0, 13
+    jnz %n229, @f229, @g229
+@f229:
+    ret i64 229
+@g229:
+    %e6_1 = extract vec<i32, 4> %s6, 1
+    %n230 = cne i32 %e6_1, -22
+    jnz %n230, @f230, @g230
+@f230:
+    ret i64 230
+@g230:
+    %e6_2 = extract vec<i32, 4> %s6, 2
+    %n231 = cne i32 %e6_2, 13
+    jnz %n231, @f231, @g231
+@f231:
+    ret i64 231
+@g231:
+    %e6_3 = extract vec<i32, 4> %s6, 3
+    %n232 = cne i32 %e6_3, -20
+    jnz %n232, @f232, @g232
+@f232:
+    ret i64 232
+@g232:
+    %a7_0 = splat vec<f32, 4> 0.0
+    %a7_1 = insert vec<f32, 4> %a7_0, 1.5, 0
+    %a7_2 = insert vec<f32, 4> %a7_1, 2.5, 1
+    %a7_3 = insert vec<f32, 4> %a7_2, 3.5, 2
+    %a7_4 = insert vec<f32, 4> %a7_3, 4.5, 3
+    %b7_0 = splat vec<f32, 4> 0.0
+    %b7_1 = insert vec<f32, 4> %b7_0, -7.25, 0
+    %b7_2 = insert vec<f32, 4> %b7_1, -8.25, 1
+    %b7_3 = insert vec<f32, 4> %b7_2, -9.25, 2
+    %b7_4 = insert vec<f32, 4> %b7_3, -10.25, 3
+    %s7 = shuffle vec<f32, 4> %a7_4, %b7_4, [5, 5, 6, 7]
+    %e7_0 = extract vec<f32, 4> %s7, 0
+    %n233 = cne f32 %e7_0, -8.25
+    jnz %n233, @f233, @g233
+@f233:
+    ret i64 233
+@g233:
+    %e7_1 = extract vec<f32, 4> %s7, 1
+    %n234 = cne f32 %e7_1, -8.25
+    jnz %n234, @f234, @g234
+@f234:
+    ret i64 234
+@g234:
+    %e7_2 = extract vec<f32, 4> %s7, 2
+    %n235 = cne f32 %e7_2, -9.25
+    jnz %n235, @f235, @g235
+@f235:
+    ret i64 235
+@g235:
+    %e7_3 = extract vec<f32, 4> %s7, 3
+    %n236 = cne f32 %e7_3, -10.25
+    jnz %n236, @f236, @g236
+@f236:
+    ret i64 236
+@g236:
+    %a8_0 = splat vec<f32, 4> 0.0
+    %a8_1 = insert vec<f32, 4> %a8_0, 1.5, 0
+    %a8_2 = insert vec<f32, 4> %a8_1, 2.5, 1
+    %a8_3 = insert vec<f32, 4> %a8_2, 3.5, 2
+    %a8_4 = insert vec<f32, 4> %a8_3, 4.5, 3
+    %b8_0 = splat vec<f32, 4> 0.0
+    %b8_1 = insert vec<f32, 4> %b8_0, -7.25, 0
+    %b8_2 = insert vec<f32, 4> %b8_1, -8.25, 1
+    %b8_3 = insert vec<f32, 4> %b8_2, -9.25, 2
+    %b8_4 = insert vec<f32, 4> %b8_3, -10.25, 3
+    %s8 = shuffle vec<f32, 4> %a8_4, %b8_4, [3, 1, 2, 1]
+    %e8_0 = extract vec<f32, 4> %s8, 0
+    %n237 = cne f32 %e8_0, 4.5
+    jnz %n237, @f237, @g237
+@f237:
+    ret i64 237
+@g237:
+    %e8_1 = extract vec<f32, 4> %s8, 1
+    %n238 = cne f32 %e8_1, 2.5
+    jnz %n238, @f238, @g238
+@f238:
+    ret i64 238
+@g238:
+    %e8_2 = extract vec<f32, 4> %s8, 2
+    %n239 = cne f32 %e8_2, 3.5
+    jnz %n239, @f239, @g239
+@f239:
+    ret i64 239
+@g239:
+    %e8_3 = extract vec<f32, 4> %s8, 3
+    %n240 = cne f32 %e8_3, 2.5
+    jnz %n240, @f240, @g240
+@f240:
+    ret i64 240
+@g240:
+    %a9_0 = splat vec<u32, 4> 0
+    %a9_1 = insert vec<u32, 4> %a9_0, 10, 0
+    %a9_2 = insert vec<u32, 4> %a9_1, 11, 1
+    %a9_3 = insert vec<u32, 4> %a9_2, 12, 2
+    %a9_4 = insert vec<u32, 4> %a9_3, 13, 3
+    %b9_0 = splat vec<u32, 4> 0
+    %b9_1 = insert vec<u32, 4> %b9_0, 900, 0
+    %b9_2 = insert vec<u32, 4> %b9_1, 901, 1
+    %b9_3 = insert vec<u32, 4> %b9_2, 902, 2
+    %b9_4 = insert vec<u32, 4> %b9_3, 903, 3
+    %s9 = shuffle vec<u32, 4> %a9_4, %b9_4, [4, 1, 1, 3]
+    %e9_0 = extract vec<u32, 4> %s9, 0
+    %n241 = cne u32 %e9_0, 900
+    jnz %n241, @f241, @g241
+@f241:
+    ret i64 241
+@g241:
+    %e9_1 = extract vec<u32, 4> %s9, 1
+    %n242 = cne u32 %e9_1, 11
+    jnz %n242, @f242, @g242
+@f242:
+    ret i64 242
+@g242:
+    %e9_2 = extract vec<u32, 4> %s9, 2
+    %n243 = cne u32 %e9_2, 11
+    jnz %n243, @f243, @g243
+@f243:
+    ret i64 243
+@g243:
+    %e9_3 = extract vec<u32, 4> %s9, 3
+    %n244 = cne u32 %e9_3, 13
+    jnz %n244, @f244, @g244
+@f244:
+    ret i64 244
+@g244:
+    %a10_0 = splat vec<i32, 4> 0
+    %a10_1 = insert vec<i32, 4> %a10_0, 10, 0
+    %a10_2 = insert vec<i32, 4> %a10_1, 11, 1
+    %a10_3 = insert vec<i32, 4> %a10_2, 12, 2
+    %a10_4 = insert vec<i32, 4> %a10_3, 13, 3
+    %b10_0 = splat vec<i32, 4> 0
+    %b10_1 = insert vec<i32, 4> %b10_0, -20, 0
+    %b10_2 = insert vec<i32, 4> %b10_1, -21, 1
+    %b10_3 = insert vec<i32, 4> %b10_2, -22, 2
+    %b10_4 = insert vec<i32, 4> %b10_3, -23, 3
+    %s10 = shuffle vec<i32, 4> %a10_4, %b10_4, [2, 0, 4, 5]
+    %e10_0 = extract vec<i32, 4> %s10, 0
+    %n245 = cne i32 %e10_0, 12
+    jnz %n245, @f245, @g245
+@f245:
+    ret i64 245
+@g245:
+    %e10_1 = extract vec<i32, 4> %s10, 1
+    %n246 = cne i32 %e10_1, 10
+    jnz %n246, @f246, @g246
+@f246:
+    ret i64 246
+@g246:
+    %e10_2 = extract vec<i32, 4> %s10, 2
+    %n247 = cne i32 %e10_2, -20
+    jnz %n247, @f247, @g247
+@f247:
+    ret i64 247
+@g247:
+    %e10_3 = extract vec<i32, 4> %s10, 3
+    %n248 = cne i32 %e10_3, -21
+    jnz %n248, @f248, @g248
+@f248:
+    ret i64 248
+@g248:
+    %a11_0 = splat vec<u32, 4> 0
+    %a11_1 = insert vec<u32, 4> %a11_0, 10, 0
+    %a11_2 = insert vec<u32, 4> %a11_1, 11, 1
+    %a11_3 = insert vec<u32, 4> %a11_2, 12, 2
+    %a11_4 = insert vec<u32, 4> %a11_3, 13, 3
+    %b11_0 = splat vec<u32, 4> 0
+    %b11_1 = insert vec<u32, 4> %b11_0, 900, 0
+    %b11_2 = insert vec<u32, 4> %b11_1, 901, 1
+    %b11_3 = insert vec<u32, 4> %b11_2, 902, 2
+    %b11_4 = insert vec<u32, 4> %b11_3, 903, 3
+    %s11 = shuffle vec<u32, 4> %a11_4, %b11_4, [5, 1, 4, 1]
+    %e11_0 = extract vec<u32, 4> %s11, 0
+    %n249 = cne u32 %e11_0, 901
+    jnz %n249, @f249, @g249
+@f249:
+    ret i64 249
+@g249:
+    %e11_1 = extract vec<u32, 4> %s11, 1
+    %n250 = cne u32 %e11_1, 11
+    jnz %n250, @f250, @g250
+@f250:
+    ret i64 250
+@g250:
+    %e11_2 = extract vec<u32, 4> %s11, 2
+    %n251 = cne u32 %e11_2, 900
+    jnz %n251, @f251, @g251
+@f251:
+    ret i64 251
+@g251:
+    %e11_3 = extract vec<u32, 4> %s11, 3
+    %n252 = cne u32 %e11_3, 11
+    jnz %n252, @f252, @g252
+@f252:
+    ret i64 252
+@g252:
+    %a12_0 = splat vec<u32, 4> 0
+    %a12_1 = insert vec<u32, 4> %a12_0, 10, 0
+    %a12_2 = insert vec<u32, 4> %a12_1, 11, 1
+    %a12_3 = insert vec<u32, 4> %a12_2, 12, 2
+    %a12_4 = insert vec<u32, 4> %a12_3, 13, 3
+    %b12_0 = splat vec<u32, 4> 0
+    %b12_1 = insert vec<u32, 4> %b12_0, 900, 0
+    %b12_2 = insert vec<u32, 4> %b12_1, 901, 1
+    %b12_3 = insert vec<u32, 4> %b12_2, 902, 2
+    %b12_4 = insert vec<u32, 4> %b12_3, 903, 3
+    %s12 = shuffle vec<u32, 4> %a12_4, %b12_4, [5, 6, 5, 1]
+    %e12_0 = extract vec<u32, 4> %s12, 0
+    %n253 = cne u32 %e12_0, 901
+    jnz %n253, @f253, @g253
+@f253:
+    ret i64 253
+@g253:
+    %e12_1 = extract vec<u32, 4> %s12, 1
+    %n254 = cne u32 %e12_1, 902
+    jnz %n254, @f254, @g254
+@f254:
+    ret i64 254
+@g254:
+    %e12_2 = extract vec<u32, 4> %s12, 2
+    %n255 = cne u32 %e12_2, 901
+    jnz %n255, @f255, @g255
+@f255:
+    ret i64 255
+@g255:
+    %e12_3 = extract vec<u32, 4> %s12, 3
+    %n256 = cne u32 %e12_3, 11
+    jnz %n256, @f256, @g256
+@f256:
+    ret i64 1
+@g256:
+    %a13_0 = splat vec<u32, 4> 0
+    %a13_1 = insert vec<u32, 4> %a13_0, 10, 0
+    %a13_2 = insert vec<u32, 4> %a13_1, 11, 1
+    %a13_3 = insert vec<u32, 4> %a13_2, 12, 2
+    %a13_4 = insert vec<u32, 4> %a13_3, 13, 3
+    %b13_0 = splat vec<u32, 4> 0
+    %b13_1 = insert vec<u32, 4> %b13_0, 900, 0
+    %b13_2 = insert vec<u32, 4> %b13_1, 901, 1
+    %b13_3 = insert vec<u32, 4> %b13_2, 902, 2
+    %b13_4 = insert vec<u32, 4> %b13_3, 903, 3
+    %s13 = shuffle vec<u32, 4> %a13_4, %b13_4, [5, 4, 1, 5]
+    %e13_0 = extract vec<u32, 4> %s13, 0
+    %n257 = cne u32 %e13_0, 901
+    jnz %n257, @f257, @g257
+@f257:
+    ret i64 2
+@g257:
+    %e13_1 = extract vec<u32, 4> %s13, 1
+    %n258 = cne u32 %e13_1, 900
+    jnz %n258, @f258, @g258
+@f258:
+    ret i64 3
+@g258:
+    %e13_2 = extract vec<u32, 4> %s13, 2
+    %n259 = cne u32 %e13_2, 11
+    jnz %n259, @f259, @g259
+@f259:
+    ret i64 4
+@g259:
+    %e13_3 = extract vec<u32, 4> %s13, 3
+    %n260 = cne u32 %e13_3, 901
+    jnz %n260, @f260, @g260
+@f260:
+    ret i64 5
+@g260:
+    %a14_0 = splat vec<i32, 4> 0
+    %a14_1 = insert vec<i32, 4> %a14_0, 10, 0
+    %a14_2 = insert vec<i32, 4> %a14_1, 11, 1
+    %a14_3 = insert vec<i32, 4> %a14_2, 12, 2
+    %a14_4 = insert vec<i32, 4> %a14_3, 13, 3
+    %b14_0 = splat vec<i32, 4> 0
+    %b14_1 = insert vec<i32, 4> %b14_0, -20, 0
+    %b14_2 = insert vec<i32, 4> %b14_1, -21, 1
+    %b14_3 = insert vec<i32, 4> %b14_2, -22, 2
+    %b14_4 = insert vec<i32, 4> %b14_3, -23, 3
+    %s14 = shuffle vec<i32, 4> %a14_4, %b14_4, [2, 0, 7, 3]
+    %e14_0 = extract vec<i32, 4> %s14, 0
+    %n261 = cne i32 %e14_0, 12
+    jnz %n261, @f261, @g261
+@f261:
+    ret i64 6
+@g261:
+    %e14_1 = extract vec<i32, 4> %s14, 1
+    %n262 = cne i32 %e14_1, 10
+    jnz %n262, @f262, @g262
+@f262:
+    ret i64 7
+@g262:
+    %e14_2 = extract vec<i32, 4> %s14, 2
+    %n263 = cne i32 %e14_2, -23
+    jnz %n263, @f263, @g263
+@f263:
+    ret i64 8
+@g263:
+    %e14_3 = extract vec<i32, 4> %s14, 3
+    %n264 = cne i32 %e14_3, 13
+    jnz %n264, @f264, @g264
+@f264:
+    ret i64 9
+@g264:
+    %a15_0 = splat vec<f32, 4> 0.0
+    %a15_1 = insert vec<f32, 4> %a15_0, 1.5, 0
+    %a15_2 = insert vec<f32, 4> %a15_1, 2.5, 1
+    %a15_3 = insert vec<f32, 4> %a15_2, 3.5, 2
+    %a15_4 = insert vec<f32, 4> %a15_3, 4.5, 3
+    %b15_0 = splat vec<f32, 4> 0.0
+    %b15_1 = insert vec<f32, 4> %b15_0, -7.25, 0
+    %b15_2 = insert vec<f32, 4> %b15_1, -8.25, 1
+    %b15_3 = insert vec<f32, 4> %b15_2, -9.25, 2
+    %b15_4 = insert vec<f32, 4> %b15_3, -10.25, 3
+    %s15 = shuffle vec<f32, 4> %a15_4, %b15_4, [3, 6, 3, 3]
+    %e15_0 = extract vec<f32, 4> %s15, 0
+    %n265 = cne f32 %e15_0, 4.5
+    jnz %n265, @f265, @g265
+@f265:
+    ret i64 10
+@g265:
+    %e15_1 = extract vec<f32, 4> %s15, 1
+    %n266 = cne f32 %e15_1, -9.25
+    jnz %n266, @f266, @g266
+@f266:
+    ret i64 11
+@g266:
+    %e15_2 = extract vec<f32, 4> %s15, 2
+    %n267 = cne f32 %e15_2, 4.5
+    jnz %n267, @f267, @g267
+@f267:
+    ret i64 12
+@g267:
+    %e15_3 = extract vec<f32, 4> %s15, 3
+    %n268 = cne f32 %e15_3, 4.5
+    jnz %n268, @f268, @g268
+@f268:
+    ret i64 13
+@g268:
+    %a16_0 = splat vec<f32, 4> 0.0
+    %a16_1 = insert vec<f32, 4> %a16_0, 1.5, 0
+    %a16_2 = insert vec<f32, 4> %a16_1, 2.5, 1
+    %a16_3 = insert vec<f32, 4> %a16_2, 3.5, 2
+    %a16_4 = insert vec<f32, 4> %a16_3, 4.5, 3
+    %b16_0 = splat vec<f32, 4> 0.0
+    %b16_1 = insert vec<f32, 4> %b16_0, -7.25, 0
+    %b16_2 = insert vec<f32, 4> %b16_1, -8.25, 1
+    %b16_3 = insert vec<f32, 4> %b16_2, -9.25, 2
+    %b16_4 = insert vec<f32, 4> %b16_3, -10.25, 3
+    %s16 = shuffle vec<f32, 4> %a16_4, %b16_4, [7, 6, 0, 3]
+    %e16_0 = extract vec<f32, 4> %s16, 0
+    %n269 = cne f32 %e16_0, -10.25
+    jnz %n269, @f269, @g269
+@f269:
+    ret i64 14
+@g269:
+    %e16_1 = extract vec<f32, 4> %s16, 1
+    %n270 = cne f32 %e16_1, -9.25
+    jnz %n270, @f270, @g270
+@f270:
+    ret i64 15
+@g270:
+    %e16_2 = extract vec<f32, 4> %s16, 2
+    %n271 = cne f32 %e16_2, 1.5
+    jnz %n271, @f271, @g271
+@f271:
+    ret i64 16
+@g271:
+    %e16_3 = extract vec<f32, 4> %s16, 3
+    %n272 = cne f32 %e16_3, 4.5
+    jnz %n272, @f272, @g272
+@f272:
+    ret i64 17
+@g272:
+    %a17_0 = splat vec<i32, 4> 0
+    %a17_1 = insert vec<i32, 4> %a17_0, 10, 0
+    %a17_2 = insert vec<i32, 4> %a17_1, 11, 1
+    %a17_3 = insert vec<i32, 4> %a17_2, 12, 2
+    %a17_4 = insert vec<i32, 4> %a17_3, 13, 3
+    %b17_0 = splat vec<i32, 4> 0
+    %b17_1 = insert vec<i32, 4> %b17_0, -20, 0
+    %b17_2 = insert vec<i32, 4> %b17_1, -21, 1
+    %b17_3 = insert vec<i32, 4> %b17_2, -22, 2
+    %b17_4 = insert vec<i32, 4> %b17_3, -23, 3
+    %s17 = shuffle vec<i32, 4> %a17_4, %b17_4, [7, 5, 5, 4]
+    %e17_0 = extract vec<i32, 4> %s17, 0
+    %n273 = cne i32 %e17_0, -23
+    jnz %n273, @f273, @g273
+@f273:
+    ret i64 18
+@g273:
+    %e17_1 = extract vec<i32, 4> %s17, 1
+    %n274 = cne i32 %e17_1, -21
+    jnz %n274, @f274, @g274
+@f274:
+    ret i64 19
+@g274:
+    %e17_2 = extract vec<i32, 4> %s17, 2
+    %n275 = cne i32 %e17_2, -21
+    jnz %n275, @f275, @g275
+@f275:
+    ret i64 20
+@g275:
+    %e17_3 = extract vec<i32, 4> %s17, 3
+    %n276 = cne i32 %e17_3, -20
+    jnz %n276, @f276, @g276
+@f276:
+    ret i64 21
+@g276:
+    %a18_0 = splat vec<u32, 4> 0
+    %a18_1 = insert vec<u32, 4> %a18_0, 10, 0
+    %a18_2 = insert vec<u32, 4> %a18_1, 11, 1
+    %a18_3 = insert vec<u32, 4> %a18_2, 12, 2
+    %a18_4 = insert vec<u32, 4> %a18_3, 13, 3
+    %b18_0 = splat vec<u32, 4> 0
+    %b18_1 = insert vec<u32, 4> %b18_0, 900, 0
+    %b18_2 = insert vec<u32, 4> %b18_1, 901, 1
+    %b18_3 = insert vec<u32, 4> %b18_2, 902, 2
+    %b18_4 = insert vec<u32, 4> %b18_3, 903, 3
+    %s18 = shuffle vec<u32, 4> %a18_4, %b18_4, [3, 4, 3, 3]
+    %e18_0 = extract vec<u32, 4> %s18, 0
+    %n277 = cne u32 %e18_0, 13
+    jnz %n277, @f277, @g277
+@f277:
+    ret i64 22
+@g277:
+    %e18_1 = extract vec<u32, 4> %s18, 1
+    %n278 = cne u32 %e18_1, 900
+    jnz %n278, @f278, @g278
+@f278:
+    ret i64 23
+@g278:
+    %e18_2 = extract vec<u32, 4> %s18, 2
+    %n279 = cne u32 %e18_2, 13
+    jnz %n279, @f279, @g279
+@f279:
+    ret i64 24
+@g279:
+    %e18_3 = extract vec<u32, 4> %s18, 3
+    %n280 = cne u32 %e18_3, 13
+    jnz %n280, @f280, @g280
+@f280:
+    ret i64 25
+@g280:
+    %a19_0 = splat vec<u32, 4> 0
+    %a19_1 = insert vec<u32, 4> %a19_0, 10, 0
+    %a19_2 = insert vec<u32, 4> %a19_1, 11, 1
+    %a19_3 = insert vec<u32, 4> %a19_2, 12, 2
+    %a19_4 = insert vec<u32, 4> %a19_3, 13, 3
+    %b19_0 = splat vec<u32, 4> 0
+    %b19_1 = insert vec<u32, 4> %b19_0, 900, 0
+    %b19_2 = insert vec<u32, 4> %b19_1, 901, 1
+    %b19_3 = insert vec<u32, 4> %b19_2, 902, 2
+    %b19_4 = insert vec<u32, 4> %b19_3, 903, 3
+    %s19 = shuffle vec<u32, 4> %a19_4, %b19_4, [3, 3, 3, 3]
+    %e19_0 = extract vec<u32, 4> %s19, 0
+    %n281 = cne u32 %e19_0, 13
+    jnz %n281, @f281, @g281
+@f281:
+    ret i64 26
+@g281:
+    %e19_1 = extract vec<u32, 4> %s19, 1
+    %n282 = cne u32 %e19_1, 13
+    jnz %n282, @f282, @g282
+@f282:
+    ret i64 27
+@g282:
+    %e19_2 = extract vec<u32, 4> %s19, 2
+    %n283 = cne u32 %e19_2, 13
+    jnz %n283, @f283, @g283
+@f283:
+    ret i64 28
+@g283:
+    %e19_3 = extract vec<u32, 4> %s19, 3
+    %n284 = cne u32 %e19_3, 13
+    jnz %n284, @f284, @g284
+@f284:
+    ret i64 29
+@g284:
+    %a20_0 = splat vec<f32, 4> 0.0
+    %a20_1 = insert vec<f32, 4> %a20_0, 1.5, 0
+    %a20_2 = insert vec<f32, 4> %a20_1, 2.5, 1
+    %a20_3 = insert vec<f32, 4> %a20_2, 3.5, 2
+    %a20_4 = insert vec<f32, 4> %a20_3, 4.5, 3
+    %b20_0 = splat vec<f32, 4> 0.0
+    %b20_1 = insert vec<f32, 4> %b20_0, -7.25, 0
+    %b20_2 = insert vec<f32, 4> %b20_1, -8.25, 1
+    %b20_3 = insert vec<f32, 4> %b20_2, -9.25, 2
+    %b20_4 = insert vec<f32, 4> %b20_3, -10.25, 3
+    %s20 = shuffle vec<f32, 4> %a20_4, %b20_4, [4, 0, 1, 6]
+    %e20_0 = extract vec<f32, 4> %s20, 0
+    %n285 = cne f32 %e20_0, -7.25
+    jnz %n285, @f285, @g285
+@f285:
+    ret i64 30
+@g285:
+    %e20_1 = extract vec<f32, 4> %s20, 1
+    %n286 = cne f32 %e20_1, 1.5
+    jnz %n286, @f286, @g286
+@f286:
+    ret i64 31
+@g286:
+    %e20_2 = extract vec<f32, 4> %s20, 2
+    %n287 = cne f32 %e20_2, 2.5
+    jnz %n287, @f287, @g287
+@f287:
+    ret i64 32
+@g287:
+    %e20_3 = extract vec<f32, 4> %s20, 3
+    %n288 = cne f32 %e20_3, -9.25
+    jnz %n288, @f288, @g288
+@f288:
+    ret i64 33
+@g288:
+    %a21_0 = splat vec<i32, 4> 0
+    %a21_1 = insert vec<i32, 4> %a21_0, 10, 0
+    %a21_2 = insert vec<i32, 4> %a21_1, 11, 1
+    %a21_3 = insert vec<i32, 4> %a21_2, 12, 2
+    %a21_4 = insert vec<i32, 4> %a21_3, 13, 3
+    %b21_0 = splat vec<i32, 4> 0
+    %b21_1 = insert vec<i32, 4> %b21_0, -20, 0
+    %b21_2 = insert vec<i32, 4> %b21_1, -21, 1
+    %b21_3 = insert vec<i32, 4> %b21_2, -22, 2
+    %b21_4 = insert vec<i32, 4> %b21_3, -23, 3
+    %s21 = shuffle vec<i32, 4> %a21_4, %b21_4, [0, 4, 5, 6]
+    %e21_0 = extract vec<i32, 4> %s21, 0
+    %n289 = cne i32 %e21_0, 10
+    jnz %n289, @f289, @g289
+@f289:
+    ret i64 34
+@g289:
+    %e21_1 = extract vec<i32, 4> %s21, 1
+    %n290 = cne i32 %e21_1, -20
+    jnz %n290, @f290, @g290
+@f290:
+    ret i64 35
+@g290:
+    %e21_2 = extract vec<i32, 4> %s21, 2
+    %n291 = cne i32 %e21_2, -21
+    jnz %n291, @f291, @g291
+@f291:
+    ret i64 36
+@g291:
+    %e21_3 = extract vec<i32, 4> %s21, 3
+    %n292 = cne i32 %e21_3, -22
+    jnz %n292, @f292, @g292
+@f292:
+    ret i64 37
+@g292:
+    %a22_0 = splat vec<u32, 4> 0
+    %a22_1 = insert vec<u32, 4> %a22_0, 10, 0
+    %a22_2 = insert vec<u32, 4> %a22_1, 11, 1
+    %a22_3 = insert vec<u32, 4> %a22_2, 12, 2
+    %a22_4 = insert vec<u32, 4> %a22_3, 13, 3
+    %b22_0 = splat vec<u32, 4> 0
+    %b22_1 = insert vec<u32, 4> %b22_0, 900, 0
+    %b22_2 = insert vec<u32, 4> %b22_1, 901, 1
+    %b22_3 = insert vec<u32, 4> %b22_2, 902, 2
+    %b22_4 = insert vec<u32, 4> %b22_3, 903, 3
+    %s22 = shuffle vec<u32, 4> %a22_4, %b22_4, [4, 1, 3, 1]
+    %e22_0 = extract vec<u32, 4> %s22, 0
+    %n293 = cne u32 %e22_0, 900
+    jnz %n293, @f293, @g293
+@f293:
+    ret i64 38
+@g293:
+    %e22_1 = extract vec<u32, 4> %s22, 1
+    %n294 = cne u32 %e22_1, 11
+    jnz %n294, @f294, @g294
+@f294:
+    ret i64 39
+@g294:
+    %e22_2 = extract vec<u32, 4> %s22, 2
+    %n295 = cne u32 %e22_2, 13
+    jnz %n295, @f295, @g295
+@f295:
+    ret i64 40
+@g295:
+    %e22_3 = extract vec<u32, 4> %s22, 3
+    %n296 = cne u32 %e22_3, 11
+    jnz %n296, @f296, @g296
+@f296:
+    ret i64 41
+@g296:
+    %a23_0 = splat vec<u32, 4> 0
+    %a23_1 = insert vec<u32, 4> %a23_0, 10, 0
+    %a23_2 = insert vec<u32, 4> %a23_1, 11, 1
+    %a23_3 = insert vec<u32, 4> %a23_2, 12, 2
+    %a23_4 = insert vec<u32, 4> %a23_3, 13, 3
+    %b23_0 = splat vec<u32, 4> 0
+    %b23_1 = insert vec<u32, 4> %b23_0, 900, 0
+    %b23_2 = insert vec<u32, 4> %b23_1, 901, 1
+    %b23_3 = insert vec<u32, 4> %b23_2, 902, 2
+    %b23_4 = insert vec<u32, 4> %b23_3, 903, 3
+    %s23 = shuffle vec<u32, 4> %a23_4, %b23_4, [0, 1, 4, 2]
+    %e23_0 = extract vec<u32, 4> %s23, 0
+    %n297 = cne u32 %e23_0, 10
+    jnz %n297, @f297, @g297
+@f297:
+    ret i64 42
+@g297:
+    %e23_1 = extract vec<u32, 4> %s23, 1
+    %n298 = cne u32 %e23_1, 11
+    jnz %n298, @f298, @g298
+@f298:
+    ret i64 43
+@g298:
+    %e23_2 = extract vec<u32, 4> %s23, 2
+    %n299 = cne u32 %e23_2, 900
+    jnz %n299, @f299, @g299
+@f299:
+    ret i64 44
+@g299:
+    %e23_3 = extract vec<u32, 4> %s23, 3
+    %n300 = cne u32 %e23_3, 12
+    jnz %n300, @f300, @g300
+@f300:
+    ret i64 45
+@g300:
+    %a24_0 = splat vec<i32, 4> 0
+    %a24_1 = insert vec<i32, 4> %a24_0, 10, 0
+    %a24_2 = insert vec<i32, 4> %a24_1, 11, 1
+    %a24_3 = insert vec<i32, 4> %a24_2, 12, 2
+    %a24_4 = insert vec<i32, 4> %a24_3, 13, 3
+    %b24_0 = splat vec<i32, 4> 0
+    %b24_1 = insert vec<i32, 4> %b24_0, -20, 0
+    %b24_2 = insert vec<i32, 4> %b24_1, -21, 1
+    %b24_3 = insert vec<i32, 4> %b24_2, -22, 2
+    %b24_4 = insert vec<i32, 4> %b24_3, -23, 3
+    %s24 = shuffle vec<i32, 4> %a24_4, %b24_4, [6, 5, 2, 7]
+    %e24_0 = extract vec<i32, 4> %s24, 0
+    %n301 = cne i32 %e24_0, -22
+    jnz %n301, @f301, @g301
+@f301:
+    ret i64 46
+@g301:
+    %e24_1 = extract vec<i32, 4> %s24, 1
+    %n302 = cne i32 %e24_1, -21
+    jnz %n302, @f302, @g302
+@f302:
+    ret i64 47
+@g302:
+    %e24_2 = extract vec<i32, 4> %s24, 2
+    %n303 = cne i32 %e24_2, 12
+    jnz %n303, @f303, @g303
+@f303:
+    ret i64 48
+@g303:
+    %e24_3 = extract vec<i32, 4> %s24, 3
+    %n304 = cne i32 %e24_3, -23
+    jnz %n304, @f304, @g304
+@f304:
+    ret i64 49
+@g304:
+    ret i64 0
+}
+func i64 @batch4() {
+@entry:
+    %a0_0 = splat vec<i32, 4> 0
+    %a0_1 = insert vec<i32, 4> %a0_0, 10, 0
+    %a0_2 = insert vec<i32, 4> %a0_1, 11, 1
+    %a0_3 = insert vec<i32, 4> %a0_2, 12, 2
+    %a0_4 = insert vec<i32, 4> %a0_3, 13, 3
+    %b0_0 = splat vec<i32, 4> 0
+    %b0_1 = insert vec<i32, 4> %b0_0, -20, 0
+    %b0_2 = insert vec<i32, 4> %b0_1, -21, 1
+    %b0_3 = insert vec<i32, 4> %b0_2, -22, 2
+    %b0_4 = insert vec<i32, 4> %b0_3, -23, 3
+    %s0 = shuffle vec<i32, 4> %a0_4, %b0_4, [1, 5, 2, 0]
+    %e0_0 = extract vec<i32, 4> %s0, 0
+    %n305 = cne i32 %e0_0, 11
+    jnz %n305, @f305, @g305
+@f305:
+    ret i64 50
+@g305:
+    %e0_1 = extract vec<i32, 4> %s0, 1
+    %n306 = cne i32 %e0_1, -21
+    jnz %n306, @f306, @g306
+@f306:
+    ret i64 51
+@g306:
+    %e0_2 = extract vec<i32, 4> %s0, 2
+    %n307 = cne i32 %e0_2, 12
+    jnz %n307, @f307, @g307
+@f307:
+    ret i64 52
+@g307:
+    %e0_3 = extract vec<i32, 4> %s0, 3
+    %n308 = cne i32 %e0_3, 10
+    jnz %n308, @f308, @g308
+@f308:
+    ret i64 53
+@g308:
+    %a1_0 = splat vec<i32, 4> 0
+    %a1_1 = insert vec<i32, 4> %a1_0, 10, 0
+    %a1_2 = insert vec<i32, 4> %a1_1, 11, 1
+    %a1_3 = insert vec<i32, 4> %a1_2, 12, 2
+    %a1_4 = insert vec<i32, 4> %a1_3, 13, 3
+    %b1_0 = splat vec<i32, 4> 0
+    %b1_1 = insert vec<i32, 4> %b1_0, -20, 0
+    %b1_2 = insert vec<i32, 4> %b1_1, -21, 1
+    %b1_3 = insert vec<i32, 4> %b1_2, -22, 2
+    %b1_4 = insert vec<i32, 4> %b1_3, -23, 3
+    %s1 = shuffle vec<i32, 4> %a1_4, %b1_4, [6, 2, 6, 0]
+    %e1_0 = extract vec<i32, 4> %s1, 0
+    %n309 = cne i32 %e1_0, -22
+    jnz %n309, @f309, @g309
+@f309:
+    ret i64 54
+@g309:
+    %e1_1 = extract vec<i32, 4> %s1, 1
+    %n310 = cne i32 %e1_1, 12
+    jnz %n310, @f310, @g310
+@f310:
+    ret i64 55
+@g310:
+    %e1_2 = extract vec<i32, 4> %s1, 2
+    %n311 = cne i32 %e1_2, -22
+    jnz %n311, @f311, @g311
+@f311:
+    ret i64 56
+@g311:
+    %e1_3 = extract vec<i32, 4> %s1, 3
+    %n312 = cne i32 %e1_3, 10
+    jnz %n312, @f312, @g312
+@f312:
+    ret i64 57
+@g312:
+    %a2_0 = splat vec<i32, 4> 0
+    %a2_1 = insert vec<i32, 4> %a2_0, 10, 0
+    %a2_2 = insert vec<i32, 4> %a2_1, 11, 1
+    %a2_3 = insert vec<i32, 4> %a2_2, 12, 2
+    %a2_4 = insert vec<i32, 4> %a2_3, 13, 3
+    %b2_0 = splat vec<i32, 4> 0
+    %b2_1 = insert vec<i32, 4> %b2_0, -20, 0
+    %b2_2 = insert vec<i32, 4> %b2_1, -21, 1
+    %b2_3 = insert vec<i32, 4> %b2_2, -22, 2
+    %b2_4 = insert vec<i32, 4> %b2_3, -23, 3
+    %s2 = shuffle vec<i32, 4> %a2_4, %b2_4, [6, 6, 3, 5]
+    %e2_0 = extract vec<i32, 4> %s2, 0
+    %n313 = cne i32 %e2_0, -22
+    jnz %n313, @f313, @g313
+@f313:
+    ret i64 58
+@g313:
+    %e2_1 = extract vec<i32, 4> %s2, 1
+    %n314 = cne i32 %e2_1, -22
+    jnz %n314, @f314, @g314
+@f314:
+    ret i64 59
+@g314:
+    %e2_2 = extract vec<i32, 4> %s2, 2
+    %n315 = cne i32 %e2_2, 13
+    jnz %n315, @f315, @g315
+@f315:
+    ret i64 60
+@g315:
+    %e2_3 = extract vec<i32, 4> %s2, 3
+    %n316 = cne i32 %e2_3, -21
+    jnz %n316, @f316, @g316
+@f316:
+    ret i64 61
+@g316:
+    %a3_0 = splat vec<i32, 4> 0
+    %a3_1 = insert vec<i32, 4> %a3_0, 10, 0
+    %a3_2 = insert vec<i32, 4> %a3_1, 11, 1
+    %a3_3 = insert vec<i32, 4> %a3_2, 12, 2
+    %a3_4 = insert vec<i32, 4> %a3_3, 13, 3
+    %b3_0 = splat vec<i32, 4> 0
+    %b3_1 = insert vec<i32, 4> %b3_0, -20, 0
+    %b3_2 = insert vec<i32, 4> %b3_1, -21, 1
+    %b3_3 = insert vec<i32, 4> %b3_2, -22, 2
+    %b3_4 = insert vec<i32, 4> %b3_3, -23, 3
+    %s3 = shuffle vec<i32, 4> %a3_4, %b3_4, [1, 4, 4, 0]
+    %e3_0 = extract vec<i32, 4> %s3, 0
+    %n317 = cne i32 %e3_0, 11
+    jnz %n317, @f317, @g317
+@f317:
+    ret i64 62
+@g317:
+    %e3_1 = extract vec<i32, 4> %s3, 1
+    %n318 = cne i32 %e3_1, -20
+    jnz %n318, @f318, @g318
+@f318:
+    ret i64 63
+@g318:
+    %e3_2 = extract vec<i32, 4> %s3, 2
+    %n319 = cne i32 %e3_2, -20
+    jnz %n319, @f319, @g319
+@f319:
+    ret i64 64
+@g319:
+    %e3_3 = extract vec<i32, 4> %s3, 3
+    %n320 = cne i32 %e3_3, 10
+    jnz %n320, @f320, @g320
+@f320:
+    ret i64 65
+@g320:
+    %a4_0 = splat vec<u32, 4> 0
+    %a4_1 = insert vec<u32, 4> %a4_0, 10, 0
+    %a4_2 = insert vec<u32, 4> %a4_1, 11, 1
+    %a4_3 = insert vec<u32, 4> %a4_2, 12, 2
+    %a4_4 = insert vec<u32, 4> %a4_3, 13, 3
+    %b4_0 = splat vec<u32, 4> 0
+    %b4_1 = insert vec<u32, 4> %b4_0, 900, 0
+    %b4_2 = insert vec<u32, 4> %b4_1, 901, 1
+    %b4_3 = insert vec<u32, 4> %b4_2, 902, 2
+    %b4_4 = insert vec<u32, 4> %b4_3, 903, 3
+    %s4 = shuffle vec<u32, 4> %a4_4, %b4_4, [1, 5, 4, 1]
+    %e4_0 = extract vec<u32, 4> %s4, 0
+    %n321 = cne u32 %e4_0, 11
+    jnz %n321, @f321, @g321
+@f321:
+    ret i64 66
+@g321:
+    %e4_1 = extract vec<u32, 4> %s4, 1
+    %n322 = cne u32 %e4_1, 901
+    jnz %n322, @f322, @g322
+@f322:
+    ret i64 67
+@g322:
+    %e4_2 = extract vec<u32, 4> %s4, 2
+    %n323 = cne u32 %e4_2, 900
+    jnz %n323, @f323, @g323
+@f323:
+    ret i64 68
+@g323:
+    %e4_3 = extract vec<u32, 4> %s4, 3
+    %n324 = cne u32 %e4_3, 11
+    jnz %n324, @f324, @g324
+@f324:
+    ret i64 69
+@g324:
+    %a5_0 = splat vec<u32, 4> 0
+    %a5_1 = insert vec<u32, 4> %a5_0, 10, 0
+    %a5_2 = insert vec<u32, 4> %a5_1, 11, 1
+    %a5_3 = insert vec<u32, 4> %a5_2, 12, 2
+    %a5_4 = insert vec<u32, 4> %a5_3, 13, 3
+    %b5_0 = splat vec<u32, 4> 0
+    %b5_1 = insert vec<u32, 4> %b5_0, 900, 0
+    %b5_2 = insert vec<u32, 4> %b5_1, 901, 1
+    %b5_3 = insert vec<u32, 4> %b5_2, 902, 2
+    %b5_4 = insert vec<u32, 4> %b5_3, 903, 3
+    %s5 = shuffle vec<u32, 4> %a5_4, %b5_4, [0, 4, 2, 7]
+    %e5_0 = extract vec<u32, 4> %s5, 0
+    %n325 = cne u32 %e5_0, 10
+    jnz %n325, @f325, @g325
+@f325:
+    ret i64 70
+@g325:
+    %e5_1 = extract vec<u32, 4> %s5, 1
+    %n326 = cne u32 %e5_1, 900
+    jnz %n326, @f326, @g326
+@f326:
+    ret i64 71
+@g326:
+    %e5_2 = extract vec<u32, 4> %s5, 2
+    %n327 = cne u32 %e5_2, 12
+    jnz %n327, @f327, @g327
+@f327:
+    ret i64 72
+@g327:
+    %e5_3 = extract vec<u32, 4> %s5, 3
+    %n328 = cne u32 %e5_3, 903
+    jnz %n328, @f328, @g328
+@f328:
+    ret i64 73
+@g328:
+    %a6_0 = splat vec<u32, 4> 0
+    %a6_1 = insert vec<u32, 4> %a6_0, 10, 0
+    %a6_2 = insert vec<u32, 4> %a6_1, 11, 1
+    %a6_3 = insert vec<u32, 4> %a6_2, 12, 2
+    %a6_4 = insert vec<u32, 4> %a6_3, 13, 3
+    %b6_0 = splat vec<u32, 4> 0
+    %b6_1 = insert vec<u32, 4> %b6_0, 900, 0
+    %b6_2 = insert vec<u32, 4> %b6_1, 901, 1
+    %b6_3 = insert vec<u32, 4> %b6_2, 902, 2
+    %b6_4 = insert vec<u32, 4> %b6_3, 903, 3
+    %s6 = shuffle vec<u32, 4> %a6_4, %b6_4, [3, 5, 5, 3]
+    %e6_0 = extract vec<u32, 4> %s6, 0
+    %n329 = cne u32 %e6_0, 13
+    jnz %n329, @f329, @g329
+@f329:
+    ret i64 74
+@g329:
+    %e6_1 = extract vec<u32, 4> %s6, 1
+    %n330 = cne u32 %e6_1, 901
+    jnz %n330, @f330, @g330
+@f330:
+    ret i64 75
+@g330:
+    %e6_2 = extract vec<u32, 4> %s6, 2
+    %n331 = cne u32 %e6_2, 901
+    jnz %n331, @f331, @g331
+@f331:
+    ret i64 76
+@g331:
+    %e6_3 = extract vec<u32, 4> %s6, 3
+    %n332 = cne u32 %e6_3, 13
+    jnz %n332, @f332, @g332
+@f332:
+    ret i64 77
+@g332:
+    %a7_0 = splat vec<i32, 4> 0
+    %a7_1 = insert vec<i32, 4> %a7_0, 10, 0
+    %a7_2 = insert vec<i32, 4> %a7_1, 11, 1
+    %a7_3 = insert vec<i32, 4> %a7_2, 12, 2
+    %a7_4 = insert vec<i32, 4> %a7_3, 13, 3
+    %b7_0 = splat vec<i32, 4> 0
+    %b7_1 = insert vec<i32, 4> %b7_0, -20, 0
+    %b7_2 = insert vec<i32, 4> %b7_1, -21, 1
+    %b7_3 = insert vec<i32, 4> %b7_2, -22, 2
+    %b7_4 = insert vec<i32, 4> %b7_3, -23, 3
+    %s7 = shuffle vec<i32, 4> %a7_4, %b7_4, [5, 3, 4, 3]
+    %e7_0 = extract vec<i32, 4> %s7, 0
+    %n333 = cne i32 %e7_0, -21
+    jnz %n333, @f333, @g333
+@f333:
+    ret i64 78
+@g333:
+    %e7_1 = extract vec<i32, 4> %s7, 1
+    %n334 = cne i32 %e7_1, 13
+    jnz %n334, @f334, @g334
+@f334:
+    ret i64 79
+@g334:
+    %e7_2 = extract vec<i32, 4> %s7, 2
+    %n335 = cne i32 %e7_2, -20
+    jnz %n335, @f335, @g335
+@f335:
+    ret i64 80
+@g335:
+    %e7_3 = extract vec<i32, 4> %s7, 3
+    %n336 = cne i32 %e7_3, 13
+    jnz %n336, @f336, @g336
+@f336:
+    ret i64 81
+@g336:
+    %a8_0 = splat vec<i32, 4> 0
+    %a8_1 = insert vec<i32, 4> %a8_0, 10, 0
+    %a8_2 = insert vec<i32, 4> %a8_1, 11, 1
+    %a8_3 = insert vec<i32, 4> %a8_2, 12, 2
+    %a8_4 = insert vec<i32, 4> %a8_3, 13, 3
+    %b8_0 = splat vec<i32, 4> 0
+    %b8_1 = insert vec<i32, 4> %b8_0, -20, 0
+    %b8_2 = insert vec<i32, 4> %b8_1, -21, 1
+    %b8_3 = insert vec<i32, 4> %b8_2, -22, 2
+    %b8_4 = insert vec<i32, 4> %b8_3, -23, 3
+    %s8 = shuffle vec<i32, 4> %a8_4, %b8_4, [0, 6, 2, 5]
+    %e8_0 = extract vec<i32, 4> %s8, 0
+    %n337 = cne i32 %e8_0, 10
+    jnz %n337, @f337, @g337
+@f337:
+    ret i64 82
+@g337:
+    %e8_1 = extract vec<i32, 4> %s8, 1
+    %n338 = cne i32 %e8_1, -22
+    jnz %n338, @f338, @g338
+@f338:
+    ret i64 83
+@g338:
+    %e8_2 = extract vec<i32, 4> %s8, 2
+    %n339 = cne i32 %e8_2, 12
+    jnz %n339, @f339, @g339
+@f339:
+    ret i64 84
+@g339:
+    %e8_3 = extract vec<i32, 4> %s8, 3
+    %n340 = cne i32 %e8_3, -21
+    jnz %n340, @f340, @g340
+@f340:
+    ret i64 85
+@g340:
+    %a9_0 = splat vec<f32, 4> 0.0
+    %a9_1 = insert vec<f32, 4> %a9_0, 1.5, 0
+    %a9_2 = insert vec<f32, 4> %a9_1, 2.5, 1
+    %a9_3 = insert vec<f32, 4> %a9_2, 3.5, 2
+    %a9_4 = insert vec<f32, 4> %a9_3, 4.5, 3
+    %b9_0 = splat vec<f32, 4> 0.0
+    %b9_1 = insert vec<f32, 4> %b9_0, -7.25, 0
+    %b9_2 = insert vec<f32, 4> %b9_1, -8.25, 1
+    %b9_3 = insert vec<f32, 4> %b9_2, -9.25, 2
+    %b9_4 = insert vec<f32, 4> %b9_3, -10.25, 3
+    %s9 = shuffle vec<f32, 4> %a9_4, %b9_4, [1, 4, 0, 3]
+    %e9_0 = extract vec<f32, 4> %s9, 0
+    %n341 = cne f32 %e9_0, 2.5
+    jnz %n341, @f341, @g341
+@f341:
+    ret i64 86
+@g341:
+    %e9_1 = extract vec<f32, 4> %s9, 1
+    %n342 = cne f32 %e9_1, -7.25
+    jnz %n342, @f342, @g342
+@f342:
+    ret i64 87
+@g342:
+    %e9_2 = extract vec<f32, 4> %s9, 2
+    %n343 = cne f32 %e9_2, 1.5
+    jnz %n343, @f343, @g343
+@f343:
+    ret i64 88
+@g343:
+    %e9_3 = extract vec<f32, 4> %s9, 3
+    %n344 = cne f32 %e9_3, 4.5
+    jnz %n344, @f344, @g344
+@f344:
+    ret i64 89
+@g344:
+    %a10_0 = splat vec<f32, 4> 0.0
+    %a10_1 = insert vec<f32, 4> %a10_0, 1.5, 0
+    %a10_2 = insert vec<f32, 4> %a10_1, 2.5, 1
+    %a10_3 = insert vec<f32, 4> %a10_2, 3.5, 2
+    %a10_4 = insert vec<f32, 4> %a10_3, 4.5, 3
+    %b10_0 = splat vec<f32, 4> 0.0
+    %b10_1 = insert vec<f32, 4> %b10_0, -7.25, 0
+    %b10_2 = insert vec<f32, 4> %b10_1, -8.25, 1
+    %b10_3 = insert vec<f32, 4> %b10_2, -9.25, 2
+    %b10_4 = insert vec<f32, 4> %b10_3, -10.25, 3
+    %s10 = shuffle vec<f32, 4> %a10_4, %b10_4, [7, 2, 1, 5]
+    %e10_0 = extract vec<f32, 4> %s10, 0
+    %n345 = cne f32 %e10_0, -10.25
+    jnz %n345, @f345, @g345
+@f345:
+    ret i64 90
+@g345:
+    %e10_1 = extract vec<f32, 4> %s10, 1
+    %n346 = cne f32 %e10_1, 3.5
+    jnz %n346, @f346, @g346
+@f346:
+    ret i64 91
+@g346:
+    %e10_2 = extract vec<f32, 4> %s10, 2
+    %n347 = cne f32 %e10_2, 2.5
+    jnz %n347, @f347, @g347
+@f347:
+    ret i64 92
+@g347:
+    %e10_3 = extract vec<f32, 4> %s10, 3
+    %n348 = cne f32 %e10_3, -8.25
+    jnz %n348, @f348, @g348
+@f348:
+    ret i64 93
+@g348:
+    %a11_0 = splat vec<i32, 4> 0
+    %a11_1 = insert vec<i32, 4> %a11_0, 10, 0
+    %a11_2 = insert vec<i32, 4> %a11_1, 11, 1
+    %a11_3 = insert vec<i32, 4> %a11_2, 12, 2
+    %a11_4 = insert vec<i32, 4> %a11_3, 13, 3
+    %b11_0 = splat vec<i32, 4> 0
+    %b11_1 = insert vec<i32, 4> %b11_0, -20, 0
+    %b11_2 = insert vec<i32, 4> %b11_1, -21, 1
+    %b11_3 = insert vec<i32, 4> %b11_2, -22, 2
+    %b11_4 = insert vec<i32, 4> %b11_3, -23, 3
+    %s11 = shuffle vec<i32, 4> %a11_4, %b11_4, [1, 3, 4, 0]
+    %e11_0 = extract vec<i32, 4> %s11, 0
+    %n349 = cne i32 %e11_0, 11
+    jnz %n349, @f349, @g349
+@f349:
+    ret i64 94
+@g349:
+    %e11_1 = extract vec<i32, 4> %s11, 1
+    %n350 = cne i32 %e11_1, 13
+    jnz %n350, @f350, @g350
+@f350:
+    ret i64 95
+@g350:
+    %e11_2 = extract vec<i32, 4> %s11, 2
+    %n351 = cne i32 %e11_2, -20
+    jnz %n351, @f351, @g351
+@f351:
+    ret i64 96
+@g351:
+    %e11_3 = extract vec<i32, 4> %s11, 3
+    %n352 = cne i32 %e11_3, 10
+    jnz %n352, @f352, @g352
+@f352:
+    ret i64 97
+@g352:
+    %a12_0 = splat vec<f32, 4> 0.0
+    %a12_1 = insert vec<f32, 4> %a12_0, 1.5, 0
+    %a12_2 = insert vec<f32, 4> %a12_1, 2.5, 1
+    %a12_3 = insert vec<f32, 4> %a12_2, 3.5, 2
+    %a12_4 = insert vec<f32, 4> %a12_3, 4.5, 3
+    %b12_0 = splat vec<f32, 4> 0.0
+    %b12_1 = insert vec<f32, 4> %b12_0, -7.25, 0
+    %b12_2 = insert vec<f32, 4> %b12_1, -8.25, 1
+    %b12_3 = insert vec<f32, 4> %b12_2, -9.25, 2
+    %b12_4 = insert vec<f32, 4> %b12_3, -10.25, 3
+    %s12 = shuffle vec<f32, 4> %a12_4, %b12_4, [6, 0, 6, 1]
+    %e12_0 = extract vec<f32, 4> %s12, 0
+    %n353 = cne f32 %e12_0, -9.25
+    jnz %n353, @f353, @g353
+@f353:
+    ret i64 98
+@g353:
+    %e12_1 = extract vec<f32, 4> %s12, 1
+    %n354 = cne f32 %e12_1, 1.5
+    jnz %n354, @f354, @g354
+@f354:
+    ret i64 99
+@g354:
+    %e12_2 = extract vec<f32, 4> %s12, 2
+    %n355 = cne f32 %e12_2, -9.25
+    jnz %n355, @f355, @g355
+@f355:
+    ret i64 100
+@g355:
+    %e12_3 = extract vec<f32, 4> %s12, 3
+    %n356 = cne f32 %e12_3, 2.5
+    jnz %n356, @f356, @g356
+@f356:
+    ret i64 101
+@g356:
+    %a13_0 = splat vec<i32, 4> 0
+    %a13_1 = insert vec<i32, 4> %a13_0, 10, 0
+    %a13_2 = insert vec<i32, 4> %a13_1, 11, 1
+    %a13_3 = insert vec<i32, 4> %a13_2, 12, 2
+    %a13_4 = insert vec<i32, 4> %a13_3, 13, 3
+    %b13_0 = splat vec<i32, 4> 0
+    %b13_1 = insert vec<i32, 4> %b13_0, -20, 0
+    %b13_2 = insert vec<i32, 4> %b13_1, -21, 1
+    %b13_3 = insert vec<i32, 4> %b13_2, -22, 2
+    %b13_4 = insert vec<i32, 4> %b13_3, -23, 3
+    %s13 = shuffle vec<i32, 4> %a13_4, %b13_4, [5, 2, 2, 0]
+    %e13_0 = extract vec<i32, 4> %s13, 0
+    %n357 = cne i32 %e13_0, -21
+    jnz %n357, @f357, @g357
+@f357:
+    ret i64 102
+@g357:
+    %e13_1 = extract vec<i32, 4> %s13, 1
+    %n358 = cne i32 %e13_1, 12
+    jnz %n358, @f358, @g358
+@f358:
+    ret i64 103
+@g358:
+    %e13_2 = extract vec<i32, 4> %s13, 2
+    %n359 = cne i32 %e13_2, 12
+    jnz %n359, @f359, @g359
+@f359:
+    ret i64 104
+@g359:
+    %e13_3 = extract vec<i32, 4> %s13, 3
+    %n360 = cne i32 %e13_3, 10
+    jnz %n360, @f360, @g360
+@f360:
+    ret i64 105
+@g360:
+    %a14_0 = splat vec<f32, 4> 0.0
+    %a14_1 = insert vec<f32, 4> %a14_0, 1.5, 0
+    %a14_2 = insert vec<f32, 4> %a14_1, 2.5, 1
+    %a14_3 = insert vec<f32, 4> %a14_2, 3.5, 2
+    %a14_4 = insert vec<f32, 4> %a14_3, 4.5, 3
+    %b14_0 = splat vec<f32, 4> 0.0
+    %b14_1 = insert vec<f32, 4> %b14_0, -7.25, 0
+    %b14_2 = insert vec<f32, 4> %b14_1, -8.25, 1
+    %b14_3 = insert vec<f32, 4> %b14_2, -9.25, 2
+    %b14_4 = insert vec<f32, 4> %b14_3, -10.25, 3
+    %s14 = shuffle vec<f32, 4> %a14_4, %b14_4, [7, 3, 0, 0]
+    %e14_0 = extract vec<f32, 4> %s14, 0
+    %n361 = cne f32 %e14_0, -10.25
+    jnz %n361, @f361, @g361
+@f361:
+    ret i64 106
+@g361:
+    %e14_1 = extract vec<f32, 4> %s14, 1
+    %n362 = cne f32 %e14_1, 4.5
+    jnz %n362, @f362, @g362
+@f362:
+    ret i64 107
+@g362:
+    %e14_2 = extract vec<f32, 4> %s14, 2
+    %n363 = cne f32 %e14_2, 1.5
+    jnz %n363, @f363, @g363
+@f363:
+    ret i64 108
+@g363:
+    %e14_3 = extract vec<f32, 4> %s14, 3
+    %n364 = cne f32 %e14_3, 1.5
+    jnz %n364, @f364, @g364
+@f364:
+    ret i64 109
+@g364:
+    %a15_0 = splat vec<u32, 4> 0
+    %a15_1 = insert vec<u32, 4> %a15_0, 10, 0
+    %a15_2 = insert vec<u32, 4> %a15_1, 11, 1
+    %a15_3 = insert vec<u32, 4> %a15_2, 12, 2
+    %a15_4 = insert vec<u32, 4> %a15_3, 13, 3
+    %b15_0 = splat vec<u32, 4> 0
+    %b15_1 = insert vec<u32, 4> %b15_0, 900, 0
+    %b15_2 = insert vec<u32, 4> %b15_1, 901, 1
+    %b15_3 = insert vec<u32, 4> %b15_2, 902, 2
+    %b15_4 = insert vec<u32, 4> %b15_3, 903, 3
+    %s15 = shuffle vec<u32, 4> %a15_4, %b15_4, [3, 4, 2, 3]
+    %e15_0 = extract vec<u32, 4> %s15, 0
+    %n365 = cne u32 %e15_0, 13
+    jnz %n365, @f365, @g365
+@f365:
+    ret i64 110
+@g365:
+    %e15_1 = extract vec<u32, 4> %s15, 1
+    %n366 = cne u32 %e15_1, 900
+    jnz %n366, @f366, @g366
+@f366:
+    ret i64 111
+@g366:
+    %e15_2 = extract vec<u32, 4> %s15, 2
+    %n367 = cne u32 %e15_2, 12
+    jnz %n367, @f367, @g367
+@f367:
+    ret i64 112
+@g367:
+    %e15_3 = extract vec<u32, 4> %s15, 3
+    %n368 = cne u32 %e15_3, 13
+    jnz %n368, @f368, @g368
+@f368:
+    ret i64 113
+@g368:
+    %a16_0 = splat vec<i32, 4> 0
+    %a16_1 = insert vec<i32, 4> %a16_0, 10, 0
+    %a16_2 = insert vec<i32, 4> %a16_1, 11, 1
+    %a16_3 = insert vec<i32, 4> %a16_2, 12, 2
+    %a16_4 = insert vec<i32, 4> %a16_3, 13, 3
+    %b16_0 = splat vec<i32, 4> 0
+    %b16_1 = insert vec<i32, 4> %b16_0, -20, 0
+    %b16_2 = insert vec<i32, 4> %b16_1, -21, 1
+    %b16_3 = insert vec<i32, 4> %b16_2, -22, 2
+    %b16_4 = insert vec<i32, 4> %b16_3, -23, 3
+    %s16 = shuffle vec<i32, 4> %a16_4, %b16_4, [1, 4, 4, 3]
+    %e16_0 = extract vec<i32, 4> %s16, 0
+    %n369 = cne i32 %e16_0, 11
+    jnz %n369, @f369, @g369
+@f369:
+    ret i64 114
+@g369:
+    %e16_1 = extract vec<i32, 4> %s16, 1
+    %n370 = cne i32 %e16_1, -20
+    jnz %n370, @f370, @g370
+@f370:
+    ret i64 115
+@g370:
+    %e16_2 = extract vec<i32, 4> %s16, 2
+    %n371 = cne i32 %e16_2, -20
+    jnz %n371, @f371, @g371
+@f371:
+    ret i64 116
+@g371:
+    %e16_3 = extract vec<i32, 4> %s16, 3
+    %n372 = cne i32 %e16_3, 13
+    jnz %n372, @f372, @g372
+@f372:
+    ret i64 117
+@g372:
+    %a17_0 = splat vec<i32, 4> 0
+    %a17_1 = insert vec<i32, 4> %a17_0, 10, 0
+    %a17_2 = insert vec<i32, 4> %a17_1, 11, 1
+    %a17_3 = insert vec<i32, 4> %a17_2, 12, 2
+    %a17_4 = insert vec<i32, 4> %a17_3, 13, 3
+    %b17_0 = splat vec<i32, 4> 0
+    %b17_1 = insert vec<i32, 4> %b17_0, -20, 0
+    %b17_2 = insert vec<i32, 4> %b17_1, -21, 1
+    %b17_3 = insert vec<i32, 4> %b17_2, -22, 2
+    %b17_4 = insert vec<i32, 4> %b17_3, -23, 3
+    %s17 = shuffle vec<i32, 4> %a17_4, %b17_4, [1, 5, 5, 3]
+    %e17_0 = extract vec<i32, 4> %s17, 0
+    %n373 = cne i32 %e17_0, 11
+    jnz %n373, @f373, @g373
+@f373:
+    ret i64 118
+@g373:
+    %e17_1 = extract vec<i32, 4> %s17, 1
+    %n374 = cne i32 %e17_1, -21
+    jnz %n374, @f374, @g374
+@f374:
+    ret i64 119
+@g374:
+    %e17_2 = extract vec<i32, 4> %s17, 2
+    %n375 = cne i32 %e17_2, -21
+    jnz %n375, @f375, @g375
+@f375:
+    ret i64 120
+@g375:
+    %e17_3 = extract vec<i32, 4> %s17, 3
+    %n376 = cne i32 %e17_3, 13
+    jnz %n376, @f376, @g376
+@f376:
+    ret i64 121
+@g376:
+    %a18_0 = splat vec<f32, 4> 0.0
+    %a18_1 = insert vec<f32, 4> %a18_0, 1.5, 0
+    %a18_2 = insert vec<f32, 4> %a18_1, 2.5, 1
+    %a18_3 = insert vec<f32, 4> %a18_2, 3.5, 2
+    %a18_4 = insert vec<f32, 4> %a18_3, 4.5, 3
+    %b18_0 = splat vec<f32, 4> 0.0
+    %b18_1 = insert vec<f32, 4> %b18_0, -7.25, 0
+    %b18_2 = insert vec<f32, 4> %b18_1, -8.25, 1
+    %b18_3 = insert vec<f32, 4> %b18_2, -9.25, 2
+    %b18_4 = insert vec<f32, 4> %b18_3, -10.25, 3
+    %s18 = shuffle vec<f32, 4> %a18_4, %b18_4, [1, 5, 3, 7]
+    %e18_0 = extract vec<f32, 4> %s18, 0
+    %n377 = cne f32 %e18_0, 2.5
+    jnz %n377, @f377, @g377
+@f377:
+    ret i64 122
+@g377:
+    %e18_1 = extract vec<f32, 4> %s18, 1
+    %n378 = cne f32 %e18_1, -8.25
+    jnz %n378, @f378, @g378
+@f378:
+    ret i64 123
+@g378:
+    %e18_2 = extract vec<f32, 4> %s18, 2
+    %n379 = cne f32 %e18_2, 4.5
+    jnz %n379, @f379, @g379
+@f379:
+    ret i64 124
+@g379:
+    %e18_3 = extract vec<f32, 4> %s18, 3
+    %n380 = cne f32 %e18_3, -10.25
+    jnz %n380, @f380, @g380
+@f380:
+    ret i64 125
+@g380:
+    %a19_0 = splat vec<i32, 4> 0
+    %a19_1 = insert vec<i32, 4> %a19_0, 10, 0
+    %a19_2 = insert vec<i32, 4> %a19_1, 11, 1
+    %a19_3 = insert vec<i32, 4> %a19_2, 12, 2
+    %a19_4 = insert vec<i32, 4> %a19_3, 13, 3
+    %b19_0 = splat vec<i32, 4> 0
+    %b19_1 = insert vec<i32, 4> %b19_0, -20, 0
+    %b19_2 = insert vec<i32, 4> %b19_1, -21, 1
+    %b19_3 = insert vec<i32, 4> %b19_2, -22, 2
+    %b19_4 = insert vec<i32, 4> %b19_3, -23, 3
+    %s19 = shuffle vec<i32, 4> %a19_4, %b19_4, [3, 2, 6, 2]
+    %e19_0 = extract vec<i32, 4> %s19, 0
+    %n381 = cne i32 %e19_0, 13
+    jnz %n381, @f381, @g381
+@f381:
+    ret i64 126
+@g381:
+    %e19_1 = extract vec<i32, 4> %s19, 1
+    %n382 = cne i32 %e19_1, 12
+    jnz %n382, @f382, @g382
+@f382:
+    ret i64 127
+@g382:
+    %e19_2 = extract vec<i32, 4> %s19, 2
+    %n383 = cne i32 %e19_2, -22
+    jnz %n383, @f383, @g383
+@f383:
+    ret i64 128
+@g383:
+    %e19_3 = extract vec<i32, 4> %s19, 3
+    %n384 = cne i32 %e19_3, 12
+    jnz %n384, @f384, @g384
+@f384:
+    ret i64 129
+@g384:
+    %a20_0 = splat vec<i32, 4> 0
+    %a20_1 = insert vec<i32, 4> %a20_0, 10, 0
+    %a20_2 = insert vec<i32, 4> %a20_1, 11, 1
+    %a20_3 = insert vec<i32, 4> %a20_2, 12, 2
+    %a20_4 = insert vec<i32, 4> %a20_3, 13, 3
+    %b20_0 = splat vec<i32, 4> 0
+    %b20_1 = insert vec<i32, 4> %b20_0, -20, 0
+    %b20_2 = insert vec<i32, 4> %b20_1, -21, 1
+    %b20_3 = insert vec<i32, 4> %b20_2, -22, 2
+    %b20_4 = insert vec<i32, 4> %b20_3, -23, 3
+    %s20 = shuffle vec<i32, 4> %a20_4, %b20_4, [4, 4, 5, 7]
+    %e20_0 = extract vec<i32, 4> %s20, 0
+    %n385 = cne i32 %e20_0, -20
+    jnz %n385, @f385, @g385
+@f385:
+    ret i64 130
+@g385:
+    %e20_1 = extract vec<i32, 4> %s20, 1
+    %n386 = cne i32 %e20_1, -20
+    jnz %n386, @f386, @g386
+@f386:
+    ret i64 131
+@g386:
+    %e20_2 = extract vec<i32, 4> %s20, 2
+    %n387 = cne i32 %e20_2, -21
+    jnz %n387, @f387, @g387
+@f387:
+    ret i64 132
+@g387:
+    %e20_3 = extract vec<i32, 4> %s20, 3
+    %n388 = cne i32 %e20_3, -23
+    jnz %n388, @f388, @g388
+@f388:
+    ret i64 133
+@g388:
+    %a21_0 = splat vec<u32, 4> 0
+    %a21_1 = insert vec<u32, 4> %a21_0, 10, 0
+    %a21_2 = insert vec<u32, 4> %a21_1, 11, 1
+    %a21_3 = insert vec<u32, 4> %a21_2, 12, 2
+    %a21_4 = insert vec<u32, 4> %a21_3, 13, 3
+    %b21_0 = splat vec<u32, 4> 0
+    %b21_1 = insert vec<u32, 4> %b21_0, 900, 0
+    %b21_2 = insert vec<u32, 4> %b21_1, 901, 1
+    %b21_3 = insert vec<u32, 4> %b21_2, 902, 2
+    %b21_4 = insert vec<u32, 4> %b21_3, 903, 3
+    %s21 = shuffle vec<u32, 4> %a21_4, %b21_4, [7, 4, 4, 5]
+    %e21_0 = extract vec<u32, 4> %s21, 0
+    %n389 = cne u32 %e21_0, 903
+    jnz %n389, @f389, @g389
+@f389:
+    ret i64 134
+@g389:
+    %e21_1 = extract vec<u32, 4> %s21, 1
+    %n390 = cne u32 %e21_1, 900
+    jnz %n390, @f390, @g390
+@f390:
+    ret i64 135
+@g390:
+    %e21_2 = extract vec<u32, 4> %s21, 2
+    %n391 = cne u32 %e21_2, 900
+    jnz %n391, @f391, @g391
+@f391:
+    ret i64 136
+@g391:
+    %e21_3 = extract vec<u32, 4> %s21, 3
+    %n392 = cne u32 %e21_3, 901
+    jnz %n392, @f392, @g392
+@f392:
+    ret i64 137
+@g392:
+    %a22_0 = splat vec<f32, 4> 0.0
+    %a22_1 = insert vec<f32, 4> %a22_0, 1.5, 0
+    %a22_2 = insert vec<f32, 4> %a22_1, 2.5, 1
+    %a22_3 = insert vec<f32, 4> %a22_2, 3.5, 2
+    %a22_4 = insert vec<f32, 4> %a22_3, 4.5, 3
+    %b22_0 = splat vec<f32, 4> 0.0
+    %b22_1 = insert vec<f32, 4> %b22_0, -7.25, 0
+    %b22_2 = insert vec<f32, 4> %b22_1, -8.25, 1
+    %b22_3 = insert vec<f32, 4> %b22_2, -9.25, 2
+    %b22_4 = insert vec<f32, 4> %b22_3, -10.25, 3
+    %s22 = shuffle vec<f32, 4> %a22_4, %b22_4, [1, 5, 2, 0]
+    %e22_0 = extract vec<f32, 4> %s22, 0
+    %n393 = cne f32 %e22_0, 2.5
+    jnz %n393, @f393, @g393
+@f393:
+    ret i64 138
+@g393:
+    %e22_1 = extract vec<f32, 4> %s22, 1
+    %n394 = cne f32 %e22_1, -8.25
+    jnz %n394, @f394, @g394
+@f394:
+    ret i64 139
+@g394:
+    %e22_2 = extract vec<f32, 4> %s22, 2
+    %n395 = cne f32 %e22_2, 3.5
+    jnz %n395, @f395, @g395
+@f395:
+    ret i64 140
+@g395:
+    %e22_3 = extract vec<f32, 4> %s22, 3
+    %n396 = cne f32 %e22_3, 1.5
+    jnz %n396, @f396, @g396
+@f396:
+    ret i64 141
+@g396:
+    %a23_0 = splat vec<u32, 4> 0
+    %a23_1 = insert vec<u32, 4> %a23_0, 10, 0
+    %a23_2 = insert vec<u32, 4> %a23_1, 11, 1
+    %a23_3 = insert vec<u32, 4> %a23_2, 12, 2
+    %a23_4 = insert vec<u32, 4> %a23_3, 13, 3
+    %b23_0 = splat vec<u32, 4> 0
+    %b23_1 = insert vec<u32, 4> %b23_0, 900, 0
+    %b23_2 = insert vec<u32, 4> %b23_1, 901, 1
+    %b23_3 = insert vec<u32, 4> %b23_2, 902, 2
+    %b23_4 = insert vec<u32, 4> %b23_3, 903, 3
+    %s23 = shuffle vec<u32, 4> %a23_4, %b23_4, [3, 3, 7, 0]
+    %e23_0 = extract vec<u32, 4> %s23, 0
+    %n397 = cne u32 %e23_0, 13
+    jnz %n397, @f397, @g397
+@f397:
+    ret i64 142
+@g397:
+    %e23_1 = extract vec<u32, 4> %s23, 1
+    %n398 = cne u32 %e23_1, 13
+    jnz %n398, @f398, @g398
+@f398:
+    ret i64 143
+@g398:
+    %e23_2 = extract vec<u32, 4> %s23, 2
+    %n399 = cne u32 %e23_2, 903
+    jnz %n399, @f399, @g399
+@f399:
+    ret i64 144
+@g399:
+    %e23_3 = extract vec<u32, 4> %s23, 3
+    %n400 = cne u32 %e23_3, 10
+    jnz %n400, @f400, @g400
+@f400:
+    ret i64 145
+@g400:
+    %a24_0 = splat vec<i32, 4> 0
+    %a24_1 = insert vec<i32, 4> %a24_0, 10, 0
+    %a24_2 = insert vec<i32, 4> %a24_1, 11, 1
+    %a24_3 = insert vec<i32, 4> %a24_2, 12, 2
+    %a24_4 = insert vec<i32, 4> %a24_3, 13, 3
+    %b24_0 = splat vec<i32, 4> 0
+    %b24_1 = insert vec<i32, 4> %b24_0, -20, 0
+    %b24_2 = insert vec<i32, 4> %b24_1, -21, 1
+    %b24_3 = insert vec<i32, 4> %b24_2, -22, 2
+    %b24_4 = insert vec<i32, 4> %b24_3, -23, 3
+    %s24 = shuffle vec<i32, 4> %a24_4, %b24_4, [5, 3, 0, 0]
+    %e24_0 = extract vec<i32, 4> %s24, 0
+    %n401 = cne i32 %e24_0, -21
+    jnz %n401, @f401, @g401
+@f401:
+    ret i64 146
+@g401:
+    %e24_1 = extract vec<i32, 4> %s24, 1
+    %n402 = cne i32 %e24_1, 13
+    jnz %n402, @f402, @g402
+@f402:
+    ret i64 147
+@g402:
+    %e24_2 = extract vec<i32, 4> %s24, 2
+    %n403 = cne i32 %e24_2, 10
+    jnz %n403, @f403, @g403
+@f403:
+    ret i64 148
+@g403:
+    %e24_3 = extract vec<i32, 4> %s24, 3
+    %n404 = cne i32 %e24_3, 10
+    jnz %n404, @f404, @g404
+@f404:
+    ret i64 149
+@g404:
+    ret i64 0
+}
+func i64 @batch5() {
+@entry:
+    %a0_0 = splat vec<f32, 4> 0.0
+    %a0_1 = insert vec<f32, 4> %a0_0, 1.5, 0
+    %a0_2 = insert vec<f32, 4> %a0_1, 2.5, 1
+    %a0_3 = insert vec<f32, 4> %a0_2, 3.5, 2
+    %a0_4 = insert vec<f32, 4> %a0_3, 4.5, 3
+    %b0_0 = splat vec<f32, 4> 0.0
+    %b0_1 = insert vec<f32, 4> %b0_0, -7.25, 0
+    %b0_2 = insert vec<f32, 4> %b0_1, -8.25, 1
+    %b0_3 = insert vec<f32, 4> %b0_2, -9.25, 2
+    %b0_4 = insert vec<f32, 4> %b0_3, -10.25, 3
+    %s0 = shuffle vec<f32, 4> %a0_4, %b0_4, [5, 0, 3, 2]
+    %e0_0 = extract vec<f32, 4> %s0, 0
+    %n405 = cne f32 %e0_0, -8.25
+    jnz %n405, @f405, @g405
+@f405:
+    ret i64 150
+@g405:
+    %e0_1 = extract vec<f32, 4> %s0, 1
+    %n406 = cne f32 %e0_1, 1.5
+    jnz %n406, @f406, @g406
+@f406:
+    ret i64 151
+@g406:
+    %e0_2 = extract vec<f32, 4> %s0, 2
+    %n407 = cne f32 %e0_2, 4.5
+    jnz %n407, @f407, @g407
+@f407:
+    ret i64 152
+@g407:
+    %e0_3 = extract vec<f32, 4> %s0, 3
+    %n408 = cne f32 %e0_3, 3.5
+    jnz %n408, @f408, @g408
+@f408:
+    ret i64 153
+@g408:
+    %a1_0 = splat vec<i32, 4> 0
+    %a1_1 = insert vec<i32, 4> %a1_0, 10, 0
+    %a1_2 = insert vec<i32, 4> %a1_1, 11, 1
+    %a1_3 = insert vec<i32, 4> %a1_2, 12, 2
+    %a1_4 = insert vec<i32, 4> %a1_3, 13, 3
+    %b1_0 = splat vec<i32, 4> 0
+    %b1_1 = insert vec<i32, 4> %b1_0, -20, 0
+    %b1_2 = insert vec<i32, 4> %b1_1, -21, 1
+    %b1_3 = insert vec<i32, 4> %b1_2, -22, 2
+    %b1_4 = insert vec<i32, 4> %b1_3, -23, 3
+    %s1 = shuffle vec<i32, 4> %a1_4, %b1_4, [0, 6, 5, 6]
+    %e1_0 = extract vec<i32, 4> %s1, 0
+    %n409 = cne i32 %e1_0, 10
+    jnz %n409, @f409, @g409
+@f409:
+    ret i64 154
+@g409:
+    %e1_1 = extract vec<i32, 4> %s1, 1
+    %n410 = cne i32 %e1_1, -22
+    jnz %n410, @f410, @g410
+@f410:
+    ret i64 155
+@g410:
+    %e1_2 = extract vec<i32, 4> %s1, 2
+    %n411 = cne i32 %e1_2, -21
+    jnz %n411, @f411, @g411
+@f411:
+    ret i64 156
+@g411:
+    %e1_3 = extract vec<i32, 4> %s1, 3
+    %n412 = cne i32 %e1_3, -22
+    jnz %n412, @f412, @g412
+@f412:
+    ret i64 157
+@g412:
+    %a2_0 = splat vec<f32, 4> 0.0
+    %a2_1 = insert vec<f32, 4> %a2_0, 1.5, 0
+    %a2_2 = insert vec<f32, 4> %a2_1, 2.5, 1
+    %a2_3 = insert vec<f32, 4> %a2_2, 3.5, 2
+    %a2_4 = insert vec<f32, 4> %a2_3, 4.5, 3
+    %b2_0 = splat vec<f32, 4> 0.0
+    %b2_1 = insert vec<f32, 4> %b2_0, -7.25, 0
+    %b2_2 = insert vec<f32, 4> %b2_1, -8.25, 1
+    %b2_3 = insert vec<f32, 4> %b2_2, -9.25, 2
+    %b2_4 = insert vec<f32, 4> %b2_3, -10.25, 3
+    %s2 = shuffle vec<f32, 4> %a2_4, %b2_4, [0, 2, 4, 5]
+    %e2_0 = extract vec<f32, 4> %s2, 0
+    %n413 = cne f32 %e2_0, 1.5
+    jnz %n413, @f413, @g413
+@f413:
+    ret i64 158
+@g413:
+    %e2_1 = extract vec<f32, 4> %s2, 1
+    %n414 = cne f32 %e2_1, 3.5
+    jnz %n414, @f414, @g414
+@f414:
+    ret i64 159
+@g414:
+    %e2_2 = extract vec<f32, 4> %s2, 2
+    %n415 = cne f32 %e2_2, -7.25
+    jnz %n415, @f415, @g415
+@f415:
+    ret i64 160
+@g415:
+    %e2_3 = extract vec<f32, 4> %s2, 3
+    %n416 = cne f32 %e2_3, -8.25
+    jnz %n416, @f416, @g416
+@f416:
+    ret i64 161
+@g416:
+    %a3_0 = splat vec<f32, 4> 0.0
+    %a3_1 = insert vec<f32, 4> %a3_0, 1.5, 0
+    %a3_2 = insert vec<f32, 4> %a3_1, 2.5, 1
+    %a3_3 = insert vec<f32, 4> %a3_2, 3.5, 2
+    %a3_4 = insert vec<f32, 4> %a3_3, 4.5, 3
+    %b3_0 = splat vec<f32, 4> 0.0
+    %b3_1 = insert vec<f32, 4> %b3_0, -7.25, 0
+    %b3_2 = insert vec<f32, 4> %b3_1, -8.25, 1
+    %b3_3 = insert vec<f32, 4> %b3_2, -9.25, 2
+    %b3_4 = insert vec<f32, 4> %b3_3, -10.25, 3
+    %s3 = shuffle vec<f32, 4> %a3_4, %b3_4, [7, 4, 6, 5]
+    %e3_0 = extract vec<f32, 4> %s3, 0
+    %n417 = cne f32 %e3_0, -10.25
+    jnz %n417, @f417, @g417
+@f417:
+    ret i64 162
+@g417:
+    %e3_1 = extract vec<f32, 4> %s3, 1
+    %n418 = cne f32 %e3_1, -7.25
+    jnz %n418, @f418, @g418
+@f418:
+    ret i64 163
+@g418:
+    %e3_2 = extract vec<f32, 4> %s3, 2
+    %n419 = cne f32 %e3_2, -9.25
+    jnz %n419, @f419, @g419
+@f419:
+    ret i64 164
+@g419:
+    %e3_3 = extract vec<f32, 4> %s3, 3
+    %n420 = cne f32 %e3_3, -8.25
+    jnz %n420, @f420, @g420
+@f420:
+    ret i64 165
+@g420:
+    %a4_0 = splat vec<f32, 4> 0.0
+    %a4_1 = insert vec<f32, 4> %a4_0, 1.5, 0
+    %a4_2 = insert vec<f32, 4> %a4_1, 2.5, 1
+    %a4_3 = insert vec<f32, 4> %a4_2, 3.5, 2
+    %a4_4 = insert vec<f32, 4> %a4_3, 4.5, 3
+    %b4_0 = splat vec<f32, 4> 0.0
+    %b4_1 = insert vec<f32, 4> %b4_0, -7.25, 0
+    %b4_2 = insert vec<f32, 4> %b4_1, -8.25, 1
+    %b4_3 = insert vec<f32, 4> %b4_2, -9.25, 2
+    %b4_4 = insert vec<f32, 4> %b4_3, -10.25, 3
+    %s4 = shuffle vec<f32, 4> %a4_4, %b4_4, [5, 6, 0, 1]
+    %e4_0 = extract vec<f32, 4> %s4, 0
+    %n421 = cne f32 %e4_0, -8.25
+    jnz %n421, @f421, @g421
+@f421:
+    ret i64 166
+@g421:
+    %e4_1 = extract vec<f32, 4> %s4, 1
+    %n422 = cne f32 %e4_1, -9.25
+    jnz %n422, @f422, @g422
+@f422:
+    ret i64 167
+@g422:
+    %e4_2 = extract vec<f32, 4> %s4, 2
+    %n423 = cne f32 %e4_2, 1.5
+    jnz %n423, @f423, @g423
+@f423:
+    ret i64 168
+@g423:
+    %e4_3 = extract vec<f32, 4> %s4, 3
+    %n424 = cne f32 %e4_3, 2.5
+    jnz %n424, @f424, @g424
+@f424:
+    ret i64 169
+@g424:
+    %a5_0 = splat vec<u32, 4> 0
+    %a5_1 = insert vec<u32, 4> %a5_0, 10, 0
+    %a5_2 = insert vec<u32, 4> %a5_1, 11, 1
+    %a5_3 = insert vec<u32, 4> %a5_2, 12, 2
+    %a5_4 = insert vec<u32, 4> %a5_3, 13, 3
+    %b5_0 = splat vec<u32, 4> 0
+    %b5_1 = insert vec<u32, 4> %b5_0, 900, 0
+    %b5_2 = insert vec<u32, 4> %b5_1, 901, 1
+    %b5_3 = insert vec<u32, 4> %b5_2, 902, 2
+    %b5_4 = insert vec<u32, 4> %b5_3, 903, 3
+    %s5 = shuffle vec<u32, 4> %a5_4, %b5_4, [0, 4, 4, 7]
+    %e5_0 = extract vec<u32, 4> %s5, 0
+    %n425 = cne u32 %e5_0, 10
+    jnz %n425, @f425, @g425
+@f425:
+    ret i64 170
+@g425:
+    %e5_1 = extract vec<u32, 4> %s5, 1
+    %n426 = cne u32 %e5_1, 900
+    jnz %n426, @f426, @g426
+@f426:
+    ret i64 171
+@g426:
+    %e5_2 = extract vec<u32, 4> %s5, 2
+    %n427 = cne u32 %e5_2, 900
+    jnz %n427, @f427, @g427
+@f427:
+    ret i64 172
+@g427:
+    %e5_3 = extract vec<u32, 4> %s5, 3
+    %n428 = cne u32 %e5_3, 903
+    jnz %n428, @f428, @g428
+@f428:
+    ret i64 173
+@g428:
+    %a6_0 = splat vec<u32, 4> 0
+    %a6_1 = insert vec<u32, 4> %a6_0, 10, 0
+    %a6_2 = insert vec<u32, 4> %a6_1, 11, 1
+    %a6_3 = insert vec<u32, 4> %a6_2, 12, 2
+    %a6_4 = insert vec<u32, 4> %a6_3, 13, 3
+    %b6_0 = splat vec<u32, 4> 0
+    %b6_1 = insert vec<u32, 4> %b6_0, 900, 0
+    %b6_2 = insert vec<u32, 4> %b6_1, 901, 1
+    %b6_3 = insert vec<u32, 4> %b6_2, 902, 2
+    %b6_4 = insert vec<u32, 4> %b6_3, 903, 3
+    %s6 = shuffle vec<u32, 4> %a6_4, %b6_4, [4, 0, 5, 0]
+    %e6_0 = extract vec<u32, 4> %s6, 0
+    %n429 = cne u32 %e6_0, 900
+    jnz %n429, @f429, @g429
+@f429:
+    ret i64 174
+@g429:
+    %e6_1 = extract vec<u32, 4> %s6, 1
+    %n430 = cne u32 %e6_1, 10
+    jnz %n430, @f430, @g430
+@f430:
+    ret i64 175
+@g430:
+    %e6_2 = extract vec<u32, 4> %s6, 2
+    %n431 = cne u32 %e6_2, 901
+    jnz %n431, @f431, @g431
+@f431:
+    ret i64 176
+@g431:
+    %e6_3 = extract vec<u32, 4> %s6, 3
+    %n432 = cne u32 %e6_3, 10
+    jnz %n432, @f432, @g432
+@f432:
+    ret i64 177
+@g432:
+    %a7_0 = splat vec<u32, 4> 0
+    %a7_1 = insert vec<u32, 4> %a7_0, 10, 0
+    %a7_2 = insert vec<u32, 4> %a7_1, 11, 1
+    %a7_3 = insert vec<u32, 4> %a7_2, 12, 2
+    %a7_4 = insert vec<u32, 4> %a7_3, 13, 3
+    %b7_0 = splat vec<u32, 4> 0
+    %b7_1 = insert vec<u32, 4> %b7_0, 900, 0
+    %b7_2 = insert vec<u32, 4> %b7_1, 901, 1
+    %b7_3 = insert vec<u32, 4> %b7_2, 902, 2
+    %b7_4 = insert vec<u32, 4> %b7_3, 903, 3
+    %s7 = shuffle vec<u32, 4> %a7_4, %b7_4, [5, 2, 7, 3]
+    %e7_0 = extract vec<u32, 4> %s7, 0
+    %n433 = cne u32 %e7_0, 901
+    jnz %n433, @f433, @g433
+@f433:
+    ret i64 178
+@g433:
+    %e7_1 = extract vec<u32, 4> %s7, 1
+    %n434 = cne u32 %e7_1, 12
+    jnz %n434, @f434, @g434
+@f434:
+    ret i64 179
+@g434:
+    %e7_2 = extract vec<u32, 4> %s7, 2
+    %n435 = cne u32 %e7_2, 903
+    jnz %n435, @f435, @g435
+@f435:
+    ret i64 180
+@g435:
+    %e7_3 = extract vec<u32, 4> %s7, 3
+    %n436 = cne u32 %e7_3, 13
+    jnz %n436, @f436, @g436
+@f436:
+    ret i64 181
+@g436:
+    %a8_0 = splat vec<u32, 4> 0
+    %a8_1 = insert vec<u32, 4> %a8_0, 10, 0
+    %a8_2 = insert vec<u32, 4> %a8_1, 11, 1
+    %a8_3 = insert vec<u32, 4> %a8_2, 12, 2
+    %a8_4 = insert vec<u32, 4> %a8_3, 13, 3
+    %b8_0 = splat vec<u32, 4> 0
+    %b8_1 = insert vec<u32, 4> %b8_0, 900, 0
+    %b8_2 = insert vec<u32, 4> %b8_1, 901, 1
+    %b8_3 = insert vec<u32, 4> %b8_2, 902, 2
+    %b8_4 = insert vec<u32, 4> %b8_3, 903, 3
+    %s8 = shuffle vec<u32, 4> %a8_4, %b8_4, [0, 7, 5, 4]
+    %e8_0 = extract vec<u32, 4> %s8, 0
+    %n437 = cne u32 %e8_0, 10
+    jnz %n437, @f437, @g437
+@f437:
+    ret i64 182
+@g437:
+    %e8_1 = extract vec<u32, 4> %s8, 1
+    %n438 = cne u32 %e8_1, 903
+    jnz %n438, @f438, @g438
+@f438:
+    ret i64 183
+@g438:
+    %e8_2 = extract vec<u32, 4> %s8, 2
+    %n439 = cne u32 %e8_2, 901
+    jnz %n439, @f439, @g439
+@f439:
+    ret i64 184
+@g439:
+    %e8_3 = extract vec<u32, 4> %s8, 3
+    %n440 = cne u32 %e8_3, 900
+    jnz %n440, @f440, @g440
+@f440:
+    ret i64 185
+@g440:
+    %a9_0 = splat vec<f32, 4> 0.0
+    %a9_1 = insert vec<f32, 4> %a9_0, 1.5, 0
+    %a9_2 = insert vec<f32, 4> %a9_1, 2.5, 1
+    %a9_3 = insert vec<f32, 4> %a9_2, 3.5, 2
+    %a9_4 = insert vec<f32, 4> %a9_3, 4.5, 3
+    %b9_0 = splat vec<f32, 4> 0.0
+    %b9_1 = insert vec<f32, 4> %b9_0, -7.25, 0
+    %b9_2 = insert vec<f32, 4> %b9_1, -8.25, 1
+    %b9_3 = insert vec<f32, 4> %b9_2, -9.25, 2
+    %b9_4 = insert vec<f32, 4> %b9_3, -10.25, 3
+    %s9 = shuffle vec<f32, 4> %a9_4, %b9_4, [7, 5, 2, 3]
+    %e9_0 = extract vec<f32, 4> %s9, 0
+    %n441 = cne f32 %e9_0, -10.25
+    jnz %n441, @f441, @g441
+@f441:
+    ret i64 186
+@g441:
+    %e9_1 = extract vec<f32, 4> %s9, 1
+    %n442 = cne f32 %e9_1, -8.25
+    jnz %n442, @f442, @g442
+@f442:
+    ret i64 187
+@g442:
+    %e9_2 = extract vec<f32, 4> %s9, 2
+    %n443 = cne f32 %e9_2, 3.5
+    jnz %n443, @f443, @g443
+@f443:
+    ret i64 188
+@g443:
+    %e9_3 = extract vec<f32, 4> %s9, 3
+    %n444 = cne f32 %e9_3, 4.5
+    jnz %n444, @f444, @g444
+@f444:
+    ret i64 189
+@g444:
+    %a10_0 = splat vec<i32, 4> 0
+    %a10_1 = insert vec<i32, 4> %a10_0, 10, 0
+    %a10_2 = insert vec<i32, 4> %a10_1, 11, 1
+    %a10_3 = insert vec<i32, 4> %a10_2, 12, 2
+    %a10_4 = insert vec<i32, 4> %a10_3, 13, 3
+    %b10_0 = splat vec<i32, 4> 0
+    %b10_1 = insert vec<i32, 4> %b10_0, -20, 0
+    %b10_2 = insert vec<i32, 4> %b10_1, -21, 1
+    %b10_3 = insert vec<i32, 4> %b10_2, -22, 2
+    %b10_4 = insert vec<i32, 4> %b10_3, -23, 3
+    %s10 = shuffle vec<i32, 4> %a10_4, %b10_4, [5, 0, 4, 1]
+    %e10_0 = extract vec<i32, 4> %s10, 0
+    %n445 = cne i32 %e10_0, -21
+    jnz %n445, @f445, @g445
+@f445:
+    ret i64 190
+@g445:
+    %e10_1 = extract vec<i32, 4> %s10, 1
+    %n446 = cne i32 %e10_1, 10
+    jnz %n446, @f446, @g446
+@f446:
+    ret i64 191
+@g446:
+    %e10_2 = extract vec<i32, 4> %s10, 2
+    %n447 = cne i32 %e10_2, -20
+    jnz %n447, @f447, @g447
+@f447:
+    ret i64 192
+@g447:
+    %e10_3 = extract vec<i32, 4> %s10, 3
+    %n448 = cne i32 %e10_3, 11
+    jnz %n448, @f448, @g448
+@f448:
+    ret i64 193
+@g448:
+    %a11_0 = splat vec<i32, 4> 0
+    %a11_1 = insert vec<i32, 4> %a11_0, 10, 0
+    %a11_2 = insert vec<i32, 4> %a11_1, 11, 1
+    %a11_3 = insert vec<i32, 4> %a11_2, 12, 2
+    %a11_4 = insert vec<i32, 4> %a11_3, 13, 3
+    %b11_0 = splat vec<i32, 4> 0
+    %b11_1 = insert vec<i32, 4> %b11_0, -20, 0
+    %b11_2 = insert vec<i32, 4> %b11_1, -21, 1
+    %b11_3 = insert vec<i32, 4> %b11_2, -22, 2
+    %b11_4 = insert vec<i32, 4> %b11_3, -23, 3
+    %s11 = shuffle vec<i32, 4> %a11_4, %b11_4, [2, 3, 7, 3]
+    %e11_0 = extract vec<i32, 4> %s11, 0
+    %n449 = cne i32 %e11_0, 12
+    jnz %n449, @f449, @g449
+@f449:
+    ret i64 194
+@g449:
+    %e11_1 = extract vec<i32, 4> %s11, 1
+    %n450 = cne i32 %e11_1, 13
+    jnz %n450, @f450, @g450
+@f450:
+    ret i64 195
+@g450:
+    %e11_2 = extract vec<i32, 4> %s11, 2
+    %n451 = cne i32 %e11_2, -23
+    jnz %n451, @f451, @g451
+@f451:
+    ret i64 196
+@g451:
+    %e11_3 = extract vec<i32, 4> %s11, 3
+    %n452 = cne i32 %e11_3, 13
+    jnz %n452, @f452, @g452
+@f452:
+    ret i64 197
+@g452:
+    %a12_0 = splat vec<u32, 4> 0
+    %a12_1 = insert vec<u32, 4> %a12_0, 10, 0
+    %a12_2 = insert vec<u32, 4> %a12_1, 11, 1
+    %a12_3 = insert vec<u32, 4> %a12_2, 12, 2
+    %a12_4 = insert vec<u32, 4> %a12_3, 13, 3
+    %b12_0 = splat vec<u32, 4> 0
+    %b12_1 = insert vec<u32, 4> %b12_0, 900, 0
+    %b12_2 = insert vec<u32, 4> %b12_1, 901, 1
+    %b12_3 = insert vec<u32, 4> %b12_2, 902, 2
+    %b12_4 = insert vec<u32, 4> %b12_3, 903, 3
+    %s12 = shuffle vec<u32, 4> %a12_4, %b12_4, [2, 0, 2, 5]
+    %e12_0 = extract vec<u32, 4> %s12, 0
+    %n453 = cne u32 %e12_0, 12
+    jnz %n453, @f453, @g453
+@f453:
+    ret i64 198
+@g453:
+    %e12_1 = extract vec<u32, 4> %s12, 1
+    %n454 = cne u32 %e12_1, 10
+    jnz %n454, @f454, @g454
+@f454:
+    ret i64 199
+@g454:
+    %e12_2 = extract vec<u32, 4> %s12, 2
+    %n455 = cne u32 %e12_2, 12
+    jnz %n455, @f455, @g455
+@f455:
+    ret i64 200
+@g455:
+    %e12_3 = extract vec<u32, 4> %s12, 3
+    %n456 = cne u32 %e12_3, 901
+    jnz %n456, @f456, @g456
+@f456:
+    ret i64 201
+@g456:
+    %a13_0 = splat vec<i32, 4> 0
+    %a13_1 = insert vec<i32, 4> %a13_0, 10, 0
+    %a13_2 = insert vec<i32, 4> %a13_1, 11, 1
+    %a13_3 = insert vec<i32, 4> %a13_2, 12, 2
+    %a13_4 = insert vec<i32, 4> %a13_3, 13, 3
+    %b13_0 = splat vec<i32, 4> 0
+    %b13_1 = insert vec<i32, 4> %b13_0, -20, 0
+    %b13_2 = insert vec<i32, 4> %b13_1, -21, 1
+    %b13_3 = insert vec<i32, 4> %b13_2, -22, 2
+    %b13_4 = insert vec<i32, 4> %b13_3, -23, 3
+    %s13 = shuffle vec<i32, 4> %a13_4, %b13_4, [3, 0, 5, 1]
+    %e13_0 = extract vec<i32, 4> %s13, 0
+    %n457 = cne i32 %e13_0, 13
+    jnz %n457, @f457, @g457
+@f457:
+    ret i64 202
+@g457:
+    %e13_1 = extract vec<i32, 4> %s13, 1
+    %n458 = cne i32 %e13_1, 10
+    jnz %n458, @f458, @g458
+@f458:
+    ret i64 203
+@g458:
+    %e13_2 = extract vec<i32, 4> %s13, 2
+    %n459 = cne i32 %e13_2, -21
+    jnz %n459, @f459, @g459
+@f459:
+    ret i64 204
+@g459:
+    %e13_3 = extract vec<i32, 4> %s13, 3
+    %n460 = cne i32 %e13_3, 11
+    jnz %n460, @f460, @g460
+@f460:
+    ret i64 205
+@g460:
+    %a14_0 = splat vec<u32, 4> 0
+    %a14_1 = insert vec<u32, 4> %a14_0, 10, 0
+    %a14_2 = insert vec<u32, 4> %a14_1, 11, 1
+    %a14_3 = insert vec<u32, 4> %a14_2, 12, 2
+    %a14_4 = insert vec<u32, 4> %a14_3, 13, 3
+    %b14_0 = splat vec<u32, 4> 0
+    %b14_1 = insert vec<u32, 4> %b14_0, 900, 0
+    %b14_2 = insert vec<u32, 4> %b14_1, 901, 1
+    %b14_3 = insert vec<u32, 4> %b14_2, 902, 2
+    %b14_4 = insert vec<u32, 4> %b14_3, 903, 3
+    %s14 = shuffle vec<u32, 4> %a14_4, %b14_4, [6, 4, 0, 0]
+    %e14_0 = extract vec<u32, 4> %s14, 0
+    %n461 = cne u32 %e14_0, 902
+    jnz %n461, @f461, @g461
+@f461:
+    ret i64 206
+@g461:
+    %e14_1 = extract vec<u32, 4> %s14, 1
+    %n462 = cne u32 %e14_1, 900
+    jnz %n462, @f462, @g462
+@f462:
+    ret i64 207
+@g462:
+    %e14_2 = extract vec<u32, 4> %s14, 2
+    %n463 = cne u32 %e14_2, 10
+    jnz %n463, @f463, @g463
+@f463:
+    ret i64 208
+@g463:
+    %e14_3 = extract vec<u32, 4> %s14, 3
+    %n464 = cne u32 %e14_3, 10
+    jnz %n464, @f464, @g464
+@f464:
+    ret i64 209
+@g464:
+    %a15_0 = splat vec<f32, 4> 0.0
+    %a15_1 = insert vec<f32, 4> %a15_0, 1.5, 0
+    %a15_2 = insert vec<f32, 4> %a15_1, 2.5, 1
+    %a15_3 = insert vec<f32, 4> %a15_2, 3.5, 2
+    %a15_4 = insert vec<f32, 4> %a15_3, 4.5, 3
+    %b15_0 = splat vec<f32, 4> 0.0
+    %b15_1 = insert vec<f32, 4> %b15_0, -7.25, 0
+    %b15_2 = insert vec<f32, 4> %b15_1, -8.25, 1
+    %b15_3 = insert vec<f32, 4> %b15_2, -9.25, 2
+    %b15_4 = insert vec<f32, 4> %b15_3, -10.25, 3
+    %s15 = shuffle vec<f32, 4> %a15_4, %b15_4, [7, 0, 0, 5]
+    %e15_0 = extract vec<f32, 4> %s15, 0
+    %n465 = cne f32 %e15_0, -10.25
+    jnz %n465, @f465, @g465
+@f465:
+    ret i64 210
+@g465:
+    %e15_1 = extract vec<f32, 4> %s15, 1
+    %n466 = cne f32 %e15_1, 1.5
+    jnz %n466, @f466, @g466
+@f466:
+    ret i64 211
+@g466:
+    %e15_2 = extract vec<f32, 4> %s15, 2
+    %n467 = cne f32 %e15_2, 1.5
+    jnz %n467, @f467, @g467
+@f467:
+    ret i64 212
+@g467:
+    %e15_3 = extract vec<f32, 4> %s15, 3
+    %n468 = cne f32 %e15_3, -8.25
+    jnz %n468, @f468, @g468
+@f468:
+    ret i64 213
+@g468:
+    %a16_0 = splat vec<f32, 4> 0.0
+    %a16_1 = insert vec<f32, 4> %a16_0, 1.5, 0
+    %a16_2 = insert vec<f32, 4> %a16_1, 2.5, 1
+    %a16_3 = insert vec<f32, 4> %a16_2, 3.5, 2
+    %a16_4 = insert vec<f32, 4> %a16_3, 4.5, 3
+    %b16_0 = splat vec<f32, 4> 0.0
+    %b16_1 = insert vec<f32, 4> %b16_0, -7.25, 0
+    %b16_2 = insert vec<f32, 4> %b16_1, -8.25, 1
+    %b16_3 = insert vec<f32, 4> %b16_2, -9.25, 2
+    %b16_4 = insert vec<f32, 4> %b16_3, -10.25, 3
+    %s16 = shuffle vec<f32, 4> %a16_4, %b16_4, [6, 0, 1, 3]
+    %e16_0 = extract vec<f32, 4> %s16, 0
+    %n469 = cne f32 %e16_0, -9.25
+    jnz %n469, @f469, @g469
+@f469:
+    ret i64 214
+@g469:
+    %e16_1 = extract vec<f32, 4> %s16, 1
+    %n470 = cne f32 %e16_1, 1.5
+    jnz %n470, @f470, @g470
+@f470:
+    ret i64 215
+@g470:
+    %e16_2 = extract vec<f32, 4> %s16, 2
+    %n471 = cne f32 %e16_2, 2.5
+    jnz %n471, @f471, @g471
+@f471:
+    ret i64 216
+@g471:
+    %e16_3 = extract vec<f32, 4> %s16, 3
+    %n472 = cne f32 %e16_3, 4.5
+    jnz %n472, @f472, @g472
+@f472:
+    ret i64 217
+@g472:
+    %a17_0 = splat vec<i32, 4> 0
+    %a17_1 = insert vec<i32, 4> %a17_0, 10, 0
+    %a17_2 = insert vec<i32, 4> %a17_1, 11, 1
+    %a17_3 = insert vec<i32, 4> %a17_2, 12, 2
+    %a17_4 = insert vec<i32, 4> %a17_3, 13, 3
+    %b17_0 = splat vec<i32, 4> 0
+    %b17_1 = insert vec<i32, 4> %b17_0, -20, 0
+    %b17_2 = insert vec<i32, 4> %b17_1, -21, 1
+    %b17_3 = insert vec<i32, 4> %b17_2, -22, 2
+    %b17_4 = insert vec<i32, 4> %b17_3, -23, 3
+    %s17 = shuffle vec<i32, 4> %a17_4, %b17_4, [3, 4, 7, 2]
+    %e17_0 = extract vec<i32, 4> %s17, 0
+    %n473 = cne i32 %e17_0, 13
+    jnz %n473, @f473, @g473
+@f473:
+    ret i64 218
+@g473:
+    %e17_1 = extract vec<i32, 4> %s17, 1
+    %n474 = cne i32 %e17_1, -20
+    jnz %n474, @f474, @g474
+@f474:
+    ret i64 219
+@g474:
+    %e17_2 = extract vec<i32, 4> %s17, 2
+    %n475 = cne i32 %e17_2, -23
+    jnz %n475, @f475, @g475
+@f475:
+    ret i64 220
+@g475:
+    %e17_3 = extract vec<i32, 4> %s17, 3
+    %n476 = cne i32 %e17_3, 12
+    jnz %n476, @f476, @g476
+@f476:
+    ret i64 221
+@g476:
+    %a18_0 = splat vec<f32, 4> 0.0
+    %a18_1 = insert vec<f32, 4> %a18_0, 1.5, 0
+    %a18_2 = insert vec<f32, 4> %a18_1, 2.5, 1
+    %a18_3 = insert vec<f32, 4> %a18_2, 3.5, 2
+    %a18_4 = insert vec<f32, 4> %a18_3, 4.5, 3
+    %b18_0 = splat vec<f32, 4> 0.0
+    %b18_1 = insert vec<f32, 4> %b18_0, -7.25, 0
+    %b18_2 = insert vec<f32, 4> %b18_1, -8.25, 1
+    %b18_3 = insert vec<f32, 4> %b18_2, -9.25, 2
+    %b18_4 = insert vec<f32, 4> %b18_3, -10.25, 3
+    %s18 = shuffle vec<f32, 4> %a18_4, %b18_4, [6, 4, 0, 1]
+    %e18_0 = extract vec<f32, 4> %s18, 0
+    %n477 = cne f32 %e18_0, -9.25
+    jnz %n477, @f477, @g477
+@f477:
+    ret i64 222
+@g477:
+    %e18_1 = extract vec<f32, 4> %s18, 1
+    %n478 = cne f32 %e18_1, -7.25
+    jnz %n478, @f478, @g478
+@f478:
+    ret i64 223
+@g478:
+    %e18_2 = extract vec<f32, 4> %s18, 2
+    %n479 = cne f32 %e18_2, 1.5
+    jnz %n479, @f479, @g479
+@f479:
+    ret i64 224
+@g479:
+    %e18_3 = extract vec<f32, 4> %s18, 3
+    %n480 = cne f32 %e18_3, 2.5
+    jnz %n480, @f480, @g480
+@f480:
+    ret i64 225
+@g480:
+    %a19_0 = splat vec<u32, 4> 0
+    %a19_1 = insert vec<u32, 4> %a19_0, 10, 0
+    %a19_2 = insert vec<u32, 4> %a19_1, 11, 1
+    %a19_3 = insert vec<u32, 4> %a19_2, 12, 2
+    %a19_4 = insert vec<u32, 4> %a19_3, 13, 3
+    %b19_0 = splat vec<u32, 4> 0
+    %b19_1 = insert vec<u32, 4> %b19_0, 900, 0
+    %b19_2 = insert vec<u32, 4> %b19_1, 901, 1
+    %b19_3 = insert vec<u32, 4> %b19_2, 902, 2
+    %b19_4 = insert vec<u32, 4> %b19_3, 903, 3
+    %s19 = shuffle vec<u32, 4> %a19_4, %b19_4, [6, 2, 5, 5]
+    %e19_0 = extract vec<u32, 4> %s19, 0
+    %n481 = cne u32 %e19_0, 902
+    jnz %n481, @f481, @g481
+@f481:
+    ret i64 226
+@g481:
+    %e19_1 = extract vec<u32, 4> %s19, 1
+    %n482 = cne u32 %e19_1, 12
+    jnz %n482, @f482, @g482
+@f482:
+    ret i64 227
+@g482:
+    %e19_2 = extract vec<u32, 4> %s19, 2
+    %n483 = cne u32 %e19_2, 901
+    jnz %n483, @f483, @g483
+@f483:
+    ret i64 228
+@g483:
+    %e19_3 = extract vec<u32, 4> %s19, 3
+    %n484 = cne u32 %e19_3, 901
+    jnz %n484, @f484, @g484
+@f484:
+    ret i64 229
+@g484:
+    %a20_0 = splat vec<i32, 4> 0
+    %a20_1 = insert vec<i32, 4> %a20_0, 10, 0
+    %a20_2 = insert vec<i32, 4> %a20_1, 11, 1
+    %a20_3 = insert vec<i32, 4> %a20_2, 12, 2
+    %a20_4 = insert vec<i32, 4> %a20_3, 13, 3
+    %b20_0 = splat vec<i32, 4> 0
+    %b20_1 = insert vec<i32, 4> %b20_0, -20, 0
+    %b20_2 = insert vec<i32, 4> %b20_1, -21, 1
+    %b20_3 = insert vec<i32, 4> %b20_2, -22, 2
+    %b20_4 = insert vec<i32, 4> %b20_3, -23, 3
+    %s20 = shuffle vec<i32, 4> %a20_4, %b20_4, [5, 2, 0, 0]
+    %e20_0 = extract vec<i32, 4> %s20, 0
+    %n485 = cne i32 %e20_0, -21
+    jnz %n485, @f485, @g485
+@f485:
+    ret i64 230
+@g485:
+    %e20_1 = extract vec<i32, 4> %s20, 1
+    %n486 = cne i32 %e20_1, 12
+    jnz %n486, @f486, @g486
+@f486:
+    ret i64 231
+@g486:
+    %e20_2 = extract vec<i32, 4> %s20, 2
+    %n487 = cne i32 %e20_2, 10
+    jnz %n487, @f487, @g487
+@f487:
+    ret i64 232
+@g487:
+    %e20_3 = extract vec<i32, 4> %s20, 3
+    %n488 = cne i32 %e20_3, 10
+    jnz %n488, @f488, @g488
+@f488:
+    ret i64 233
+@g488:
+    %a21_0 = splat vec<i32, 4> 0
+    %a21_1 = insert vec<i32, 4> %a21_0, 10, 0
+    %a21_2 = insert vec<i32, 4> %a21_1, 11, 1
+    %a21_3 = insert vec<i32, 4> %a21_2, 12, 2
+    %a21_4 = insert vec<i32, 4> %a21_3, 13, 3
+    %b21_0 = splat vec<i32, 4> 0
+    %b21_1 = insert vec<i32, 4> %b21_0, -20, 0
+    %b21_2 = insert vec<i32, 4> %b21_1, -21, 1
+    %b21_3 = insert vec<i32, 4> %b21_2, -22, 2
+    %b21_4 = insert vec<i32, 4> %b21_3, -23, 3
+    %s21 = shuffle vec<i32, 4> %a21_4, %b21_4, [4, 0, 0, 3]
+    %e21_0 = extract vec<i32, 4> %s21, 0
+    %n489 = cne i32 %e21_0, -20
+    jnz %n489, @f489, @g489
+@f489:
+    ret i64 234
+@g489:
+    %e21_1 = extract vec<i32, 4> %s21, 1
+    %n490 = cne i32 %e21_1, 10
+    jnz %n490, @f490, @g490
+@f490:
+    ret i64 235
+@g490:
+    %e21_2 = extract vec<i32, 4> %s21, 2
+    %n491 = cne i32 %e21_2, 10
+    jnz %n491, @f491, @g491
+@f491:
+    ret i64 236
+@g491:
+    %e21_3 = extract vec<i32, 4> %s21, 3
+    %n492 = cne i32 %e21_3, 13
+    jnz %n492, @f492, @g492
+@f492:
+    ret i64 237
+@g492:
+    %a22_0 = splat vec<f32, 4> 0.0
+    %a22_1 = insert vec<f32, 4> %a22_0, 1.5, 0
+    %a22_2 = insert vec<f32, 4> %a22_1, 2.5, 1
+    %a22_3 = insert vec<f32, 4> %a22_2, 3.5, 2
+    %a22_4 = insert vec<f32, 4> %a22_3, 4.5, 3
+    %b22_0 = splat vec<f32, 4> 0.0
+    %b22_1 = insert vec<f32, 4> %b22_0, -7.25, 0
+    %b22_2 = insert vec<f32, 4> %b22_1, -8.25, 1
+    %b22_3 = insert vec<f32, 4> %b22_2, -9.25, 2
+    %b22_4 = insert vec<f32, 4> %b22_3, -10.25, 3
+    %s22 = shuffle vec<f32, 4> %a22_4, %b22_4, [5, 7, 6, 5]
+    %e22_0 = extract vec<f32, 4> %s22, 0
+    %n493 = cne f32 %e22_0, -8.25
+    jnz %n493, @f493, @g493
+@f493:
+    ret i64 238
+@g493:
+    %e22_1 = extract vec<f32, 4> %s22, 1
+    %n494 = cne f32 %e22_1, -10.25
+    jnz %n494, @f494, @g494
+@f494:
+    ret i64 239
+@g494:
+    %e22_2 = extract vec<f32, 4> %s22, 2
+    %n495 = cne f32 %e22_2, -9.25
+    jnz %n495, @f495, @g495
+@f495:
+    ret i64 240
+@g495:
+    %e22_3 = extract vec<f32, 4> %s22, 3
+    %n496 = cne f32 %e22_3, -8.25
+    jnz %n496, @f496, @g496
+@f496:
+    ret i64 241
+@g496:
+    %a23_0 = splat vec<i32, 4> 0
+    %a23_1 = insert vec<i32, 4> %a23_0, 10, 0
+    %a23_2 = insert vec<i32, 4> %a23_1, 11, 1
+    %a23_3 = insert vec<i32, 4> %a23_2, 12, 2
+    %a23_4 = insert vec<i32, 4> %a23_3, 13, 3
+    %b23_0 = splat vec<i32, 4> 0
+    %b23_1 = insert vec<i32, 4> %b23_0, -20, 0
+    %b23_2 = insert vec<i32, 4> %b23_1, -21, 1
+    %b23_3 = insert vec<i32, 4> %b23_2, -22, 2
+    %b23_4 = insert vec<i32, 4> %b23_3, -23, 3
+    %s23 = shuffle vec<i32, 4> %a23_4, %b23_4, [4, 0, 0, 6]
+    %e23_0 = extract vec<i32, 4> %s23, 0
+    %n497 = cne i32 %e23_0, -20
+    jnz %n497, @f497, @g497
+@f497:
+    ret i64 242
+@g497:
+    %e23_1 = extract vec<i32, 4> %s23, 1
+    %n498 = cne i32 %e23_1, 10
+    jnz %n498, @f498, @g498
+@f498:
+    ret i64 243
+@g498:
+    %e23_2 = extract vec<i32, 4> %s23, 2
+    %n499 = cne i32 %e23_2, 10
+    jnz %n499, @f499, @g499
+@f499:
+    ret i64 244
+@g499:
+    %e23_3 = extract vec<i32, 4> %s23, 3
+    %n500 = cne i32 %e23_3, -22
+    jnz %n500, @f500, @g500
+@f500:
+    ret i64 245
+@g500:
+    %a24_0 = splat vec<u32, 4> 0
+    %a24_1 = insert vec<u32, 4> %a24_0, 10, 0
+    %a24_2 = insert vec<u32, 4> %a24_1, 11, 1
+    %a24_3 = insert vec<u32, 4> %a24_2, 12, 2
+    %a24_4 = insert vec<u32, 4> %a24_3, 13, 3
+    %b24_0 = splat vec<u32, 4> 0
+    %b24_1 = insert vec<u32, 4> %b24_0, 900, 0
+    %b24_2 = insert vec<u32, 4> %b24_1, 901, 1
+    %b24_3 = insert vec<u32, 4> %b24_2, 902, 2
+    %b24_4 = insert vec<u32, 4> %b24_3, 903, 3
+    %s24 = shuffle vec<u32, 4> %a24_4, %b24_4, [6, 5, 5, 0]
+    %e24_0 = extract vec<u32, 4> %s24, 0
+    %n501 = cne u32 %e24_0, 902
+    jnz %n501, @f501, @g501
+@f501:
+    ret i64 246
+@g501:
+    %e24_1 = extract vec<u32, 4> %s24, 1
+    %n502 = cne u32 %e24_1, 901
+    jnz %n502, @f502, @g502
+@f502:
+    ret i64 247
+@g502:
+    %e24_2 = extract vec<u32, 4> %s24, 2
+    %n503 = cne u32 %e24_2, 901
+    jnz %n503, @f503, @g503
+@f503:
+    ret i64 248
+@g503:
+    %e24_3 = extract vec<u32, 4> %s24, 3
+    %n504 = cne u32 %e24_3, 10
+    jnz %n504, @f504, @g504
+@f504:
+    ret i64 249
+@g504:
+    ret i64 0
+}
+func i64 @batch6() {
+@entry:
+    %a0_0 = splat vec<u32, 4> 0
+    %a0_1 = insert vec<u32, 4> %a0_0, 10, 0
+    %a0_2 = insert vec<u32, 4> %a0_1, 11, 1
+    %a0_3 = insert vec<u32, 4> %a0_2, 12, 2
+    %a0_4 = insert vec<u32, 4> %a0_3, 13, 3
+    %b0_0 = splat vec<u32, 4> 0
+    %b0_1 = insert vec<u32, 4> %b0_0, 900, 0
+    %b0_2 = insert vec<u32, 4> %b0_1, 901, 1
+    %b0_3 = insert vec<u32, 4> %b0_2, 902, 2
+    %b0_4 = insert vec<u32, 4> %b0_3, 903, 3
+    %s0 = shuffle vec<u32, 4> %a0_4, %b0_4, [5, 6, 4, 6]
+    %e0_0 = extract vec<u32, 4> %s0, 0
+    %n505 = cne u32 %e0_0, 901
+    jnz %n505, @f505, @g505
+@f505:
+    ret i64 250
+@g505:
+    %e0_1 = extract vec<u32, 4> %s0, 1
+    %n506 = cne u32 %e0_1, 902
+    jnz %n506, @f506, @g506
+@f506:
+    ret i64 251
+@g506:
+    %e0_2 = extract vec<u32, 4> %s0, 2
+    %n507 = cne u32 %e0_2, 900
+    jnz %n507, @f507, @g507
+@f507:
+    ret i64 252
+@g507:
+    %e0_3 = extract vec<u32, 4> %s0, 3
+    %n508 = cne u32 %e0_3, 902
+    jnz %n508, @f508, @g508
+@f508:
+    ret i64 253
+@g508:
+    %a1_0 = splat vec<u32, 4> 0
+    %a1_1 = insert vec<u32, 4> %a1_0, 10, 0
+    %a1_2 = insert vec<u32, 4> %a1_1, 11, 1
+    %a1_3 = insert vec<u32, 4> %a1_2, 12, 2
+    %a1_4 = insert vec<u32, 4> %a1_3, 13, 3
+    %b1_0 = splat vec<u32, 4> 0
+    %b1_1 = insert vec<u32, 4> %b1_0, 900, 0
+    %b1_2 = insert vec<u32, 4> %b1_1, 901, 1
+    %b1_3 = insert vec<u32, 4> %b1_2, 902, 2
+    %b1_4 = insert vec<u32, 4> %b1_3, 903, 3
+    %s1 = shuffle vec<u32, 4> %a1_4, %b1_4, [3, 0, 7, 4]
+    %e1_0 = extract vec<u32, 4> %s1, 0
+    %n509 = cne u32 %e1_0, 13
+    jnz %n509, @f509, @g509
+@f509:
+    ret i64 254
+@g509:
+    %e1_1 = extract vec<u32, 4> %s1, 1
+    %n510 = cne u32 %e1_1, 10
+    jnz %n510, @f510, @g510
+@f510:
+    ret i64 255
+@g510:
+    %e1_2 = extract vec<u32, 4> %s1, 2
+    %n511 = cne u32 %e1_2, 903
+    jnz %n511, @f511, @g511
+@f511:
+    ret i64 1
+@g511:
+    %e1_3 = extract vec<u32, 4> %s1, 3
+    %n512 = cne u32 %e1_3, 900
+    jnz %n512, @f512, @g512
+@f512:
+    ret i64 2
+@g512:
+    %a2_0 = splat vec<u32, 4> 0
+    %a2_1 = insert vec<u32, 4> %a2_0, 10, 0
+    %a2_2 = insert vec<u32, 4> %a2_1, 11, 1
+    %a2_3 = insert vec<u32, 4> %a2_2, 12, 2
+    %a2_4 = insert vec<u32, 4> %a2_3, 13, 3
+    %b2_0 = splat vec<u32, 4> 0
+    %b2_1 = insert vec<u32, 4> %b2_0, 900, 0
+    %b2_2 = insert vec<u32, 4> %b2_1, 901, 1
+    %b2_3 = insert vec<u32, 4> %b2_2, 902, 2
+    %b2_4 = insert vec<u32, 4> %b2_3, 903, 3
+    %s2 = shuffle vec<u32, 4> %a2_4, %b2_4, [3, 6, 0, 7]
+    %e2_0 = extract vec<u32, 4> %s2, 0
+    %n513 = cne u32 %e2_0, 13
+    jnz %n513, @f513, @g513
+@f513:
+    ret i64 3
+@g513:
+    %e2_1 = extract vec<u32, 4> %s2, 1
+    %n514 = cne u32 %e2_1, 902
+    jnz %n514, @f514, @g514
+@f514:
+    ret i64 4
+@g514:
+    %e2_2 = extract vec<u32, 4> %s2, 2
+    %n515 = cne u32 %e2_2, 10
+    jnz %n515, @f515, @g515
+@f515:
+    ret i64 5
+@g515:
+    %e2_3 = extract vec<u32, 4> %s2, 3
+    %n516 = cne u32 %e2_3, 903
+    jnz %n516, @f516, @g516
+@f516:
+    ret i64 6
+@g516:
+    %a3_0 = splat vec<f32, 4> 0.0
+    %a3_1 = insert vec<f32, 4> %a3_0, 1.5, 0
+    %a3_2 = insert vec<f32, 4> %a3_1, 2.5, 1
+    %a3_3 = insert vec<f32, 4> %a3_2, 3.5, 2
+    %a3_4 = insert vec<f32, 4> %a3_3, 4.5, 3
+    %b3_0 = splat vec<f32, 4> 0.0
+    %b3_1 = insert vec<f32, 4> %b3_0, -7.25, 0
+    %b3_2 = insert vec<f32, 4> %b3_1, -8.25, 1
+    %b3_3 = insert vec<f32, 4> %b3_2, -9.25, 2
+    %b3_4 = insert vec<f32, 4> %b3_3, -10.25, 3
+    %s3 = shuffle vec<f32, 4> %a3_4, %b3_4, [2, 5, 5, 1]
+    %e3_0 = extract vec<f32, 4> %s3, 0
+    %n517 = cne f32 %e3_0, 3.5
+    jnz %n517, @f517, @g517
+@f517:
+    ret i64 7
+@g517:
+    %e3_1 = extract vec<f32, 4> %s3, 1
+    %n518 = cne f32 %e3_1, -8.25
+    jnz %n518, @f518, @g518
+@f518:
+    ret i64 8
+@g518:
+    %e3_2 = extract vec<f32, 4> %s3, 2
+    %n519 = cne f32 %e3_2, -8.25
+    jnz %n519, @f519, @g519
+@f519:
+    ret i64 9
+@g519:
+    %e3_3 = extract vec<f32, 4> %s3, 3
+    %n520 = cne f32 %e3_3, 2.5
+    jnz %n520, @f520, @g520
+@f520:
+    ret i64 10
+@g520:
+    %a4_0 = splat vec<f32, 4> 0.0
+    %a4_1 = insert vec<f32, 4> %a4_0, 1.5, 0
+    %a4_2 = insert vec<f32, 4> %a4_1, 2.5, 1
+    %a4_3 = insert vec<f32, 4> %a4_2, 3.5, 2
+    %a4_4 = insert vec<f32, 4> %a4_3, 4.5, 3
+    %b4_0 = splat vec<f32, 4> 0.0
+    %b4_1 = insert vec<f32, 4> %b4_0, -7.25, 0
+    %b4_2 = insert vec<f32, 4> %b4_1, -8.25, 1
+    %b4_3 = insert vec<f32, 4> %b4_2, -9.25, 2
+    %b4_4 = insert vec<f32, 4> %b4_3, -10.25, 3
+    %s4 = shuffle vec<f32, 4> %a4_4, %b4_4, [2, 4, 4, 5]
+    %e4_0 = extract vec<f32, 4> %s4, 0
+    %n521 = cne f32 %e4_0, 3.5
+    jnz %n521, @f521, @g521
+@f521:
+    ret i64 11
+@g521:
+    %e4_1 = extract vec<f32, 4> %s4, 1
+    %n522 = cne f32 %e4_1, -7.25
+    jnz %n522, @f522, @g522
+@f522:
+    ret i64 12
+@g522:
+    %e4_2 = extract vec<f32, 4> %s4, 2
+    %n523 = cne f32 %e4_2, -7.25
+    jnz %n523, @f523, @g523
+@f523:
+    ret i64 13
+@g523:
+    %e4_3 = extract vec<f32, 4> %s4, 3
+    %n524 = cne f32 %e4_3, -8.25
+    jnz %n524, @f524, @g524
+@f524:
+    ret i64 14
+@g524:
+    %a5_0 = splat vec<i32, 4> 0
+    %a5_1 = insert vec<i32, 4> %a5_0, 10, 0
+    %a5_2 = insert vec<i32, 4> %a5_1, 11, 1
+    %a5_3 = insert vec<i32, 4> %a5_2, 12, 2
+    %a5_4 = insert vec<i32, 4> %a5_3, 13, 3
+    %b5_0 = splat vec<i32, 4> 0
+    %b5_1 = insert vec<i32, 4> %b5_0, -20, 0
+    %b5_2 = insert vec<i32, 4> %b5_1, -21, 1
+    %b5_3 = insert vec<i32, 4> %b5_2, -22, 2
+    %b5_4 = insert vec<i32, 4> %b5_3, -23, 3
+    %s5 = shuffle vec<i32, 4> %a5_4, %b5_4, [5, 6, 4, 0]
+    %e5_0 = extract vec<i32, 4> %s5, 0
+    %n525 = cne i32 %e5_0, -21
+    jnz %n525, @f525, @g525
+@f525:
+    ret i64 15
+@g525:
+    %e5_1 = extract vec<i32, 4> %s5, 1
+    %n526 = cne i32 %e5_1, -22
+    jnz %n526, @f526, @g526
+@f526:
+    ret i64 16
+@g526:
+    %e5_2 = extract vec<i32, 4> %s5, 2
+    %n527 = cne i32 %e5_2, -20
+    jnz %n527, @f527, @g527
+@f527:
+    ret i64 17
+@g527:
+    %e5_3 = extract vec<i32, 4> %s5, 3
+    %n528 = cne i32 %e5_3, 10
+    jnz %n528, @f528, @g528
+@f528:
+    ret i64 18
+@g528:
+    %a6_0 = splat vec<f32, 4> 0.0
+    %a6_1 = insert vec<f32, 4> %a6_0, 1.5, 0
+    %a6_2 = insert vec<f32, 4> %a6_1, 2.5, 1
+    %a6_3 = insert vec<f32, 4> %a6_2, 3.5, 2
+    %a6_4 = insert vec<f32, 4> %a6_3, 4.5, 3
+    %b6_0 = splat vec<f32, 4> 0.0
+    %b6_1 = insert vec<f32, 4> %b6_0, -7.25, 0
+    %b6_2 = insert vec<f32, 4> %b6_1, -8.25, 1
+    %b6_3 = insert vec<f32, 4> %b6_2, -9.25, 2
+    %b6_4 = insert vec<f32, 4> %b6_3, -10.25, 3
+    %s6 = shuffle vec<f32, 4> %a6_4, %b6_4, [0, 1, 2, 5]
+    %e6_0 = extract vec<f32, 4> %s6, 0
+    %n529 = cne f32 %e6_0, 1.5
+    jnz %n529, @f529, @g529
+@f529:
+    ret i64 19
+@g529:
+    %e6_1 = extract vec<f32, 4> %s6, 1
+    %n530 = cne f32 %e6_1, 2.5
+    jnz %n530, @f530, @g530
+@f530:
+    ret i64 20
+@g530:
+    %e6_2 = extract vec<f32, 4> %s6, 2
+    %n531 = cne f32 %e6_2, 3.5
+    jnz %n531, @f531, @g531
+@f531:
+    ret i64 21
+@g531:
+    %e6_3 = extract vec<f32, 4> %s6, 3
+    %n532 = cne f32 %e6_3, -8.25
+    jnz %n532, @f532, @g532
+@f532:
+    ret i64 22
+@g532:
+    %a7_0 = splat vec<i32, 4> 0
+    %a7_1 = insert vec<i32, 4> %a7_0, 10, 0
+    %a7_2 = insert vec<i32, 4> %a7_1, 11, 1
+    %a7_3 = insert vec<i32, 4> %a7_2, 12, 2
+    %a7_4 = insert vec<i32, 4> %a7_3, 13, 3
+    %b7_0 = splat vec<i32, 4> 0
+    %b7_1 = insert vec<i32, 4> %b7_0, -20, 0
+    %b7_2 = insert vec<i32, 4> %b7_1, -21, 1
+    %b7_3 = insert vec<i32, 4> %b7_2, -22, 2
+    %b7_4 = insert vec<i32, 4> %b7_3, -23, 3
+    %s7 = shuffle vec<i32, 4> %a7_4, %b7_4, [2, 7, 1, 3]
+    %e7_0 = extract vec<i32, 4> %s7, 0
+    %n533 = cne i32 %e7_0, 12
+    jnz %n533, @f533, @g533
+@f533:
+    ret i64 23
+@g533:
+    %e7_1 = extract vec<i32, 4> %s7, 1
+    %n534 = cne i32 %e7_1, -23
+    jnz %n534, @f534, @g534
+@f534:
+    ret i64 24
+@g534:
+    %e7_2 = extract vec<i32, 4> %s7, 2
+    %n535 = cne i32 %e7_2, 11
+    jnz %n535, @f535, @g535
+@f535:
+    ret i64 25
+@g535:
+    %e7_3 = extract vec<i32, 4> %s7, 3
+    %n536 = cne i32 %e7_3, 13
+    jnz %n536, @f536, @g536
+@f536:
+    ret i64 26
+@g536:
+    %a8_0 = splat vec<f32, 4> 0.0
+    %a8_1 = insert vec<f32, 4> %a8_0, 1.5, 0
+    %a8_2 = insert vec<f32, 4> %a8_1, 2.5, 1
+    %a8_3 = insert vec<f32, 4> %a8_2, 3.5, 2
+    %a8_4 = insert vec<f32, 4> %a8_3, 4.5, 3
+    %b8_0 = splat vec<f32, 4> 0.0
+    %b8_1 = insert vec<f32, 4> %b8_0, -7.25, 0
+    %b8_2 = insert vec<f32, 4> %b8_1, -8.25, 1
+    %b8_3 = insert vec<f32, 4> %b8_2, -9.25, 2
+    %b8_4 = insert vec<f32, 4> %b8_3, -10.25, 3
+    %s8 = shuffle vec<f32, 4> %a8_4, %b8_4, [4, 7, 2, 7]
+    %e8_0 = extract vec<f32, 4> %s8, 0
+    %n537 = cne f32 %e8_0, -7.25
+    jnz %n537, @f537, @g537
+@f537:
+    ret i64 27
+@g537:
+    %e8_1 = extract vec<f32, 4> %s8, 1
+    %n538 = cne f32 %e8_1, -10.25
+    jnz %n538, @f538, @g538
+@f538:
+    ret i64 28
+@g538:
+    %e8_2 = extract vec<f32, 4> %s8, 2
+    %n539 = cne f32 %e8_2, 3.5
+    jnz %n539, @f539, @g539
+@f539:
+    ret i64 29
+@g539:
+    %e8_3 = extract vec<f32, 4> %s8, 3
+    %n540 = cne f32 %e8_3, -10.25
+    jnz %n540, @f540, @g540
+@f540:
+    ret i64 30
+@g540:
+    %a9_0 = splat vec<f32, 4> 0.0
+    %a9_1 = insert vec<f32, 4> %a9_0, 1.5, 0
+    %a9_2 = insert vec<f32, 4> %a9_1, 2.5, 1
+    %a9_3 = insert vec<f32, 4> %a9_2, 3.5, 2
+    %a9_4 = insert vec<f32, 4> %a9_3, 4.5, 3
+    %b9_0 = splat vec<f32, 4> 0.0
+    %b9_1 = insert vec<f32, 4> %b9_0, -7.25, 0
+    %b9_2 = insert vec<f32, 4> %b9_1, -8.25, 1
+    %b9_3 = insert vec<f32, 4> %b9_2, -9.25, 2
+    %b9_4 = insert vec<f32, 4> %b9_3, -10.25, 3
+    %s9 = shuffle vec<f32, 4> %a9_4, %b9_4, [1, 1, 5, 3]
+    %e9_0 = extract vec<f32, 4> %s9, 0
+    %n541 = cne f32 %e9_0, 2.5
+    jnz %n541, @f541, @g541
+@f541:
+    ret i64 31
+@g541:
+    %e9_1 = extract vec<f32, 4> %s9, 1
+    %n542 = cne f32 %e9_1, 2.5
+    jnz %n542, @f542, @g542
+@f542:
+    ret i64 32
+@g542:
+    %e9_2 = extract vec<f32, 4> %s9, 2
+    %n543 = cne f32 %e9_2, -8.25
+    jnz %n543, @f543, @g543
+@f543:
+    ret i64 33
+@g543:
+    %e9_3 = extract vec<f32, 4> %s9, 3
+    %n544 = cne f32 %e9_3, 4.5
+    jnz %n544, @f544, @g544
+@f544:
+    ret i64 34
+@g544:
+    %a10_0 = splat vec<f32, 4> 0.0
+    %a10_1 = insert vec<f32, 4> %a10_0, 1.5, 0
+    %a10_2 = insert vec<f32, 4> %a10_1, 2.5, 1
+    %a10_3 = insert vec<f32, 4> %a10_2, 3.5, 2
+    %a10_4 = insert vec<f32, 4> %a10_3, 4.5, 3
+    %b10_0 = splat vec<f32, 4> 0.0
+    %b10_1 = insert vec<f32, 4> %b10_0, -7.25, 0
+    %b10_2 = insert vec<f32, 4> %b10_1, -8.25, 1
+    %b10_3 = insert vec<f32, 4> %b10_2, -9.25, 2
+    %b10_4 = insert vec<f32, 4> %b10_3, -10.25, 3
+    %s10 = shuffle vec<f32, 4> %a10_4, %b10_4, [5, 2, 5, 6]
+    %e10_0 = extract vec<f32, 4> %s10, 0
+    %n545 = cne f32 %e10_0, -8.25
+    jnz %n545, @f545, @g545
+@f545:
+    ret i64 35
+@g545:
+    %e10_1 = extract vec<f32, 4> %s10, 1
+    %n546 = cne f32 %e10_1, 3.5
+    jnz %n546, @f546, @g546
+@f546:
+    ret i64 36
+@g546:
+    %e10_2 = extract vec<f32, 4> %s10, 2
+    %n547 = cne f32 %e10_2, -8.25
+    jnz %n547, @f547, @g547
+@f547:
+    ret i64 37
+@g547:
+    %e10_3 = extract vec<f32, 4> %s10, 3
+    %n548 = cne f32 %e10_3, -9.25
+    jnz %n548, @f548, @g548
+@f548:
+    ret i64 38
+@g548:
+    %a11_0 = splat vec<i32, 4> 0
+    %a11_1 = insert vec<i32, 4> %a11_0, 10, 0
+    %a11_2 = insert vec<i32, 4> %a11_1, 11, 1
+    %a11_3 = insert vec<i32, 4> %a11_2, 12, 2
+    %a11_4 = insert vec<i32, 4> %a11_3, 13, 3
+    %b11_0 = splat vec<i32, 4> 0
+    %b11_1 = insert vec<i32, 4> %b11_0, -20, 0
+    %b11_2 = insert vec<i32, 4> %b11_1, -21, 1
+    %b11_3 = insert vec<i32, 4> %b11_2, -22, 2
+    %b11_4 = insert vec<i32, 4> %b11_3, -23, 3
+    %s11 = shuffle vec<i32, 4> %a11_4, %b11_4, [5, 2, 1, 4]
+    %e11_0 = extract vec<i32, 4> %s11, 0
+    %n549 = cne i32 %e11_0, -21
+    jnz %n549, @f549, @g549
+@f549:
+    ret i64 39
+@g549:
+    %e11_1 = extract vec<i32, 4> %s11, 1
+    %n550 = cne i32 %e11_1, 12
+    jnz %n550, @f550, @g550
+@f550:
+    ret i64 40
+@g550:
+    %e11_2 = extract vec<i32, 4> %s11, 2
+    %n551 = cne i32 %e11_2, 11
+    jnz %n551, @f551, @g551
+@f551:
+    ret i64 41
+@g551:
+    %e11_3 = extract vec<i32, 4> %s11, 3
+    %n552 = cne i32 %e11_3, -20
+    jnz %n552, @f552, @g552
+@f552:
+    ret i64 42
+@g552:
+    %a12_0 = splat vec<f32, 4> 0.0
+    %a12_1 = insert vec<f32, 4> %a12_0, 1.5, 0
+    %a12_2 = insert vec<f32, 4> %a12_1, 2.5, 1
+    %a12_3 = insert vec<f32, 4> %a12_2, 3.5, 2
+    %a12_4 = insert vec<f32, 4> %a12_3, 4.5, 3
+    %b12_0 = splat vec<f32, 4> 0.0
+    %b12_1 = insert vec<f32, 4> %b12_0, -7.25, 0
+    %b12_2 = insert vec<f32, 4> %b12_1, -8.25, 1
+    %b12_3 = insert vec<f32, 4> %b12_2, -9.25, 2
+    %b12_4 = insert vec<f32, 4> %b12_3, -10.25, 3
+    %s12 = shuffle vec<f32, 4> %a12_4, %b12_4, [4, 6, 3, 4]
+    %e12_0 = extract vec<f32, 4> %s12, 0
+    %n553 = cne f32 %e12_0, -7.25
+    jnz %n553, @f553, @g553
+@f553:
+    ret i64 43
+@g553:
+    %e12_1 = extract vec<f32, 4> %s12, 1
+    %n554 = cne f32 %e12_1, -9.25
+    jnz %n554, @f554, @g554
+@f554:
+    ret i64 44
+@g554:
+    %e12_2 = extract vec<f32, 4> %s12, 2
+    %n555 = cne f32 %e12_2, 4.5
+    jnz %n555, @f555, @g555
+@f555:
+    ret i64 45
+@g555:
+    %e12_3 = extract vec<f32, 4> %s12, 3
+    %n556 = cne f32 %e12_3, -7.25
+    jnz %n556, @f556, @g556
+@f556:
+    ret i64 46
+@g556:
+    %a13_0 = splat vec<f32, 4> 0.0
+    %a13_1 = insert vec<f32, 4> %a13_0, 1.5, 0
+    %a13_2 = insert vec<f32, 4> %a13_1, 2.5, 1
+    %a13_3 = insert vec<f32, 4> %a13_2, 3.5, 2
+    %a13_4 = insert vec<f32, 4> %a13_3, 4.5, 3
+    %b13_0 = splat vec<f32, 4> 0.0
+    %b13_1 = insert vec<f32, 4> %b13_0, -7.25, 0
+    %b13_2 = insert vec<f32, 4> %b13_1, -8.25, 1
+    %b13_3 = insert vec<f32, 4> %b13_2, -9.25, 2
+    %b13_4 = insert vec<f32, 4> %b13_3, -10.25, 3
+    %s13 = shuffle vec<f32, 4> %a13_4, %b13_4, [0, 0, 7, 2]
+    %e13_0 = extract vec<f32, 4> %s13, 0
+    %n557 = cne f32 %e13_0, 1.5
+    jnz %n557, @f557, @g557
+@f557:
+    ret i64 47
+@g557:
+    %e13_1 = extract vec<f32, 4> %s13, 1
+    %n558 = cne f32 %e13_1, 1.5
+    jnz %n558, @f558, @g558
+@f558:
+    ret i64 48
+@g558:
+    %e13_2 = extract vec<f32, 4> %s13, 2
+    %n559 = cne f32 %e13_2, -10.25
+    jnz %n559, @f559, @g559
+@f559:
+    ret i64 49
+@g559:
+    %e13_3 = extract vec<f32, 4> %s13, 3
+    %n560 = cne f32 %e13_3, 3.5
+    jnz %n560, @f560, @g560
+@f560:
+    ret i64 50
+@g560:
+    %a14_0 = splat vec<i32, 4> 0
+    %a14_1 = insert vec<i32, 4> %a14_0, 10, 0
+    %a14_2 = insert vec<i32, 4> %a14_1, 11, 1
+    %a14_3 = insert vec<i32, 4> %a14_2, 12, 2
+    %a14_4 = insert vec<i32, 4> %a14_3, 13, 3
+    %b14_0 = splat vec<i32, 4> 0
+    %b14_1 = insert vec<i32, 4> %b14_0, -20, 0
+    %b14_2 = insert vec<i32, 4> %b14_1, -21, 1
+    %b14_3 = insert vec<i32, 4> %b14_2, -22, 2
+    %b14_4 = insert vec<i32, 4> %b14_3, -23, 3
+    %s14 = shuffle vec<i32, 4> %a14_4, %b14_4, [3, 6, 0, 4]
+    %e14_0 = extract vec<i32, 4> %s14, 0
+    %n561 = cne i32 %e14_0, 13
+    jnz %n561, @f561, @g561
+@f561:
+    ret i64 51
+@g561:
+    %e14_1 = extract vec<i32, 4> %s14, 1
+    %n562 = cne i32 %e14_1, -22
+    jnz %n562, @f562, @g562
+@f562:
+    ret i64 52
+@g562:
+    %e14_2 = extract vec<i32, 4> %s14, 2
+    %n563 = cne i32 %e14_2, 10
+    jnz %n563, @f563, @g563
+@f563:
+    ret i64 53
+@g563:
+    %e14_3 = extract vec<i32, 4> %s14, 3
+    %n564 = cne i32 %e14_3, -20
+    jnz %n564, @f564, @g564
+@f564:
+    ret i64 54
+@g564:
+    %a15_0 = splat vec<i32, 4> 0
+    %a15_1 = insert vec<i32, 4> %a15_0, 10, 0
+    %a15_2 = insert vec<i32, 4> %a15_1, 11, 1
+    %a15_3 = insert vec<i32, 4> %a15_2, 12, 2
+    %a15_4 = insert vec<i32, 4> %a15_3, 13, 3
+    %b15_0 = splat vec<i32, 4> 0
+    %b15_1 = insert vec<i32, 4> %b15_0, -20, 0
+    %b15_2 = insert vec<i32, 4> %b15_1, -21, 1
+    %b15_3 = insert vec<i32, 4> %b15_2, -22, 2
+    %b15_4 = insert vec<i32, 4> %b15_3, -23, 3
+    %s15 = shuffle vec<i32, 4> %a15_4, %b15_4, [0, 3, 1, 0]
+    %e15_0 = extract vec<i32, 4> %s15, 0
+    %n565 = cne i32 %e15_0, 10
+    jnz %n565, @f565, @g565
+@f565:
+    ret i64 55
+@g565:
+    %e15_1 = extract vec<i32, 4> %s15, 1
+    %n566 = cne i32 %e15_1, 13
+    jnz %n566, @f566, @g566
+@f566:
+    ret i64 56
+@g566:
+    %e15_2 = extract vec<i32, 4> %s15, 2
+    %n567 = cne i32 %e15_2, 11
+    jnz %n567, @f567, @g567
+@f567:
+    ret i64 57
+@g567:
+    %e15_3 = extract vec<i32, 4> %s15, 3
+    %n568 = cne i32 %e15_3, 10
+    jnz %n568, @f568, @g568
+@f568:
+    ret i64 58
+@g568:
+    %a16_0 = splat vec<f32, 4> 0.0
+    %a16_1 = insert vec<f32, 4> %a16_0, 1.5, 0
+    %a16_2 = insert vec<f32, 4> %a16_1, 2.5, 1
+    %a16_3 = insert vec<f32, 4> %a16_2, 3.5, 2
+    %a16_4 = insert vec<f32, 4> %a16_3, 4.5, 3
+    %b16_0 = splat vec<f32, 4> 0.0
+    %b16_1 = insert vec<f32, 4> %b16_0, -7.25, 0
+    %b16_2 = insert vec<f32, 4> %b16_1, -8.25, 1
+    %b16_3 = insert vec<f32, 4> %b16_2, -9.25, 2
+    %b16_4 = insert vec<f32, 4> %b16_3, -10.25, 3
+    %s16 = shuffle vec<f32, 4> %a16_4, %b16_4, [3, 0, 0, 7]
+    %e16_0 = extract vec<f32, 4> %s16, 0
+    %n569 = cne f32 %e16_0, 4.5
+    jnz %n569, @f569, @g569
+@f569:
+    ret i64 59
+@g569:
+    %e16_1 = extract vec<f32, 4> %s16, 1
+    %n570 = cne f32 %e16_1, 1.5
+    jnz %n570, @f570, @g570
+@f570:
+    ret i64 60
+@g570:
+    %e16_2 = extract vec<f32, 4> %s16, 2
+    %n571 = cne f32 %e16_2, 1.5
+    jnz %n571, @f571, @g571
+@f571:
+    ret i64 61
+@g571:
+    %e16_3 = extract vec<f32, 4> %s16, 3
+    %n572 = cne f32 %e16_3, -10.25
+    jnz %n572, @f572, @g572
+@f572:
+    ret i64 62
+@g572:
+    %a17_0 = splat vec<u32, 4> 0
+    %a17_1 = insert vec<u32, 4> %a17_0, 10, 0
+    %a17_2 = insert vec<u32, 4> %a17_1, 11, 1
+    %a17_3 = insert vec<u32, 4> %a17_2, 12, 2
+    %a17_4 = insert vec<u32, 4> %a17_3, 13, 3
+    %b17_0 = splat vec<u32, 4> 0
+    %b17_1 = insert vec<u32, 4> %b17_0, 900, 0
+    %b17_2 = insert vec<u32, 4> %b17_1, 901, 1
+    %b17_3 = insert vec<u32, 4> %b17_2, 902, 2
+    %b17_4 = insert vec<u32, 4> %b17_3, 903, 3
+    %s17 = shuffle vec<u32, 4> %a17_4, %b17_4, [1, 4, 3, 7]
+    %e17_0 = extract vec<u32, 4> %s17, 0
+    %n573 = cne u32 %e17_0, 11
+    jnz %n573, @f573, @g573
+@f573:
+    ret i64 63
+@g573:
+    %e17_1 = extract vec<u32, 4> %s17, 1
+    %n574 = cne u32 %e17_1, 900
+    jnz %n574, @f574, @g574
+@f574:
+    ret i64 64
+@g574:
+    %e17_2 = extract vec<u32, 4> %s17, 2
+    %n575 = cne u32 %e17_2, 13
+    jnz %n575, @f575, @g575
+@f575:
+    ret i64 65
+@g575:
+    %e17_3 = extract vec<u32, 4> %s17, 3
+    %n576 = cne u32 %e17_3, 903
+    jnz %n576, @f576, @g576
+@f576:
+    ret i64 66
+@g576:
+    %a18_0 = splat vec<u32, 4> 0
+    %a18_1 = insert vec<u32, 4> %a18_0, 10, 0
+    %a18_2 = insert vec<u32, 4> %a18_1, 11, 1
+    %a18_3 = insert vec<u32, 4> %a18_2, 12, 2
+    %a18_4 = insert vec<u32, 4> %a18_3, 13, 3
+    %b18_0 = splat vec<u32, 4> 0
+    %b18_1 = insert vec<u32, 4> %b18_0, 900, 0
+    %b18_2 = insert vec<u32, 4> %b18_1, 901, 1
+    %b18_3 = insert vec<u32, 4> %b18_2, 902, 2
+    %b18_4 = insert vec<u32, 4> %b18_3, 903, 3
+    %s18 = shuffle vec<u32, 4> %a18_4, %b18_4, [3, 0, 2, 3]
+    %e18_0 = extract vec<u32, 4> %s18, 0
+    %n577 = cne u32 %e18_0, 13
+    jnz %n577, @f577, @g577
+@f577:
+    ret i64 67
+@g577:
+    %e18_1 = extract vec<u32, 4> %s18, 1
+    %n578 = cne u32 %e18_1, 10
+    jnz %n578, @f578, @g578
+@f578:
+    ret i64 68
+@g578:
+    %e18_2 = extract vec<u32, 4> %s18, 2
+    %n579 = cne u32 %e18_2, 12
+    jnz %n579, @f579, @g579
+@f579:
+    ret i64 69
+@g579:
+    %e18_3 = extract vec<u32, 4> %s18, 3
+    %n580 = cne u32 %e18_3, 13
+    jnz %n580, @f580, @g580
+@f580:
+    ret i64 70
+@g580:
+    %a19_0 = splat vec<u32, 4> 0
+    %a19_1 = insert vec<u32, 4> %a19_0, 10, 0
+    %a19_2 = insert vec<u32, 4> %a19_1, 11, 1
+    %a19_3 = insert vec<u32, 4> %a19_2, 12, 2
+    %a19_4 = insert vec<u32, 4> %a19_3, 13, 3
+    %b19_0 = splat vec<u32, 4> 0
+    %b19_1 = insert vec<u32, 4> %b19_0, 900, 0
+    %b19_2 = insert vec<u32, 4> %b19_1, 901, 1
+    %b19_3 = insert vec<u32, 4> %b19_2, 902, 2
+    %b19_4 = insert vec<u32, 4> %b19_3, 903, 3
+    %s19 = shuffle vec<u32, 4> %a19_4, %b19_4, [6, 4, 1, 5]
+    %e19_0 = extract vec<u32, 4> %s19, 0
+    %n581 = cne u32 %e19_0, 902
+    jnz %n581, @f581, @g581
+@f581:
+    ret i64 71
+@g581:
+    %e19_1 = extract vec<u32, 4> %s19, 1
+    %n582 = cne u32 %e19_1, 900
+    jnz %n582, @f582, @g582
+@f582:
+    ret i64 72
+@g582:
+    %e19_2 = extract vec<u32, 4> %s19, 2
+    %n583 = cne u32 %e19_2, 11
+    jnz %n583, @f583, @g583
+@f583:
+    ret i64 73
+@g583:
+    %e19_3 = extract vec<u32, 4> %s19, 3
+    %n584 = cne u32 %e19_3, 901
+    jnz %n584, @f584, @g584
+@f584:
+    ret i64 74
+@g584:
+    %a20_0 = splat vec<i32, 4> 0
+    %a20_1 = insert vec<i32, 4> %a20_0, 10, 0
+    %a20_2 = insert vec<i32, 4> %a20_1, 11, 1
+    %a20_3 = insert vec<i32, 4> %a20_2, 12, 2
+    %a20_4 = insert vec<i32, 4> %a20_3, 13, 3
+    %b20_0 = splat vec<i32, 4> 0
+    %b20_1 = insert vec<i32, 4> %b20_0, -20, 0
+    %b20_2 = insert vec<i32, 4> %b20_1, -21, 1
+    %b20_3 = insert vec<i32, 4> %b20_2, -22, 2
+    %b20_4 = insert vec<i32, 4> %b20_3, -23, 3
+    %s20 = shuffle vec<i32, 4> %a20_4, %b20_4, [6, 6, 7, 3]
+    %e20_0 = extract vec<i32, 4> %s20, 0
+    %n585 = cne i32 %e20_0, -22
+    jnz %n585, @f585, @g585
+@f585:
+    ret i64 75
+@g585:
+    %e20_1 = extract vec<i32, 4> %s20, 1
+    %n586 = cne i32 %e20_1, -22
+    jnz %n586, @f586, @g586
+@f586:
+    ret i64 76
+@g586:
+    %e20_2 = extract vec<i32, 4> %s20, 2
+    %n587 = cne i32 %e20_2, -23
+    jnz %n587, @f587, @g587
+@f587:
+    ret i64 77
+@g587:
+    %e20_3 = extract vec<i32, 4> %s20, 3
+    %n588 = cne i32 %e20_3, 13
+    jnz %n588, @f588, @g588
+@f588:
+    ret i64 78
+@g588:
+    %a21_0 = splat vec<f32, 4> 0.0
+    %a21_1 = insert vec<f32, 4> %a21_0, 1.5, 0
+    %a21_2 = insert vec<f32, 4> %a21_1, 2.5, 1
+    %a21_3 = insert vec<f32, 4> %a21_2, 3.5, 2
+    %a21_4 = insert vec<f32, 4> %a21_3, 4.5, 3
+    %b21_0 = splat vec<f32, 4> 0.0
+    %b21_1 = insert vec<f32, 4> %b21_0, -7.25, 0
+    %b21_2 = insert vec<f32, 4> %b21_1, -8.25, 1
+    %b21_3 = insert vec<f32, 4> %b21_2, -9.25, 2
+    %b21_4 = insert vec<f32, 4> %b21_3, -10.25, 3
+    %s21 = shuffle vec<f32, 4> %a21_4, %b21_4, [2, 5, 2, 7]
+    %e21_0 = extract vec<f32, 4> %s21, 0
+    %n589 = cne f32 %e21_0, 3.5
+    jnz %n589, @f589, @g589
+@f589:
+    ret i64 79
+@g589:
+    %e21_1 = extract vec<f32, 4> %s21, 1
+    %n590 = cne f32 %e21_1, -8.25
+    jnz %n590, @f590, @g590
+@f590:
+    ret i64 80
+@g590:
+    %e21_2 = extract vec<f32, 4> %s21, 2
+    %n591 = cne f32 %e21_2, 3.5
+    jnz %n591, @f591, @g591
+@f591:
+    ret i64 81
+@g591:
+    %e21_3 = extract vec<f32, 4> %s21, 3
+    %n592 = cne f32 %e21_3, -10.25
+    jnz %n592, @f592, @g592
+@f592:
+    ret i64 82
+@g592:
+    %a22_0 = splat vec<i32, 4> 0
+    %a22_1 = insert vec<i32, 4> %a22_0, 10, 0
+    %a22_2 = insert vec<i32, 4> %a22_1, 11, 1
+    %a22_3 = insert vec<i32, 4> %a22_2, 12, 2
+    %a22_4 = insert vec<i32, 4> %a22_3, 13, 3
+    %b22_0 = splat vec<i32, 4> 0
+    %b22_1 = insert vec<i32, 4> %b22_0, -20, 0
+    %b22_2 = insert vec<i32, 4> %b22_1, -21, 1
+    %b22_3 = insert vec<i32, 4> %b22_2, -22, 2
+    %b22_4 = insert vec<i32, 4> %b22_3, -23, 3
+    %s22 = shuffle vec<i32, 4> %a22_4, %b22_4, [3, 3, 6, 0]
+    %e22_0 = extract vec<i32, 4> %s22, 0
+    %n593 = cne i32 %e22_0, 13
+    jnz %n593, @f593, @g593
+@f593:
+    ret i64 83
+@g593:
+    %e22_1 = extract vec<i32, 4> %s22, 1
+    %n594 = cne i32 %e22_1, 13
+    jnz %n594, @f594, @g594
+@f594:
+    ret i64 84
+@g594:
+    %e22_2 = extract vec<i32, 4> %s22, 2
+    %n595 = cne i32 %e22_2, -22
+    jnz %n595, @f595, @g595
+@f595:
+    ret i64 85
+@g595:
+    %e22_3 = extract vec<i32, 4> %s22, 3
+    %n596 = cne i32 %e22_3, 10
+    jnz %n596, @f596, @g596
+@f596:
+    ret i64 86
+@g596:
+    %a23_0 = splat vec<f32, 4> 0.0
+    %a23_1 = insert vec<f32, 4> %a23_0, 1.5, 0
+    %a23_2 = insert vec<f32, 4> %a23_1, 2.5, 1
+    %a23_3 = insert vec<f32, 4> %a23_2, 3.5, 2
+    %a23_4 = insert vec<f32, 4> %a23_3, 4.5, 3
+    %b23_0 = splat vec<f32, 4> 0.0
+    %b23_1 = insert vec<f32, 4> %b23_0, -7.25, 0
+    %b23_2 = insert vec<f32, 4> %b23_1, -8.25, 1
+    %b23_3 = insert vec<f32, 4> %b23_2, -9.25, 2
+    %b23_4 = insert vec<f32, 4> %b23_3, -10.25, 3
+    %s23 = shuffle vec<f32, 4> %a23_4, %b23_4, [4, 3, 5, 4]
+    %e23_0 = extract vec<f32, 4> %s23, 0
+    %n597 = cne f32 %e23_0, -7.25
+    jnz %n597, @f597, @g597
+@f597:
+    ret i64 87
+@g597:
+    %e23_1 = extract vec<f32, 4> %s23, 1
+    %n598 = cne f32 %e23_1, 4.5
+    jnz %n598, @f598, @g598
+@f598:
+    ret i64 88
+@g598:
+    %e23_2 = extract vec<f32, 4> %s23, 2
+    %n599 = cne f32 %e23_2, -8.25
+    jnz %n599, @f599, @g599
+@f599:
+    ret i64 89
+@g599:
+    %e23_3 = extract vec<f32, 4> %s23, 3
+    %n600 = cne f32 %e23_3, -7.25
+    jnz %n600, @f600, @g600
+@f600:
+    ret i64 90
+@g600:
+    %a24_0 = splat vec<f32, 4> 0.0
+    %a24_1 = insert vec<f32, 4> %a24_0, 1.5, 0
+    %a24_2 = insert vec<f32, 4> %a24_1, 2.5, 1
+    %a24_3 = insert vec<f32, 4> %a24_2, 3.5, 2
+    %a24_4 = insert vec<f32, 4> %a24_3, 4.5, 3
+    %b24_0 = splat vec<f32, 4> 0.0
+    %b24_1 = insert vec<f32, 4> %b24_0, -7.25, 0
+    %b24_2 = insert vec<f32, 4> %b24_1, -8.25, 1
+    %b24_3 = insert vec<f32, 4> %b24_2, -9.25, 2
+    %b24_4 = insert vec<f32, 4> %b24_3, -10.25, 3
+    %s24 = shuffle vec<f32, 4> %a24_4, %b24_4, [4, 6, 6, 6]
+    %e24_0 = extract vec<f32, 4> %s24, 0
+    %n601 = cne f32 %e24_0, -7.25
+    jnz %n601, @f601, @g601
+@f601:
+    ret i64 91
+@g601:
+    %e24_1 = extract vec<f32, 4> %s24, 1
+    %n602 = cne f32 %e24_1, -9.25
+    jnz %n602, @f602, @g602
+@f602:
+    ret i64 92
+@g602:
+    %e24_2 = extract vec<f32, 4> %s24, 2
+    %n603 = cne f32 %e24_2, -9.25
+    jnz %n603, @f603, @g603
+@f603:
+    ret i64 93
+@g603:
+    %e24_3 = extract vec<f32, 4> %s24, 3
+    %n604 = cne f32 %e24_3, -9.25
+    jnz %n604, @f604, @g604
+@f604:
+    ret i64 94
+@g604:
+    ret i64 0
+}
+func i64 @batch7() {
+@entry:
+    %a0_0 = splat vec<u32, 4> 0
+    %a0_1 = insert vec<u32, 4> %a0_0, 10, 0
+    %a0_2 = insert vec<u32, 4> %a0_1, 11, 1
+    %a0_3 = insert vec<u32, 4> %a0_2, 12, 2
+    %a0_4 = insert vec<u32, 4> %a0_3, 13, 3
+    %b0_0 = splat vec<u32, 4> 0
+    %b0_1 = insert vec<u32, 4> %b0_0, 900, 0
+    %b0_2 = insert vec<u32, 4> %b0_1, 901, 1
+    %b0_3 = insert vec<u32, 4> %b0_2, 902, 2
+    %b0_4 = insert vec<u32, 4> %b0_3, 903, 3
+    %s0 = shuffle vec<u32, 4> %a0_4, %b0_4, [4, 5, 7, 3]
+    %e0_0 = extract vec<u32, 4> %s0, 0
+    %n605 = cne u32 %e0_0, 900
+    jnz %n605, @f605, @g605
+@f605:
+    ret i64 95
+@g605:
+    %e0_1 = extract vec<u32, 4> %s0, 1
+    %n606 = cne u32 %e0_1, 901
+    jnz %n606, @f606, @g606
+@f606:
+    ret i64 96
+@g606:
+    %e0_2 = extract vec<u32, 4> %s0, 2
+    %n607 = cne u32 %e0_2, 903
+    jnz %n607, @f607, @g607
+@f607:
+    ret i64 97
+@g607:
+    %e0_3 = extract vec<u32, 4> %s0, 3
+    %n608 = cne u32 %e0_3, 13
+    jnz %n608, @f608, @g608
+@f608:
+    ret i64 98
+@g608:
+    %a1_0 = splat vec<u32, 4> 0
+    %a1_1 = insert vec<u32, 4> %a1_0, 10, 0
+    %a1_2 = insert vec<u32, 4> %a1_1, 11, 1
+    %a1_3 = insert vec<u32, 4> %a1_2, 12, 2
+    %a1_4 = insert vec<u32, 4> %a1_3, 13, 3
+    %b1_0 = splat vec<u32, 4> 0
+    %b1_1 = insert vec<u32, 4> %b1_0, 900, 0
+    %b1_2 = insert vec<u32, 4> %b1_1, 901, 1
+    %b1_3 = insert vec<u32, 4> %b1_2, 902, 2
+    %b1_4 = insert vec<u32, 4> %b1_3, 903, 3
+    %s1 = shuffle vec<u32, 4> %a1_4, %b1_4, [4, 6, 2, 6]
+    %e1_0 = extract vec<u32, 4> %s1, 0
+    %n609 = cne u32 %e1_0, 900
+    jnz %n609, @f609, @g609
+@f609:
+    ret i64 99
+@g609:
+    %e1_1 = extract vec<u32, 4> %s1, 1
+    %n610 = cne u32 %e1_1, 902
+    jnz %n610, @f610, @g610
+@f610:
+    ret i64 100
+@g610:
+    %e1_2 = extract vec<u32, 4> %s1, 2
+    %n611 = cne u32 %e1_2, 12
+    jnz %n611, @f611, @g611
+@f611:
+    ret i64 101
+@g611:
+    %e1_3 = extract vec<u32, 4> %s1, 3
+    %n612 = cne u32 %e1_3, 902
+    jnz %n612, @f612, @g612
+@f612:
+    ret i64 102
+@g612:
+    %a2_0 = splat vec<i32, 4> 0
+    %a2_1 = insert vec<i32, 4> %a2_0, 10, 0
+    %a2_2 = insert vec<i32, 4> %a2_1, 11, 1
+    %a2_3 = insert vec<i32, 4> %a2_2, 12, 2
+    %a2_4 = insert vec<i32, 4> %a2_3, 13, 3
+    %b2_0 = splat vec<i32, 4> 0
+    %b2_1 = insert vec<i32, 4> %b2_0, -20, 0
+    %b2_2 = insert vec<i32, 4> %b2_1, -21, 1
+    %b2_3 = insert vec<i32, 4> %b2_2, -22, 2
+    %b2_4 = insert vec<i32, 4> %b2_3, -23, 3
+    %s2 = shuffle vec<i32, 4> %a2_4, %b2_4, [3, 2, 6, 6]
+    %e2_0 = extract vec<i32, 4> %s2, 0
+    %n613 = cne i32 %e2_0, 13
+    jnz %n613, @f613, @g613
+@f613:
+    ret i64 103
+@g613:
+    %e2_1 = extract vec<i32, 4> %s2, 1
+    %n614 = cne i32 %e2_1, 12
+    jnz %n614, @f614, @g614
+@f614:
+    ret i64 104
+@g614:
+    %e2_2 = extract vec<i32, 4> %s2, 2
+    %n615 = cne i32 %e2_2, -22
+    jnz %n615, @f615, @g615
+@f615:
+    ret i64 105
+@g615:
+    %e2_3 = extract vec<i32, 4> %s2, 3
+    %n616 = cne i32 %e2_3, -22
+    jnz %n616, @f616, @g616
+@f616:
+    ret i64 106
+@g616:
+    %a3_0 = splat vec<f32, 4> 0.0
+    %a3_1 = insert vec<f32, 4> %a3_0, 1.5, 0
+    %a3_2 = insert vec<f32, 4> %a3_1, 2.5, 1
+    %a3_3 = insert vec<f32, 4> %a3_2, 3.5, 2
+    %a3_4 = insert vec<f32, 4> %a3_3, 4.5, 3
+    %b3_0 = splat vec<f32, 4> 0.0
+    %b3_1 = insert vec<f32, 4> %b3_0, -7.25, 0
+    %b3_2 = insert vec<f32, 4> %b3_1, -8.25, 1
+    %b3_3 = insert vec<f32, 4> %b3_2, -9.25, 2
+    %b3_4 = insert vec<f32, 4> %b3_3, -10.25, 3
+    %s3 = shuffle vec<f32, 4> %a3_4, %b3_4, [2, 5, 6, 4]
+    %e3_0 = extract vec<f32, 4> %s3, 0
+    %n617 = cne f32 %e3_0, 3.5
+    jnz %n617, @f617, @g617
+@f617:
+    ret i64 107
+@g617:
+    %e3_1 = extract vec<f32, 4> %s3, 1
+    %n618 = cne f32 %e3_1, -8.25
+    jnz %n618, @f618, @g618
+@f618:
+    ret i64 108
+@g618:
+    %e3_2 = extract vec<f32, 4> %s3, 2
+    %n619 = cne f32 %e3_2, -9.25
+    jnz %n619, @f619, @g619
+@f619:
+    ret i64 109
+@g619:
+    %e3_3 = extract vec<f32, 4> %s3, 3
+    %n620 = cne f32 %e3_3, -7.25
+    jnz %n620, @f620, @g620
+@f620:
+    ret i64 110
+@g620:
+    %a4_0 = splat vec<i32, 4> 0
+    %a4_1 = insert vec<i32, 4> %a4_0, 10, 0
+    %a4_2 = insert vec<i32, 4> %a4_1, 11, 1
+    %a4_3 = insert vec<i32, 4> %a4_2, 12, 2
+    %a4_4 = insert vec<i32, 4> %a4_3, 13, 3
+    %b4_0 = splat vec<i32, 4> 0
+    %b4_1 = insert vec<i32, 4> %b4_0, -20, 0
+    %b4_2 = insert vec<i32, 4> %b4_1, -21, 1
+    %b4_3 = insert vec<i32, 4> %b4_2, -22, 2
+    %b4_4 = insert vec<i32, 4> %b4_3, -23, 3
+    %s4 = shuffle vec<i32, 4> %a4_4, %b4_4, [1, 0, 4, 5]
+    %e4_0 = extract vec<i32, 4> %s4, 0
+    %n621 = cne i32 %e4_0, 11
+    jnz %n621, @f621, @g621
+@f621:
+    ret i64 111
+@g621:
+    %e4_1 = extract vec<i32, 4> %s4, 1
+    %n622 = cne i32 %e4_1, 10
+    jnz %n622, @f622, @g622
+@f622:
+    ret i64 112
+@g622:
+    %e4_2 = extract vec<i32, 4> %s4, 2
+    %n623 = cne i32 %e4_2, -20
+    jnz %n623, @f623, @g623
+@f623:
+    ret i64 113
+@g623:
+    %e4_3 = extract vec<i32, 4> %s4, 3
+    %n624 = cne i32 %e4_3, -21
+    jnz %n624, @f624, @g624
+@f624:
+    ret i64 114
+@g624:
+    %a5_0 = splat vec<u32, 4> 0
+    %a5_1 = insert vec<u32, 4> %a5_0, 10, 0
+    %a5_2 = insert vec<u32, 4> %a5_1, 11, 1
+    %a5_3 = insert vec<u32, 4> %a5_2, 12, 2
+    %a5_4 = insert vec<u32, 4> %a5_3, 13, 3
+    %b5_0 = splat vec<u32, 4> 0
+    %b5_1 = insert vec<u32, 4> %b5_0, 900, 0
+    %b5_2 = insert vec<u32, 4> %b5_1, 901, 1
+    %b5_3 = insert vec<u32, 4> %b5_2, 902, 2
+    %b5_4 = insert vec<u32, 4> %b5_3, 903, 3
+    %s5 = shuffle vec<u32, 4> %a5_4, %b5_4, [3, 3, 0, 6]
+    %e5_0 = extract vec<u32, 4> %s5, 0
+    %n625 = cne u32 %e5_0, 13
+    jnz %n625, @f625, @g625
+@f625:
+    ret i64 115
+@g625:
+    %e5_1 = extract vec<u32, 4> %s5, 1
+    %n626 = cne u32 %e5_1, 13
+    jnz %n626, @f626, @g626
+@f626:
+    ret i64 116
+@g626:
+    %e5_2 = extract vec<u32, 4> %s5, 2
+    %n627 = cne u32 %e5_2, 10
+    jnz %n627, @f627, @g627
+@f627:
+    ret i64 117
+@g627:
+    %e5_3 = extract vec<u32, 4> %s5, 3
+    %n628 = cne u32 %e5_3, 902
+    jnz %n628, @f628, @g628
+@f628:
+    ret i64 118
+@g628:
+    %a6_0 = splat vec<i32, 4> 0
+    %a6_1 = insert vec<i32, 4> %a6_0, 10, 0
+    %a6_2 = insert vec<i32, 4> %a6_1, 11, 1
+    %a6_3 = insert vec<i32, 4> %a6_2, 12, 2
+    %a6_4 = insert vec<i32, 4> %a6_3, 13, 3
+    %b6_0 = splat vec<i32, 4> 0
+    %b6_1 = insert vec<i32, 4> %b6_0, -20, 0
+    %b6_2 = insert vec<i32, 4> %b6_1, -21, 1
+    %b6_3 = insert vec<i32, 4> %b6_2, -22, 2
+    %b6_4 = insert vec<i32, 4> %b6_3, -23, 3
+    %s6 = shuffle vec<i32, 4> %a6_4, %b6_4, [1, 3, 3, 3]
+    %e6_0 = extract vec<i32, 4> %s6, 0
+    %n629 = cne i32 %e6_0, 11
+    jnz %n629, @f629, @g629
+@f629:
+    ret i64 119
+@g629:
+    %e6_1 = extract vec<i32, 4> %s6, 1
+    %n630 = cne i32 %e6_1, 13
+    jnz %n630, @f630, @g630
+@f630:
+    ret i64 120
+@g630:
+    %e6_2 = extract vec<i32, 4> %s6, 2
+    %n631 = cne i32 %e6_2, 13
+    jnz %n631, @f631, @g631
+@f631:
+    ret i64 121
+@g631:
+    %e6_3 = extract vec<i32, 4> %s6, 3
+    %n632 = cne i32 %e6_3, 13
+    jnz %n632, @f632, @g632
+@f632:
+    ret i64 122
+@g632:
+    %a7_0 = splat vec<f32, 4> 0.0
+    %a7_1 = insert vec<f32, 4> %a7_0, 1.5, 0
+    %a7_2 = insert vec<f32, 4> %a7_1, 2.5, 1
+    %a7_3 = insert vec<f32, 4> %a7_2, 3.5, 2
+    %a7_4 = insert vec<f32, 4> %a7_3, 4.5, 3
+    %b7_0 = splat vec<f32, 4> 0.0
+    %b7_1 = insert vec<f32, 4> %b7_0, -7.25, 0
+    %b7_2 = insert vec<f32, 4> %b7_1, -8.25, 1
+    %b7_3 = insert vec<f32, 4> %b7_2, -9.25, 2
+    %b7_4 = insert vec<f32, 4> %b7_3, -10.25, 3
+    %s7 = shuffle vec<f32, 4> %a7_4, %b7_4, [7, 5, 6, 5]
+    %e7_0 = extract vec<f32, 4> %s7, 0
+    %n633 = cne f32 %e7_0, -10.25
+    jnz %n633, @f633, @g633
+@f633:
+    ret i64 123
+@g633:
+    %e7_1 = extract vec<f32, 4> %s7, 1
+    %n634 = cne f32 %e7_1, -8.25
+    jnz %n634, @f634, @g634
+@f634:
+    ret i64 124
+@g634:
+    %e7_2 = extract vec<f32, 4> %s7, 2
+    %n635 = cne f32 %e7_2, -9.25
+    jnz %n635, @f635, @g635
+@f635:
+    ret i64 125
+@g635:
+    %e7_3 = extract vec<f32, 4> %s7, 3
+    %n636 = cne f32 %e7_3, -8.25
+    jnz %n636, @f636, @g636
+@f636:
+    ret i64 126
+@g636:
+    %a8_0 = splat vec<i32, 4> 0
+    %a8_1 = insert vec<i32, 4> %a8_0, 10, 0
+    %a8_2 = insert vec<i32, 4> %a8_1, 11, 1
+    %a8_3 = insert vec<i32, 4> %a8_2, 12, 2
+    %a8_4 = insert vec<i32, 4> %a8_3, 13, 3
+    %b8_0 = splat vec<i32, 4> 0
+    %b8_1 = insert vec<i32, 4> %b8_0, -20, 0
+    %b8_2 = insert vec<i32, 4> %b8_1, -21, 1
+    %b8_3 = insert vec<i32, 4> %b8_2, -22, 2
+    %b8_4 = insert vec<i32, 4> %b8_3, -23, 3
+    %s8 = shuffle vec<i32, 4> %a8_4, %b8_4, [5, 1, 5, 6]
+    %e8_0 = extract vec<i32, 4> %s8, 0
+    %n637 = cne i32 %e8_0, -21
+    jnz %n637, @f637, @g637
+@f637:
+    ret i64 127
+@g637:
+    %e8_1 = extract vec<i32, 4> %s8, 1
+    %n638 = cne i32 %e8_1, 11
+    jnz %n638, @f638, @g638
+@f638:
+    ret i64 128
+@g638:
+    %e8_2 = extract vec<i32, 4> %s8, 2
+    %n639 = cne i32 %e8_2, -21
+    jnz %n639, @f639, @g639
+@f639:
+    ret i64 129
+@g639:
+    %e8_3 = extract vec<i32, 4> %s8, 3
+    %n640 = cne i32 %e8_3, -22
+    jnz %n640, @f640, @g640
+@f640:
+    ret i64 130
+@g640:
+    %a9_0 = splat vec<u32, 4> 0
+    %a9_1 = insert vec<u32, 4> %a9_0, 10, 0
+    %a9_2 = insert vec<u32, 4> %a9_1, 11, 1
+    %a9_3 = insert vec<u32, 4> %a9_2, 12, 2
+    %a9_4 = insert vec<u32, 4> %a9_3, 13, 3
+    %b9_0 = splat vec<u32, 4> 0
+    %b9_1 = insert vec<u32, 4> %b9_0, 900, 0
+    %b9_2 = insert vec<u32, 4> %b9_1, 901, 1
+    %b9_3 = insert vec<u32, 4> %b9_2, 902, 2
+    %b9_4 = insert vec<u32, 4> %b9_3, 903, 3
+    %s9 = shuffle vec<u32, 4> %a9_4, %b9_4, [2, 0, 5, 0]
+    %e9_0 = extract vec<u32, 4> %s9, 0
+    %n641 = cne u32 %e9_0, 12
+    jnz %n641, @f641, @g641
+@f641:
+    ret i64 131
+@g641:
+    %e9_1 = extract vec<u32, 4> %s9, 1
+    %n642 = cne u32 %e9_1, 10
+    jnz %n642, @f642, @g642
+@f642:
+    ret i64 132
+@g642:
+    %e9_2 = extract vec<u32, 4> %s9, 2
+    %n643 = cne u32 %e9_2, 901
+    jnz %n643, @f643, @g643
+@f643:
+    ret i64 133
+@g643:
+    %e9_3 = extract vec<u32, 4> %s9, 3
+    %n644 = cne u32 %e9_3, 10
+    jnz %n644, @f644, @g644
+@f644:
+    ret i64 134
+@g644:
+    %a10_0 = splat vec<f32, 4> 0.0
+    %a10_1 = insert vec<f32, 4> %a10_0, 1.5, 0
+    %a10_2 = insert vec<f32, 4> %a10_1, 2.5, 1
+    %a10_3 = insert vec<f32, 4> %a10_2, 3.5, 2
+    %a10_4 = insert vec<f32, 4> %a10_3, 4.5, 3
+    %b10_0 = splat vec<f32, 4> 0.0
+    %b10_1 = insert vec<f32, 4> %b10_0, -7.25, 0
+    %b10_2 = insert vec<f32, 4> %b10_1, -8.25, 1
+    %b10_3 = insert vec<f32, 4> %b10_2, -9.25, 2
+    %b10_4 = insert vec<f32, 4> %b10_3, -10.25, 3
+    %s10 = shuffle vec<f32, 4> %a10_4, %b10_4, [5, 5, 1, 0]
+    %e10_0 = extract vec<f32, 4> %s10, 0
+    %n645 = cne f32 %e10_0, -8.25
+    jnz %n645, @f645, @g645
+@f645:
+    ret i64 135
+@g645:
+    %e10_1 = extract vec<f32, 4> %s10, 1
+    %n646 = cne f32 %e10_1, -8.25
+    jnz %n646, @f646, @g646
+@f646:
+    ret i64 136
+@g646:
+    %e10_2 = extract vec<f32, 4> %s10, 2
+    %n647 = cne f32 %e10_2, 2.5
+    jnz %n647, @f647, @g647
+@f647:
+    ret i64 137
+@g647:
+    %e10_3 = extract vec<f32, 4> %s10, 3
+    %n648 = cne f32 %e10_3, 1.5
+    jnz %n648, @f648, @g648
+@f648:
+    ret i64 138
+@g648:
+    %a11_0 = splat vec<f32, 4> 0.0
+    %a11_1 = insert vec<f32, 4> %a11_0, 1.5, 0
+    %a11_2 = insert vec<f32, 4> %a11_1, 2.5, 1
+    %a11_3 = insert vec<f32, 4> %a11_2, 3.5, 2
+    %a11_4 = insert vec<f32, 4> %a11_3, 4.5, 3
+    %b11_0 = splat vec<f32, 4> 0.0
+    %b11_1 = insert vec<f32, 4> %b11_0, -7.25, 0
+    %b11_2 = insert vec<f32, 4> %b11_1, -8.25, 1
+    %b11_3 = insert vec<f32, 4> %b11_2, -9.25, 2
+    %b11_4 = insert vec<f32, 4> %b11_3, -10.25, 3
+    %s11 = shuffle vec<f32, 4> %a11_4, %b11_4, [7, 3, 6, 2]
+    %e11_0 = extract vec<f32, 4> %s11, 0
+    %n649 = cne f32 %e11_0, -10.25
+    jnz %n649, @f649, @g649
+@f649:
+    ret i64 139
+@g649:
+    %e11_1 = extract vec<f32, 4> %s11, 1
+    %n650 = cne f32 %e11_1, 4.5
+    jnz %n650, @f650, @g650
+@f650:
+    ret i64 140
+@g650:
+    %e11_2 = extract vec<f32, 4> %s11, 2
+    %n651 = cne f32 %e11_2, -9.25
+    jnz %n651, @f651, @g651
+@f651:
+    ret i64 141
+@g651:
+    %e11_3 = extract vec<f32, 4> %s11, 3
+    %n652 = cne f32 %e11_3, 3.5
+    jnz %n652, @f652, @g652
+@f652:
+    ret i64 142
+@g652:
+    %a12_0 = splat vec<f32, 4> 0.0
+    %a12_1 = insert vec<f32, 4> %a12_0, 1.5, 0
+    %a12_2 = insert vec<f32, 4> %a12_1, 2.5, 1
+    %a12_3 = insert vec<f32, 4> %a12_2, 3.5, 2
+    %a12_4 = insert vec<f32, 4> %a12_3, 4.5, 3
+    %b12_0 = splat vec<f32, 4> 0.0
+    %b12_1 = insert vec<f32, 4> %b12_0, -7.25, 0
+    %b12_2 = insert vec<f32, 4> %b12_1, -8.25, 1
+    %b12_3 = insert vec<f32, 4> %b12_2, -9.25, 2
+    %b12_4 = insert vec<f32, 4> %b12_3, -10.25, 3
+    %s12 = shuffle vec<f32, 4> %a12_4, %b12_4, [7, 2, 6, 1]
+    %e12_0 = extract vec<f32, 4> %s12, 0
+    %n653 = cne f32 %e12_0, -10.25
+    jnz %n653, @f653, @g653
+@f653:
+    ret i64 143
+@g653:
+    %e12_1 = extract vec<f32, 4> %s12, 1
+    %n654 = cne f32 %e12_1, 3.5
+    jnz %n654, @f654, @g654
+@f654:
+    ret i64 144
+@g654:
+    %e12_2 = extract vec<f32, 4> %s12, 2
+    %n655 = cne f32 %e12_2, -9.25
+    jnz %n655, @f655, @g655
+@f655:
+    ret i64 145
+@g655:
+    %e12_3 = extract vec<f32, 4> %s12, 3
+    %n656 = cne f32 %e12_3, 2.5
+    jnz %n656, @f656, @g656
+@f656:
+    ret i64 146
+@g656:
+    %a13_0 = splat vec<f32, 4> 0.0
+    %a13_1 = insert vec<f32, 4> %a13_0, 1.5, 0
+    %a13_2 = insert vec<f32, 4> %a13_1, 2.5, 1
+    %a13_3 = insert vec<f32, 4> %a13_2, 3.5, 2
+    %a13_4 = insert vec<f32, 4> %a13_3, 4.5, 3
+    %b13_0 = splat vec<f32, 4> 0.0
+    %b13_1 = insert vec<f32, 4> %b13_0, -7.25, 0
+    %b13_2 = insert vec<f32, 4> %b13_1, -8.25, 1
+    %b13_3 = insert vec<f32, 4> %b13_2, -9.25, 2
+    %b13_4 = insert vec<f32, 4> %b13_3, -10.25, 3
+    %s13 = shuffle vec<f32, 4> %a13_4, %b13_4, [0, 3, 7, 2]
+    %e13_0 = extract vec<f32, 4> %s13, 0
+    %n657 = cne f32 %e13_0, 1.5
+    jnz %n657, @f657, @g657
+@f657:
+    ret i64 147
+@g657:
+    %e13_1 = extract vec<f32, 4> %s13, 1
+    %n658 = cne f32 %e13_1, 4.5
+    jnz %n658, @f658, @g658
+@f658:
+    ret i64 148
+@g658:
+    %e13_2 = extract vec<f32, 4> %s13, 2
+    %n659 = cne f32 %e13_2, -10.25
+    jnz %n659, @f659, @g659
+@f659:
+    ret i64 149
+@g659:
+    %e13_3 = extract vec<f32, 4> %s13, 3
+    %n660 = cne f32 %e13_3, 3.5
+    jnz %n660, @f660, @g660
+@f660:
+    ret i64 150
+@g660:
+    %a14_0 = splat vec<i32, 4> 0
+    %a14_1 = insert vec<i32, 4> %a14_0, 10, 0
+    %a14_2 = insert vec<i32, 4> %a14_1, 11, 1
+    %a14_3 = insert vec<i32, 4> %a14_2, 12, 2
+    %a14_4 = insert vec<i32, 4> %a14_3, 13, 3
+    %b14_0 = splat vec<i32, 4> 0
+    %b14_1 = insert vec<i32, 4> %b14_0, -20, 0
+    %b14_2 = insert vec<i32, 4> %b14_1, -21, 1
+    %b14_3 = insert vec<i32, 4> %b14_2, -22, 2
+    %b14_4 = insert vec<i32, 4> %b14_3, -23, 3
+    %s14 = shuffle vec<i32, 4> %a14_4, %b14_4, [3, 6, 7, 4]
+    %e14_0 = extract vec<i32, 4> %s14, 0
+    %n661 = cne i32 %e14_0, 13
+    jnz %n661, @f661, @g661
+@f661:
+    ret i64 151
+@g661:
+    %e14_1 = extract vec<i32, 4> %s14, 1
+    %n662 = cne i32 %e14_1, -22
+    jnz %n662, @f662, @g662
+@f662:
+    ret i64 152
+@g662:
+    %e14_2 = extract vec<i32, 4> %s14, 2
+    %n663 = cne i32 %e14_2, -23
+    jnz %n663, @f663, @g663
+@f663:
+    ret i64 153
+@g663:
+    %e14_3 = extract vec<i32, 4> %s14, 3
+    %n664 = cne i32 %e14_3, -20
+    jnz %n664, @f664, @g664
+@f664:
+    ret i64 154
+@g664:
+    %a15_0 = splat vec<i32, 4> 0
+    %a15_1 = insert vec<i32, 4> %a15_0, 10, 0
+    %a15_2 = insert vec<i32, 4> %a15_1, 11, 1
+    %a15_3 = insert vec<i32, 4> %a15_2, 12, 2
+    %a15_4 = insert vec<i32, 4> %a15_3, 13, 3
+    %b15_0 = splat vec<i32, 4> 0
+    %b15_1 = insert vec<i32, 4> %b15_0, -20, 0
+    %b15_2 = insert vec<i32, 4> %b15_1, -21, 1
+    %b15_3 = insert vec<i32, 4> %b15_2, -22, 2
+    %b15_4 = insert vec<i32, 4> %b15_3, -23, 3
+    %s15 = shuffle vec<i32, 4> %a15_4, %b15_4, [4, 4, 1, 7]
+    %e15_0 = extract vec<i32, 4> %s15, 0
+    %n665 = cne i32 %e15_0, -20
+    jnz %n665, @f665, @g665
+@f665:
+    ret i64 155
+@g665:
+    %e15_1 = extract vec<i32, 4> %s15, 1
+    %n666 = cne i32 %e15_1, -20
+    jnz %n666, @f666, @g666
+@f666:
+    ret i64 156
+@g666:
+    %e15_2 = extract vec<i32, 4> %s15, 2
+    %n667 = cne i32 %e15_2, 11
+    jnz %n667, @f667, @g667
+@f667:
+    ret i64 157
+@g667:
+    %e15_3 = extract vec<i32, 4> %s15, 3
+    %n668 = cne i32 %e15_3, -23
+    jnz %n668, @f668, @g668
+@f668:
+    ret i64 158
+@g668:
+    %a16_0 = splat vec<f32, 4> 0.0
+    %a16_1 = insert vec<f32, 4> %a16_0, 1.5, 0
+    %a16_2 = insert vec<f32, 4> %a16_1, 2.5, 1
+    %a16_3 = insert vec<f32, 4> %a16_2, 3.5, 2
+    %a16_4 = insert vec<f32, 4> %a16_3, 4.5, 3
+    %b16_0 = splat vec<f32, 4> 0.0
+    %b16_1 = insert vec<f32, 4> %b16_0, -7.25, 0
+    %b16_2 = insert vec<f32, 4> %b16_1, -8.25, 1
+    %b16_3 = insert vec<f32, 4> %b16_2, -9.25, 2
+    %b16_4 = insert vec<f32, 4> %b16_3, -10.25, 3
+    %s16 = shuffle vec<f32, 4> %a16_4, %b16_4, [7, 0, 3, 1]
+    %e16_0 = extract vec<f32, 4> %s16, 0
+    %n669 = cne f32 %e16_0, -10.25
+    jnz %n669, @f669, @g669
+@f669:
+    ret i64 159
+@g669:
+    %e16_1 = extract vec<f32, 4> %s16, 1
+    %n670 = cne f32 %e16_1, 1.5
+    jnz %n670, @f670, @g670
+@f670:
+    ret i64 160
+@g670:
+    %e16_2 = extract vec<f32, 4> %s16, 2
+    %n671 = cne f32 %e16_2, 4.5
+    jnz %n671, @f671, @g671
+@f671:
+    ret i64 161
+@g671:
+    %e16_3 = extract vec<f32, 4> %s16, 3
+    %n672 = cne f32 %e16_3, 2.5
+    jnz %n672, @f672, @g672
+@f672:
+    ret i64 162
+@g672:
+    %a17_0 = splat vec<i32, 4> 0
+    %a17_1 = insert vec<i32, 4> %a17_0, 10, 0
+    %a17_2 = insert vec<i32, 4> %a17_1, 11, 1
+    %a17_3 = insert vec<i32, 4> %a17_2, 12, 2
+    %a17_4 = insert vec<i32, 4> %a17_3, 13, 3
+    %b17_0 = splat vec<i32, 4> 0
+    %b17_1 = insert vec<i32, 4> %b17_0, -20, 0
+    %b17_2 = insert vec<i32, 4> %b17_1, -21, 1
+    %b17_3 = insert vec<i32, 4> %b17_2, -22, 2
+    %b17_4 = insert vec<i32, 4> %b17_3, -23, 3
+    %s17 = shuffle vec<i32, 4> %a17_4, %b17_4, [5, 6, 0, 0]
+    %e17_0 = extract vec<i32, 4> %s17, 0
+    %n673 = cne i32 %e17_0, -21
+    jnz %n673, @f673, @g673
+@f673:
+    ret i64 163
+@g673:
+    %e17_1 = extract vec<i32, 4> %s17, 1
+    %n674 = cne i32 %e17_1, -22
+    jnz %n674, @f674, @g674
+@f674:
+    ret i64 164
+@g674:
+    %e17_2 = extract vec<i32, 4> %s17, 2
+    %n675 = cne i32 %e17_2, 10
+    jnz %n675, @f675, @g675
+@f675:
+    ret i64 165
+@g675:
+    %e17_3 = extract vec<i32, 4> %s17, 3
+    %n676 = cne i32 %e17_3, 10
+    jnz %n676, @f676, @g676
+@f676:
+    ret i64 166
+@g676:
+    %a18_0 = splat vec<i32, 4> 0
+    %a18_1 = insert vec<i32, 4> %a18_0, 10, 0
+    %a18_2 = insert vec<i32, 4> %a18_1, 11, 1
+    %a18_3 = insert vec<i32, 4> %a18_2, 12, 2
+    %a18_4 = insert vec<i32, 4> %a18_3, 13, 3
+    %b18_0 = splat vec<i32, 4> 0
+    %b18_1 = insert vec<i32, 4> %b18_0, -20, 0
+    %b18_2 = insert vec<i32, 4> %b18_1, -21, 1
+    %b18_3 = insert vec<i32, 4> %b18_2, -22, 2
+    %b18_4 = insert vec<i32, 4> %b18_3, -23, 3
+    %s18 = shuffle vec<i32, 4> %a18_4, %b18_4, [4, 6, 6, 1]
+    %e18_0 = extract vec<i32, 4> %s18, 0
+    %n677 = cne i32 %e18_0, -20
+    jnz %n677, @f677, @g677
+@f677:
+    ret i64 167
+@g677:
+    %e18_1 = extract vec<i32, 4> %s18, 1
+    %n678 = cne i32 %e18_1, -22
+    jnz %n678, @f678, @g678
+@f678:
+    ret i64 168
+@g678:
+    %e18_2 = extract vec<i32, 4> %s18, 2
+    %n679 = cne i32 %e18_2, -22
+    jnz %n679, @f679, @g679
+@f679:
+    ret i64 169
+@g679:
+    %e18_3 = extract vec<i32, 4> %s18, 3
+    %n680 = cne i32 %e18_3, 11
+    jnz %n680, @f680, @g680
+@f680:
+    ret i64 170
+@g680:
+    %a19_0 = splat vec<i32, 4> 0
+    %a19_1 = insert vec<i32, 4> %a19_0, 10, 0
+    %a19_2 = insert vec<i32, 4> %a19_1, 11, 1
+    %a19_3 = insert vec<i32, 4> %a19_2, 12, 2
+    %a19_4 = insert vec<i32, 4> %a19_3, 13, 3
+    %b19_0 = splat vec<i32, 4> 0
+    %b19_1 = insert vec<i32, 4> %b19_0, -20, 0
+    %b19_2 = insert vec<i32, 4> %b19_1, -21, 1
+    %b19_3 = insert vec<i32, 4> %b19_2, -22, 2
+    %b19_4 = insert vec<i32, 4> %b19_3, -23, 3
+    %s19 = shuffle vec<i32, 4> %a19_4, %b19_4, [0, 3, 2, 7]
+    %e19_0 = extract vec<i32, 4> %s19, 0
+    %n681 = cne i32 %e19_0, 10
+    jnz %n681, @f681, @g681
+@f681:
+    ret i64 171
+@g681:
+    %e19_1 = extract vec<i32, 4> %s19, 1
+    %n682 = cne i32 %e19_1, 13
+    jnz %n682, @f682, @g682
+@f682:
+    ret i64 172
+@g682:
+    %e19_2 = extract vec<i32, 4> %s19, 2
+    %n683 = cne i32 %e19_2, 12
+    jnz %n683, @f683, @g683
+@f683:
+    ret i64 173
+@g683:
+    %e19_3 = extract vec<i32, 4> %s19, 3
+    %n684 = cne i32 %e19_3, -23
+    jnz %n684, @f684, @g684
+@f684:
+    ret i64 174
+@g684:
+    %a20_0 = splat vec<i32, 4> 0
+    %a20_1 = insert vec<i32, 4> %a20_0, 10, 0
+    %a20_2 = insert vec<i32, 4> %a20_1, 11, 1
+    %a20_3 = insert vec<i32, 4> %a20_2, 12, 2
+    %a20_4 = insert vec<i32, 4> %a20_3, 13, 3
+    %b20_0 = splat vec<i32, 4> 0
+    %b20_1 = insert vec<i32, 4> %b20_0, -20, 0
+    %b20_2 = insert vec<i32, 4> %b20_1, -21, 1
+    %b20_3 = insert vec<i32, 4> %b20_2, -22, 2
+    %b20_4 = insert vec<i32, 4> %b20_3, -23, 3
+    %s20 = shuffle vec<i32, 4> %a20_4, %b20_4, [3, 0, 2, 7]
+    %e20_0 = extract vec<i32, 4> %s20, 0
+    %n685 = cne i32 %e20_0, 13
+    jnz %n685, @f685, @g685
+@f685:
+    ret i64 175
+@g685:
+    %e20_1 = extract vec<i32, 4> %s20, 1
+    %n686 = cne i32 %e20_1, 10
+    jnz %n686, @f686, @g686
+@f686:
+    ret i64 176
+@g686:
+    %e20_2 = extract vec<i32, 4> %s20, 2
+    %n687 = cne i32 %e20_2, 12
+    jnz %n687, @f687, @g687
+@f687:
+    ret i64 177
+@g687:
+    %e20_3 = extract vec<i32, 4> %s20, 3
+    %n688 = cne i32 %e20_3, -23
+    jnz %n688, @f688, @g688
+@f688:
+    ret i64 178
+@g688:
+    %a21_0 = splat vec<f32, 4> 0.0
+    %a21_1 = insert vec<f32, 4> %a21_0, 1.5, 0
+    %a21_2 = insert vec<f32, 4> %a21_1, 2.5, 1
+    %a21_3 = insert vec<f32, 4> %a21_2, 3.5, 2
+    %a21_4 = insert vec<f32, 4> %a21_3, 4.5, 3
+    %b21_0 = splat vec<f32, 4> 0.0
+    %b21_1 = insert vec<f32, 4> %b21_0, -7.25, 0
+    %b21_2 = insert vec<f32, 4> %b21_1, -8.25, 1
+    %b21_3 = insert vec<f32, 4> %b21_2, -9.25, 2
+    %b21_4 = insert vec<f32, 4> %b21_3, -10.25, 3
+    %s21 = shuffle vec<f32, 4> %a21_4, %b21_4, [1, 0, 5, 0]
+    %e21_0 = extract vec<f32, 4> %s21, 0
+    %n689 = cne f32 %e21_0, 2.5
+    jnz %n689, @f689, @g689
+@f689:
+    ret i64 179
+@g689:
+    %e21_1 = extract vec<f32, 4> %s21, 1
+    %n690 = cne f32 %e21_1, 1.5
+    jnz %n690, @f690, @g690
+@f690:
+    ret i64 180
+@g690:
+    %e21_2 = extract vec<f32, 4> %s21, 2
+    %n691 = cne f32 %e21_2, -8.25
+    jnz %n691, @f691, @g691
+@f691:
+    ret i64 181
+@g691:
+    %e21_3 = extract vec<f32, 4> %s21, 3
+    %n692 = cne f32 %e21_3, 1.5
+    jnz %n692, @f692, @g692
+@f692:
+    ret i64 182
+@g692:
+    %a22_0 = splat vec<i32, 4> 0
+    %a22_1 = insert vec<i32, 4> %a22_0, 10, 0
+    %a22_2 = insert vec<i32, 4> %a22_1, 11, 1
+    %a22_3 = insert vec<i32, 4> %a22_2, 12, 2
+    %a22_4 = insert vec<i32, 4> %a22_3, 13, 3
+    %b22_0 = splat vec<i32, 4> 0
+    %b22_1 = insert vec<i32, 4> %b22_0, -20, 0
+    %b22_2 = insert vec<i32, 4> %b22_1, -21, 1
+    %b22_3 = insert vec<i32, 4> %b22_2, -22, 2
+    %b22_4 = insert vec<i32, 4> %b22_3, -23, 3
+    %s22 = shuffle vec<i32, 4> %a22_4, %b22_4, [1, 2, 2, 2]
+    %e22_0 = extract vec<i32, 4> %s22, 0
+    %n693 = cne i32 %e22_0, 11
+    jnz %n693, @f693, @g693
+@f693:
+    ret i64 183
+@g693:
+    %e22_1 = extract vec<i32, 4> %s22, 1
+    %n694 = cne i32 %e22_1, 12
+    jnz %n694, @f694, @g694
+@f694:
+    ret i64 184
+@g694:
+    %e22_2 = extract vec<i32, 4> %s22, 2
+    %n695 = cne i32 %e22_2, 12
+    jnz %n695, @f695, @g695
+@f695:
+    ret i64 185
+@g695:
+    %e22_3 = extract vec<i32, 4> %s22, 3
+    %n696 = cne i32 %e22_3, 12
+    jnz %n696, @f696, @g696
+@f696:
+    ret i64 186
+@g696:
+    ret i64 0
+}
+pub func i64 @main() {
+@entry:
+    %r0 = call i64 @batch0()
+    %c0 = cne i64 %r0, 0
+    jnz %c0, @bad0, @ok0
+@bad0:
+    ret i64 %r0
+@ok0:
+    %r1 = call i64 @batch1()
+    %c1 = cne i64 %r1, 0
+    jnz %c1, @bad1, @ok1
+@bad1:
+    ret i64 %r1
+@ok1:
+    %r2 = call i64 @batch2()
+    %c2 = cne i64 %r2, 0
+    jnz %c2, @bad2, @ok2
+@bad2:
+    ret i64 %r2
+@ok2:
+    %r3 = call i64 @batch3()
+    %c3 = cne i64 %r3, 0
+    jnz %c3, @bad3, @ok3
+@bad3:
+    ret i64 %r3
+@ok3:
+    %r4 = call i64 @batch4()
+    %c4 = cne i64 %r4, 0
+    jnz %c4, @bad4, @ok4
+@bad4:
+    ret i64 %r4
+@ok4:
+    %r5 = call i64 @batch5()
+    %c5 = cne i64 %r5, 0
+    jnz %c5, @bad5, @ok5
+@bad5:
+    ret i64 %r5
+@ok5:
+    %r6 = call i64 @batch6()
+    %c6 = cne i64 %r6, 0
+    jnz %c6, @bad6, @ok6
+@bad6:
+    ret i64 %r6
+@ok6:
+    %r7 = call i64 @batch7()
+    %c7 = cne i64 %r7, 0
+    jnz %c7, @bad7, @ok7
+@bad7:
+    ret i64 %r7
+@ok7:
+    ret i64 0
+}

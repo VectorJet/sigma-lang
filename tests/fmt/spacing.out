@@ -1,0 +1,13 @@
+// spacing between tokens
+use[std::io];
+@nit allow[magic-number, "lint names keep their hyphens"]
+func f[a: i64, b: i64] return[i64] {
+    expr x = a + b * -1;
+    expr y = (a) as i64;
+    expr z = deref[bitcast[a, rawptr], i64];
+    expr w = std::core::bytes::len["s"];
+    if[!(a == b) && x != 0] { return 1; };
+    limit[mut i: i64 = 0][i < 10][i += 1] {};
+    set x = io::print[a, b] catch[0];
+    return x ^ 2;
+}

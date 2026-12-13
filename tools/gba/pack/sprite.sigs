@@ -1,0 +1,929 @@
+/*
+ * tools/gba/pack/sprite.sigs — [[sprite]]: a PNG sheet or an Aseprite file
+ * cut into hardware-sized frames, de-duplicated, with animations from tags
+ * or the manifest; placed in OBJ tile memory now, by gba::vram at run time
+ * (dynamic) or by gba::actor (managed).
+ */
+use[std::core::strings];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::ctx];
+use[tools::gba::pack::json];
+use[tools::gba::pack::aseprite];
+
+// hardware sprite sizes: width, height, shape, size
+const SIZES: array[i64, 48] = [
+    8,
+    8,
+    0,
+    0,
+    16,
+    16,
+    0,
+    1,
+    32,
+    32,
+    0,
+    2,
+    64,
+    64,
+    0,
+    3,
+    16,
+    8,
+    1,
+    0,
+    32,
+    8,
+    1,
+    1,
+    32,
+    16,
+    1,
+    2,
+    64,
+    32,
+    1,
+    3,
+    8,
+    16,
+    2,
+    0,
+    8,
+    32,
+    2,
+    1,
+    16,
+    32,
+    2,
+    2,
+    32,
+    64,
+    2,
+    3,
+];
+
+store Sprite {
+    mut r:       ctx::Res;
+    mut fw:      i64;
+    mut fh:      i64;
+    mut pw:      i64;
+    mut ph:      i64;
+    mut shape:   i64;
+    mut size:    i64;
+    mut frames:  vector::vector[core::Img];
+    mut durs:    vector::vector[i64];
+    mut tags:    vector::vector[aseprite::Tag];
+    mut slices:  vector::vector[aseprite::Slice];
+    mut managed: bool;
+    mut pal:     vector::vector[i64];
+    mut key:     str;
+    // animations: name, frames, ms, loop
+    mut an_names:   vector::vector[str];
+    mut an_seqs:    vector::vector[vector::vector[i64]];
+    mut an_ms:      vector::vector[vector::vector[i64]];
+    mut an_loop:    vector::vector[bool];
+    mut an_blobs:   vector::vector[i64];
+    mut bank:       i64;
+    mut tpf:        i64;
+    mut unique:     i64;
+    mut needed:     i64;
+    mut step:       i64;
+    mut first_tile: i64;
+    mut dynamic:    bool;
+    mut stream:     bool;
+    mut gfx:        i64;
+    mut ftab:       i64;
+    mut desc:       i64;
+}
+
+export func new[c: ctx::Ctx, idx: i64, spec: i64, base_dir: str] return[Sprite!_] {
+    return Ok[Sprite[
+        r = ctx::res_new[c, idx, "sprite", spec, base_dir]?,
+        fw = 0,
+        fh = 0,
+        pw = 0,
+        ph = 0,
+        shape = 0,
+        size = 0,
+        frames = vector::vector_new[core::Img][heap::default_allocator[]],
+        durs = core::ivec[],
+        tags = vector::vector_new[aseprite::Tag][heap::default_allocator[]],
+        slices = vector::vector_new[aseprite::Slice][heap::default_allocator[]],
+        managed = false,
+        pal = core::ivec[],
+        key = "",
+        an_names = vector::vector_new[str][heap::default_allocator[]],
+        an_seqs = vector::vector_new[vector::vector[i64]][heap::default_allocator[]],
+        an_ms = vector::vector_new[vector::vector[i64]][heap::default_allocator[]],
+        an_loop = vector::vector_new[bool][heap::default_allocator[]],
+        an_blobs = core::ivec[],
+        bank = 0,
+        tpf = 0,
+        unique = 0,
+        needed = 0,
+        step = 1,
+        first_tile = 0,
+        dynamic = false,
+        stream = false,
+        gfx = 0 - 1,
+        ftab = 0 - 1,
+        desc = 0 - 1,
+    ]];
+}
+
+func all_colours[frames: vector::vector[core::Img]] return[core::Counts] {
+    mut counts = core::counts_new[];
+    over[i = 0 until frames.count[]] {
+        counts.add_all[frames.get[i].px];
+    };
+    return counts;
+}
+
+// an animation: a new name goes at the end, a repeated one keeps its place
+func put_anim[s: Sprite, name: str, seq: vector::vector[i64], ms: vector::vector[i64], lp: bool] return[i64!_] {
+    expr id = core::ident[name]?;
+    over[i = 0 until s.an_names.count[]] {
+        if[strings::equal[s.an_names.get[i], id[..]]] {
+            s.an_seqs.put[i, seq];
+            s.an_ms.put[i, ms];
+            s.an_loop.put[i, lp];
+            return Ok[0];
+        };
+    };
+    s.an_names.push[id];
+    s.an_seqs.push[seq];
+    s.an_ms.push[ms];
+    s.an_loop.push[lp];
+    return Ok[0];
+}
+
+export func analyse[c: ctx::Ctx, s: Sprite] return[i64!_] {
+    expr d       = c.d;
+    expr spec    = s.r.spec;
+    expr path    = ctx::path_of[c, s.r, "source"]?;
+    expr fr      = ctx::load_frames[c, s.r, path[..]]?;
+    set s.slices = fr.slices;
+    set s.r.bpp  = ctx::bpp_of[c, s.r]?;
+    mut frames   = fr.frames;
+    mut durs     = fr.durs;
+    mut tags     = fr.tags;
+    if[strings::ends_with[path[..], ".png"]] {
+        expr sheet = frames.get[0];
+        mut fw     = sheet.w;
+        mut fh     = sheet.h;
+        expr fv    = ctx::sget[d, spec, "frame"];
+        if[fv >= 0] {
+            set fw = ctx::as_int[d, d.at[fv, 0]];
+            set fh = ctx::as_int[d, d.at[fv, 1]];
+            if[sheet.w % fw != 0 || sheet.h % fh != 0] {
+                core::fail[core::cat[[
+                    "sprite ",
+                    s.r.name,
+                    ": sheet ",
+                    sheet.w,
+                    "x",
+                    sheet.h,
+                    " is not a multiple of the ",
+                    fw,
+                    "x",
+                    fh,
+                    " frame",
+                ]]?[..]];
+                return Err[core::failed[]];
+            };
+        };
+        expr cols  = sheet.w / fw;
+        expr rows  = sheet.h / fh;
+        set frames = vector::vector_new[core::Img][heap::default_allocator[]];
+        over[rr = 0 until rows] {
+            over[cc = 0 until cols] {
+                frames.push[sheet.crop[cc * fw, rr * fh, fw, fh]];
+            };
+        };
+        if[!ctx::has[d, spec, "frames"]] {
+            limit[frames.count[] > 1 && frames.get[frames.count[] - 1].is_blank[]] {
+                frames.pop[];
+            };
+        } else {
+            expr n = ctx::sint[d, spec, "frames", 0];
+            if[frames.count[] < n] {
+                core::fail[core::cat[["sprite ", s.r.name, ": sheet holds only ", frames.count[], " frames"]]?[..]];
+                return Err[core::failed[]];
+            };
+            limit[frames.count[] > n] {
+                frames.pop[];
+            };
+        };
+        set durs = core::ivec_n[frames.count[], ctx::sint[d, spec, "ms", 100]];
+        set tags = vector::vector_new[aseprite::Tag][heap::default_allocator[]];
+        set s.fw = fw;
+        set s.fh = fh;
+    } else {
+        set s.fw = frames.get[0].w;
+        set s.fh = frames.get[0].h;
+    };
+    expr sl = ctx::sget[d, spec, "slices"];
+    if[sl >= 0 && d.kind[sl] == 6] {
+        mut k = d.first[sl];
+        limit[k >= 0][k = d.next[k]] {
+            expr nm = text::concat[d.key_of[k], ""]?;
+            s.slices.push[aseprite::slice_new[
+                nm,
+                ctx::as_int[d, d.at[k, 0]],
+                ctx::as_int[d, d.at[k, 1]],
+                ctx::as_int[d, d.at[k, 2]],
+                ctx::as_int[d, d.at[k, 3]],
+            ]];
+        };
+    };
+    shape_of[c, s]?;
+    if[s.pw != s.fw || s.ph != s.fh] {
+        mut f2 = vector::vector_new[core::Img][heap::default_allocator[]];
+        over[i = 0 until frames.count[]] {
+            f2.push[frames.get[i].crop[0, 0, s.pw, s.ph]];
+        };
+        set frames = f2;
+    };
+    set s.frames = frames;
+    set s.durs   = durs;
+    set s.tags   = tags;
+    mut counts   = all_colours[s.frames];
+    if[s.r.bpp == 4 && counts.count[] > 15] {
+        if[!ctx::sbool[d, spec, "quantize", true]] {
+            core::fail[core::cat[[
+                "sprite ",
+                s.r.name,
+                " uses ",
+                counts.count[],
+                " colours (4-bit allows 15 plus transparent)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr m          = gfx::remap_to[counts, gfx::reduce_colours[counts, 15]];
+        set s.r.reduced = counts.count[];
+        mut f2          = vector::vector_new[core::Img][heap::default_allocator[]];
+        over[i = 0 until s.frames.count[]] {
+            expr f = s.frames.get[i];
+            mut px = core::ivec[];
+            over[k = 0 until f.px.count[]] {
+                expr x = f.px.get[k];
+                if[x >= 0] {
+                    px.push[m.get[x]];
+                } else {
+                    px.push[0 - 1];
+                };
+            };
+            f2.push[core::img_of[f.w, f.h, px]];
+        };
+        set s.frames = f2;
+        set counts   = all_colours[s.frames];
+    };
+    set s.managed = ctx::sbool[d, spec, "managed", false];
+    if[s.managed] {
+        if[s.r.bpp != 4] {
+            core::fail[core::cat[[
+                "sprite ",
+                s.r.name,
+                ": managed sprites are 4-bit (each sheet gets a 16-colour bank at run time)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        if[ctx::sbool[d, spec, "dynamic", false]] {
+            core::fail[core::cat[[
+                "sprite ",
+                s.r.name,
+                ": managed already means placed at run time; drop dynamic",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        set s.pal = counts.sorted[];
+    } else {
+        set s.key = ctx::req[c, s.r, 1, s.r.bpp, counts]?;
+    };
+    anims[c, s]?;
+    return Ok[0];
+}
+
+func shape_of[c: ctx::Ctx, s: Sprite] return[i64!_] {
+    expr w = s.fw;
+    expr h = s.fh;
+    over[i = 0 until 12] {
+        if[SIZES[i * 4] == w && SIZES[i * 4 + 1] == h] {
+            set s.shape = SIZES[i * 4 + 2];
+            set s.size  = SIZES[i * 4 + 3];
+            set s.pw    = w;
+            set s.ph    = h;
+            return Ok[0];
+        };
+    };
+    if[ctx::sbool[c.d, s.r.spec, "pad", false]] {
+        // the smallest area that fits (ties: the smaller width, then height)
+        mut best = 0 - 1;
+        over[i = 0 until 12] {
+            expr a = SIZES[i * 4];
+            expr b = SIZES[i * 4 + 1];
+            if[a >= w && b >= h] {
+                if[best < 0 || a * b < SIZES[best * 4] * SIZES[best * 4 + 1]
+                    || (a * b == SIZES[best * 4] * SIZES[best * 4 + 1]
+                        && (a < SIZES[best * 4] || (a == SIZES[best * 4] && b < SIZES[best * 4 + 1])))] {
+                    set best = i;
+                };
+            };
+        };
+        if[best >= 0] {
+            set s.shape = SIZES[best * 4 + 2];
+            set s.size  = SIZES[best * 4 + 3];
+            set s.pw    = SIZES[best * 4];
+            set s.ph    = SIZES[best * 4 + 1];
+            return Ok[0];
+        };
+    };
+    // the valid sizes, sorted by (width, height)
+    mut keys = core::ivec[];
+    over[i = 0 until 12] {
+        keys.push[SIZES[i * 4] * 1000 + SIZES[i * 4 + 1]];
+    };
+    core::ivec_sort[keys];
+    mut valid = core::builder[];
+    over[i = 0 until 12] {
+        if[i > 0] {
+            valid.append[", "]?;
+        };
+        core::put[valid, [keys.get[i] / 1000, "x", keys.get[i] % 1000]]?;
+    };
+    core::fail[core::cat[[
+        "sprite ",
+        s.r.name,
+        ": frame ",
+        w,
+        "x",
+        h,
+        " is not a hardware sprite size (",
+        valid.as_str[],
+        "); resize it or set pad = true",
+    ]]?[..]];
+    return Err[core::failed[]];
+}
+
+func anims[c: ctx::Ctx, s: Sprite] return[i64!_] {
+    expr d    = c.d;
+    expr spec = s.r.spec;
+    expr nf   = s.frames.count[];
+    over[i = 0 until s.tags.count[]] {
+        expr t   = s.tags.get[i];
+        expr seq = aseprite::tag_frames[t];
+        mut ms   = core::ivec[];
+        over[k = 0 until seq.count[]] {
+            if[seq.get[k] >= nf] {
+                core::fail[core::cat[["sprite ", s.r.name, ": tag ", t.name, " is out of range"]]?[..]];
+                return Err[core::failed[]];
+            };
+            ms.push[s.durs.get[seq.get[k]]];
+        };
+        put_anim[s, t.name, seq, ms, t.repeat != 1]?;
+    };
+    expr an = ctx::sget[d, spec, "animations"];
+    if[an >= 0 && d.kind[an] == 6] {
+        mut a = d.first[an];
+        limit[a >= 0][a = d.next[a]] {
+            expr name = d.key_of[a];
+            mut seq   = core::ivec[];
+            expr fl   = ctx::sget[d, a, "frames"];
+            mut x     = d.first[fl];
+            limit[x >= 0][x = d.next[x]] {
+                expr f = ctx::as_int[d, x];
+                if[f < 0 || f >= nf] {
+                    core::fail[core::cat[[
+                        "sprite ",
+                        s.r.name,
+                        ": animation ",
+                        name,
+                        " uses a frame that does not exist",
+                    ]]?[..]];
+                    return Err[core::failed[]];
+                };
+                seq.push[f];
+            };
+            mut ms  = core::ivec[];
+            expr mv = ctx::sget[d, a, "ms"];
+            if[mv >= 0 && d.kind[mv] == 5] {
+                mut y = d.first[mv];
+                limit[y >= 0][y = d.next[y]] {
+                    ms.push[ctx::as_int[d, y]];
+                };
+            } else {
+                mut one = ctx::sint[d, spec, "ms", 100];
+                if[mv >= 0] {
+                    set one = ctx::as_int[d, mv];
+                };
+                set ms = core::ivec_n[seq.count[], one];
+            };
+            if[ms.count[] != seq.count[]] {
+                core::fail[core::cat[[
+                    "sprite ",
+                    s.r.name,
+                    ": animation ",
+                    name,
+                    " needs one duration per frame",
+                ]]?[..]];
+                return Err[core::failed[]];
+            };
+            put_anim[s, name, seq, ms, ctx::sbool[d, a, "loop", true]]?;
+        };
+    };
+    if[s.an_names.count[] == 0 && nf > 1] {
+        mut seq = core::ivec[];
+        mut ms  = core::ivec[];
+        over[f = 0 until nf] {
+            seq.push[f];
+            ms.push[s.durs.get[f]];
+        };
+        put_anim[s, "all", seq, ms, true]?;
+    };
+    return Ok[0];
+}
+
+// the frames' tile data, de-duplicated: unique frames' bytes appended to
+// gfx, and each frame's unique number
+func dedup[s: Sprite, slots: core::Map, bpp: i64, out: text::builder] return[vector::vector[i64]!_] {
+    mut seen  = core::smap_new[];
+    mut which = core::ivec[];
+    over[i = 0 until s.frames.count[]] {
+        expr cut = gfx::cut[s.frames.get[i], 8, 8];
+        mut data = core::builder[];
+        over[k = 0 until cut.count[]] {
+            expr ix = gfx::index_tile[cut.tile[k], slots]?;
+            data.append[gfx::tile_bytes[ix[..], bpp]?[..]]?;
+        };
+        mut u = seen.get_or[data.as_str[], 0 - 1];
+        if[u < 0] {
+            set u = s.unique;
+            set s.unique += 1;
+            seen.put[data.as_str[], u]?;
+            out.append[data.as_str[]]?;
+        };
+        which.push[u];
+    };
+    return Ok[which];
+}
+
+func ticks_of[ms: vector::vector[i64]] return[vector::vector[i64]] {
+    mut t = core::ivec[];
+    over[i = 0 until ms.count[]] {
+        t.push[core::ticks_of_ms[ms.get[i]]];
+    };
+    return t;
+}
+
+func sum[v: vector::vector[i64]] return[i64] {
+    mut n = 0;
+    over[i = 0 until v.count[]] {
+        set n += v.get[i];
+    };
+    return n;
+}
+
+func build_managed[c: ctx::Ctx, s: Sprite] return[i64!_] {
+    expr slots = gfx::slots_of[s.pal];
+    set s.bank = 0;
+    set s.tpf  = (s.pw / 8) * (s.ph / 8);
+    if[s.tpf > 255] {
+        core::fail[core::cat[["sprite ", s.r.name, ": a frame of ", s.tpf, " tiles is too big"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut gfxb         = core::builder[];
+    set s.unique     = 0;
+    expr which       = dedup[s, slots, 4, gfxb]?;
+    set s.needed     = s.unique * s.tpf;
+    set s.step       = 1;
+    set s.first_tile = 0;
+    set s.dynamic    = false;
+    expr sv          = ctx::sget[c.d, s.r.spec, "stream"];
+    set s.stream     = s.needed > 256;
+    if[sv >= 0] {
+        set s.stream = ctx::truthy[c.d, sv];
+    };
+    mut mode = ctx::mode_of[c, s.r];
+    if[s.stream] {
+        set mode = "none";
+    };
+    set s.gfx = ctx::res_blob_mode[c, s.r, core::cat[[s.r.name, "_gfx"]]?[..], gfxb.as_str[], mode]?;
+    mut rel   = core::ivec[];
+    over[i = 0 until which.count[]] {
+        rel.push[which.get[i] * s.tpf];
+    };
+    set s.ftab = ctx::res_blob_mode[c, s.r, core::cat[[s.r.name, "_frames"]]?[..], gfx::pack_u16[rel]?[..], "none"]?;
+    mut pal    = core::builder[];
+    over[i = 0 until 16] {
+        if[i >= 1 && i <= s.pal.count[]] {
+            core::put16[pal, s.pal.get[i - 1]]?;
+        } else {
+            core::put16[pal, 0]?;
+        };
+    };
+    set s.r.palb = ctx::res_blob_mode[c, s.r, core::cat[[s.r.name, "_palette"]]?[..], pal.as_str[], "none"]?;
+    mut clips    = core::ivec[];
+    over[i = 0 until s.an_names.count[]] {
+        expr seq = s.an_seqs.get[i];
+        expr tk  = ticks_of[s.an_ms.get[i]];
+        mut w    = core::ivec[];
+        mut lp   = 0;
+        if[s.an_loop.get[i]] {
+            set lp = 1;
+        };
+        w.push[seq.count[] | (lp << 16)];
+        w.push[sum[tk]];
+        over[k = 0 until seq.count[]] {
+            w.push[seq.get[k] | (tk.get[k] << 16)];
+        };
+        expr label = core::cat[[s.r.name, "_clip_", s.an_names.get[i]]]?;
+        clips.push[ctx::res_blob_mode[c, s.r, label[..], gfx::pack_u32[w]?[..], "none"]?];
+    };
+    set s.an_blobs = clips;
+    set s.desc = ctx::late_blob[
+        c,
+        s.r.idx,
+        core::cat[[s.r.name, "_sheet"]]?[..],
+        4 * (8 + s.an_names.count[]),
+        ctx::LATE_MANAGED,
+    ]?;
+    mut bl = core::ivec[];
+    bl.push[s.gfx];
+    bl.push[s.ftab];
+    bl.push[s.r.palb];
+    bl.push[s.desc];
+    over[i = 0 until clips.count[]] {
+        bl.push[clips.get[i]];
+    };
+    set s.r.blobs = bl;
+    return Ok[0];
+}
+
+// a managed sheet's descriptor, once the blob offsets are known
+export func fill[c: ctx::Ctx, s: Sprite] return[own str!_] {
+    expr g = c.blobs.get[s.gfx];
+    mut st = 0;
+    if[s.stream] {
+        set st = 1;
+    };
+    mut w = core::ivec[];
+    w.push[g.off];
+    w.push[g.method | (core::slen[g.raw] << 8)];
+    w.push[c.blobs.get[s.ftab].off];
+    w.push[s.frames.count[] | (s.an_names.count[] << 16)];
+    w.push[s.shape | (s.size << 8) | (s.tpf << 16) | (st << 24)];
+    w.push[c.blobs.get[s.r.palb].off];
+    w.push[s.needed];
+    w.push[0];
+    over[i = 0 until s.an_blobs.count[]] {
+        w.push[c.blobs.get[s.an_blobs.get[i]].off];
+    };
+    return gfx::pack_u32[w];
+}
+
+export func build[c: ctx::Ctx, s: Sprite] return[i64!_] {
+    if[s.managed] {
+        return build_managed[c, s];
+    };
+    expr sb    = ctx::slots_for[c, s.r, 1, s.r.bpp, s.key]?;
+    set s.bank = sb.bank;
+    mut step   = 1;
+    if[s.r.bpp == 8] {
+        set step = 2; // tile numbers count 32-byte units
+    };
+    set s.tpf     = (s.pw / 8) * (s.ph / 8);
+    mut gfxb      = core::builder[];
+    set s.unique  = 0;
+    expr which    = dedup[s, sb.m, s.r.bpp, gfxb]?;
+    set s.dynamic = ctx::sbool[c.d, s.r.spec, "dynamic", false];
+    set s.step    = step;
+    set s.needed  = s.unique * s.tpf * step;
+    if[s.dynamic] {
+        set s.first_tile = 0;
+    } else {
+        set s.first_tile = c.objmem.alloc[s.needed, s.r.name, step, 0, 0, 0, 0]?;
+    };
+    set s.gfx = ctx::res_blob[c, s.r, core::cat[[s.r.name, "_gfx"]]?[..], gfxb.as_str[]]?;
+    mut ftile = core::ivec[];
+    over[i = 0 until which.count[]] {
+        ftile.push[s.first_tile + which.get[i] * s.tpf * step];
+    };
+    set s.ftab = ctx::res_blob_mode[c, s.r, core::cat[[s.r.name, "_frames"]]?[..], gfx::pack_u16[ftile]?[..], "none"]?;
+    mut clips  = core::ivec[];
+    over[i = 0 until s.an_names.count[]] {
+        expr seq = s.an_seqs.get[i];
+        expr tk  = ticks_of[s.an_ms.get[i]];
+        mut w    = core::ivec[];
+        mut lp   = 0;
+        if[s.an_loop.get[i]] {
+            set lp = 1;
+        };
+        w.push[seq.count[] | (lp << 16)];
+        w.push[sum[tk]];
+        over[k = 0 until seq.count[]] {
+            w.push[ftile.get[seq.get[k]] | (tk.get[k] << 16)];
+        };
+        expr label = core::cat[[s.r.name, "_anim_", s.an_names.get[i]]]?;
+        clips.push[ctx::res_blob_mode[c, s.r, label[..], gfx::pack_u32[w]?[..], "none"]?];
+    };
+    set s.an_blobs = clips;
+    mut bl         = core::ivec[];
+    bl.push[s.gfx];
+    bl.push[s.ftab];
+    over[i = 0 until clips.count[]] {
+        bl.push[clips.get[i]];
+    };
+    set s.r.blobs = bl;
+    ctx::finish_dpal[c, s.r]?;
+    return Ok[0];
+}
+
+func slice_consts[L: text::builder, N: str, s: Sprite] return[i64!_] {
+    over[i = 0 until s.slices.count[]] {
+        expr sl = s.slices.get[i];
+        expr S  = core::upper_ident[sl.name]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_X: i32 = {sl.x};      // slice \"{sl.name}\""]]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_Y: i32 = {sl.y};"]]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_W: u32 = {sl.w};"]]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_H: u32 = {sl.h};"]]?;
+        if[sl.has_pivot] {
+            core::line[L, [f"const {N}_SLICE_{S[..]}_PIVOT_X: i32 = {sl.px};"]]?;
+            core::line[L, [f"const {N}_SLICE_{S[..]}_PIVOT_Y: i32 = {sl.py};"]]?;
+        };
+    };
+    return Ok[0];
+}
+
+func sigma_managed[c: ctx::Ctx, s: Sprite, L: text::builder] return[i64!_] {
+    expr N  = s.r.big;
+    expr n  = s.r.name;
+    mut res = core::cat[["all frames resident (", s.needed, " OBJ tiles)"]]?;
+    if[s.stream] {
+        set res = core::cat[["streamed: each actor holds one frame's tiles"]]?;
+    };
+    core::line[
+        L,
+        [f"// sprite {n} (managed): {s.pw}x{s.ph}, {s.frames.count[]} frames ({s.unique} unique, {s.tpf} tiles each), {res[..]}"],
+    ]?;
+    core::line[L, [f"const {N}_SHEET: u32 = {c.blobs.get[s.desc].off};     // for actor::sheet_load"]]?;
+    core::line[L, [f"const {N}_FRAMES: u32 = {s.frames.count[]};"]]?;
+    core::line[L, [f"const {N}_WIDTH: u32 = {s.pw};"]]?;
+    core::line[L, [f"const {N}_HEIGHT: u32 = {s.ph};"]]?;
+    over[i = 0 until s.an_names.count[]] {
+        expr up = core::upper[s.an_names.get[i]]?;
+        core::line[L, [f"const {N}_CLIP_{up[..]}: u32 = {i};      // for actor::play"]]?;
+    };
+    mut has_pivot = false;
+    mut pvx       = 0;
+    mut pvy       = 0;
+    over[i = 0 until s.slices.count[]] {
+        expr sl = s.slices.get[i];
+        expr S  = core::upper_ident[sl.name]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_X: i32 = {sl.x};      // slice \"{sl.name}\""]]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_Y: i32 = {sl.y};"]]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_W: u32 = {sl.w};"]]?;
+        core::line[L, [f"const {N}_SLICE_{S[..]}_H: u32 = {sl.h};"]]?;
+        if[sl.has_pivot] {
+            core::line[L, [f"const {N}_SLICE_{S[..]}_PIVOT_X: i32 = {sl.px};"]]?;
+            core::line[L, [f"const {N}_SLICE_{S[..]}_PIVOT_Y: i32 = {sl.py};"]]?;
+            if[!has_pivot] {
+                set has_pivot = true;
+                set pvx       = sl.px;
+                set pvy       = sl.py;
+            };
+        };
+    };
+    expr d  = c.d;
+    expr pv = ctx::sget[d, s.r.spec, "pivot"];
+    if[pv >= 0 && ctx::truthy[d, pv]] {
+        set has_pivot = true;
+        set pvx       = ctx::as_int[d, d.at[pv, 0]];
+        set pvy       = ctx::as_int[d, d.at[pv, 1]];
+    };
+    core::line[L, [""]]?;
+    core::line[L, ["// load the sheet (OBJ tiles and a palette bank from the run-time allocators); the handle"]]?;
+    core::line[L, ["// is -1 when there is no room. Call it with the screen off or in the vertical blank."]]?;
+    core::line[L, [f"func {n}_load[] return[i32] {{"]]?;
+    core::line[L, [f"    return actor::sheet_load[{N}_SHEET];"]]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    if[has_pivot] {
+        core::line[
+            L,
+            [f"// a new actor of this sheet at world position (x, y) with its pivot ({pvx}, {pvy}) there, or -1"],
+        ]?;
+    } else {
+        core::line[L, ["// a new actor of this sheet at world position (x, y), or -1"]]?;
+    };
+    core::line[L, [f"func {n}_spawn[h: i32, x: i32, y: i32] return[i32] {{"]]?;
+    core::line[L, ["    expr a: i32 = actor::spawn[h, x, y];"]]?;
+    if[has_pivot] {
+        core::line[L, ["    if[a >= 0] {"]]?;
+        core::line[L, [f"        actor::set_origin[a, {0 - pvx}, {0 - pvy}];"]]?;
+        core::line[L, ["    };"]]?;
+    };
+    core::line[L, ["    return a;"]]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    return Ok[0];
+}
+
+export func sigma[c: ctx::Ctx, s: Sprite, L: text::builder] return[i64!_] {
+    if[s.managed] {
+        return sigma_managed[c, s, L];
+    };
+    expr N    = s.r.big;
+    expr n    = s.r.name;
+    expr dyn  = s.dynamic;
+    expr g    = c.blobs.get[s.gfx];
+    mut where = core::cat[["OBJ tiles ", s.first_tile, "..", s.first_tile + s.needed - 1]]?;
+    if[dyn] {
+        set where = core::cat[["OBJ tiles from the run-time allocator"]]?;
+    };
+    core::line[
+        L,
+        [f"// sprite {n}: {s.pw}x{s.ph}, {s.r.bpp}-bit, {s.frames.count[]} frames ({s.unique} unique), {where[..]}, palette bank {s.bank}"],
+    ]?;
+    core::line[L, [f"const {N}_FRAMES: u32 = {s.frames.count[]};"]]?;
+    core::line[L, [f"const {N}_WIDTH: u32 = {s.pw};"]]?;
+    core::line[L, [f"const {N}_HEIGHT: u32 = {s.ph};"]]?;
+    core::line[L, [f"const {N}_SHAPE: u16 = {s.shape};"]]?;
+    core::line[L, [f"const {N}_DIM: u16 = {s.size};"]]?;
+    if[dyn] {
+        core::line[L, [f"const {N}_TILE: u32 = {s.first_tile};      // first OBJ tile (relative: add {n}_base)"]]?;
+    } else {
+        core::line[L, [f"const {N}_TILE: u32 = {s.first_tile};      // first OBJ tile"]]?;
+    };
+    expr d4 = s.r.dpal && s.r.bpp == 4;
+    expr d8 = s.r.dpal && s.r.bpp == 8;
+    if[d4] {
+        core::line[L, [f"mut {n}_bank: u16;      // set by {n}_palette_load[]"]]?;
+    } else {
+        core::line[L, [f"const {N}_BANK: u16 = {s.bank};"]]?;
+    };
+    core::line[L, [f"const {N}_FRAME_TABLE: u32 = {c.blobs.get[s.ftab].off};"]]?;
+    if[d8] {
+        ctx::dpal_sigma[c, s.r, true, L]?;
+    } elif[s.r.dpal] {
+        ctx::dpal_sigma[c, s.r, true, L]?;
+        core::line[L, ["// take a palette bank from gba::vram and load the sprite's colours; false if none is free"]]?;
+        core::line[L, [f"func {n}_palette_load[] return[bool] {{"]]?;
+        core::line[L, [f"    if[{n}_pal_load[] == false] {{"]]?;
+        core::line[L, ["        return false;"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, [f"    set {n}_bank = {n}_pal[0] as u16;"]]?;
+        core::line[L, ["    return true;"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    };
+    if[dyn] {
+        core::line[L, [f"const {N}_TILES_NEEDED: u32 = {s.needed};"]]?;
+        core::line[L, [f"mut {n}_base: u32;           // first OBJ tile, set by {n}_load[]"]]?;
+    };
+    slice_consts[L, N, s]?;
+    over[i = 0 until s.an_names.count[]] {
+        expr up = core::upper[s.an_names.get[i]]?;
+        mut fn  = core::cat[["packed::anim_tile"]]?;
+        if[dyn] {
+            set fn = core::cat[[n, "_anim_tile"]]?;
+        };
+        core::line[L, [f"const {N}_ANIM_{up[..]}: u32 = {c.blobs.get[s.an_blobs.get[i]].off};   // for {fn[..]}"]]?;
+    };
+    core::line[L, [""]]?;
+    expr glen = core::slen[g.raw];
+    if[dyn] {
+        if[d8] {
+            core::line[
+                L,
+                ["// reserve OBJ tiles with gba::vram and a palette and copy the sprite's tiles there; false if there is no room"],
+            ]?;
+        } else {
+            core::line[
+                L,
+                ["// reserve OBJ tiles with gba::vram and copy the sprite's tiles there; false if there is no room"],
+            ]?;
+        };
+        core::line[L, [f"func {n}_load[] return[bool] {{"]]?;
+        if[d8] {
+            core::line[L, [f"    if[{n}_pal_load[] == false] {{"]]?;
+            core::line[L, ["        return false;"]]?;
+            core::line[L, ["    };"]]?;
+        };
+        core::line[L, [f"    expr t: i32 = vram::alloc_obj[{N}_TILES_NEEDED, {s.step}];"]]?;
+        core::line[L, ["    if[t < 0] {"]]?;
+        if[d8] {
+            core::line[L, [f"        {n}_pal_free[];"]]?;
+        };
+        core::line[L, ["        return false;"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, [f"    set {n}_base = t as u32;"]]?;
+        core::line[L, [f"    packed::unpack[{g.off}, {g.method}, {glen}, sprite::OBJ_TILES + {n}_base * 32];"]]?;
+        if[d8] {
+            core::line[L, [f"    packed::remap_pixels8[sprite::OBJ_TILES + {n}_base * 32, {glen}, {n}_pal_table[]];"]]?;
+        };
+        core::line[L, ["    return true;"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// give the OBJ tiles back"]]?;
+        core::line[L, [f"func {n}_free[] {{"]]?;
+        core::line[L, [f"    vram::free_obj[{n}_base, {N}_TILES_NEEDED];"]]?;
+        if[d8] {
+            core::line[L, [f"    {n}_pal_free[];"]]?;
+        };
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// the first tile of an animation's frame after `ticks` (packed::anim_tile plus the base)"]]?;
+        core::line[L, [f"func {n}_anim_tile[anim: u32, ticks: u32] return[u32] {{"]]?;
+        core::line[L, [f"    return packed::anim_tile[anim, ticks] + {n}_base;"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// the first tile of a frame"]]?;
+        core::line[L, [f"func {n}_tile[frame: u32] return[u32] {{"]]?;
+        core::line[L, [f"    return {n}_base + packed::table16[{N}_FRAME_TABLE, frame];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } else {
+        if[d8] {
+            core::line[
+                L,
+                ["// take palette banks and copy the sprite's tiles into OBJ video memory; false if there are not enough banks"],
+            ]?;
+            core::line[L, [f"func {n}_load[] return[bool] {{"]]?;
+            core::line[L, [f"    if[{n}_pal_load[] == false] {{"]]?;
+            core::line[L, ["        return false;"]]?;
+            core::line[L, ["    };"]]?;
+            core::line[L, [f"    packed::unpack[{g.off}, {g.method}, {glen}, sprite::OBJ_TILES + {N}_TILE * 32];"]]?;
+            core::line[L, [f"    packed::remap_pixels8[sprite::OBJ_TILES + {N}_TILE * 32, {glen}, {n}_pal_table[]];"]]?;
+            core::line[L, ["    return true;"]]?;
+            core::line[L, ["}"]]?;
+            core::line[L, [""]]?;
+            core::line[L, ["// give the palette banks back"]]?;
+            core::line[L, [f"func {n}_free[] {{"]]?;
+            core::line[L, [f"    {n}_pal_free[];"]]?;
+            core::line[L, ["}"]]?;
+            core::line[L, [""]]?;
+        } else {
+            core::line[L, ["// copy the sprite's tiles into OBJ video memory"]]?;
+            core::line[L, [f"func {n}_load[] {{"]]?;
+            core::line[L, [f"    packed::unpack[{g.off}, {g.method}, {glen}, sprite::OBJ_TILES + {N}_TILE * 32];"]]?;
+            core::line[L, ["}"]]?;
+            core::line[L, [""]]?;
+        };
+        core::line[L, ["// the first tile of a frame"]]?;
+        core::line[L, [f"func {n}_tile[frame: u32] return[u32] {{"]]?;
+        core::line[L, [f"    return packed::table16[{N}_FRAME_TABLE, frame];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    };
+    core::line[L, ["// show frame `frame` in sprite slot `n` with its top-left corner at (x, y)"]]?;
+    core::line[L, [f"func {n}_place[n: u32, x: u32, y: u32, frame: u32] {{"]]?;
+    mut bk = core::cat[[N, "_BANK"]]?;
+    if[d4] {
+        set bk = core::cat[[n, "_bank"]]?;
+    };
+    core::line[L, [f"    sprite::place_bank[n, x, y, {N}_SHAPE, {N}_DIM, {n}_tile[frame], {bk[..]}];"]]?;
+    if[s.r.bpp == 8] {
+        core::line[
+            L,
+            ["    regs::write16[regs::OAM + n * 8, regs::read16[regs::OAM + n * 8] | 8192];   // 256 colours"],
+        ]?;
+    };
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    return Ok[0];
+}
+
+export func info[c: ctx::Ctx, s: Sprite, d: document::document, o: i64] return[i64!_] {
+    json::put_int[d, o, "width", s.pw]?;
+    json::put_int[d, o, "height", s.ph]?;
+    json::put_int[d, o, "bpp", s.r.bpp]?;
+    json::put_int[d, o, "frames", s.frames.count[]]?;
+    json::put_int[d, o, "unique_frames", s.unique]?;
+    json::put_int[d, o, "obj_tile", s.first_tile]?;
+    json::put_int[d, o, "palette_bank", s.bank]?;
+    json::put_bool[d, o, "managed", s.managed]?;
+    json::put_bool[d, o, "streamed", s.stream]?;
+    expr an = json::put_obj[d, o, "animations"]?;
+    over[i = 0 until s.an_names.count[]] {
+        expr a = json::put_obj[d, an, s.an_names.get[i]]?;
+        json::put_ints[d, a, "frames", s.an_seqs.get[i]]?;
+        json::put_ints[d, a, "ms", s.an_ms.get[i]]?;
+        json::put_bool[d, a, "loop", s.an_loop.get[i]]?;
+    };
+    expr sl = json::put_obj[d, o, "slices"]?;
+    over[i = 0 until s.slices.count[]] {
+        expr x = s.slices.get[i];
+        mut v  = core::ivec[];
+        v.push[x.x];
+        v.push[x.y];
+        v.push[x.w];
+        v.push[x.h];
+        json::put_ints[d, sl, x.name, v]?;
+    };
+    return Ok[0];
+}

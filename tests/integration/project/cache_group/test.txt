@@ -1,0 +1,30 @@
+needs-cc amd64
+# a module's cache files are one group, committed by its .ok marker
+write SIGMA.toml # isolated scratch project, not the repository root
+sigc main.sig -o main -t amd64 -v
+output sigc: cl miss
+run main amd64 21
+# losing one member (here the libc marker) breaks the group: a miss, not
+# a hit that would link without libc
+remove .sigma-cache/mod/amd64/cl.*.libc
+sigc main.sig -o main -t amd64 -v
+output sigc: cl miss
+run main amd64 21
+# losing the commit marker is a miss too
+remove .sigma-cache/mod/amd64/cl.*.ok
+sigc main.sig -o main -t amd64 -v
+output sigc: cl miss
+# and a whole group is a hit
+sigc main.sig -o main -t amd64 -v
+output sigc: cl hit
+run main amd64 21
+# every committed build is a generation; the last two are kept
+exists .sigma-cache/mod/amd64/gen/main.head
+exists .sigma-cache/mod/amd64/gen/main.4
+exists .sigma-cache/mod/amd64/gen/main.3
+missing .sigma-cache/mod/amd64/gen/main.2
+# a build that fails commits nothing and leaves the last program in place
+write cl.sig export func absval[x: i64] return[i64] {\n    return nope;\n}\n
+sigc-fail C020 main.sig -o main -t amd64
+missing .sigma-cache/mod/amd64/gen/main.5
+run main amd64 21

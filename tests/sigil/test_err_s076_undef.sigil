@@ -1,0 +1,6 @@
+// S076 (verifier): a temporary used but never defined anywhere must be
+// rejected with error[S076] instead of a downstream crash/miscompile.
+pub func i64 @main() {
+@entry:
+    ret i64 %ghost
+}

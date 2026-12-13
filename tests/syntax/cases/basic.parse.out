@@ -1,0 +1,38 @@
+Module
+  Func name=add
+    Param name=a `a: i64`
+      Ident name=i64 `i64`
+    Param name=b `b: i64`
+      Ident name=i64 `i64`
+    Ident name=i64 `i64`
+    Block
+      Bind name=x `x = a + b * 2`
+        Binary op=Add `a + b * 2`
+          Ident name=a `a`
+          Binary op=Mul `b * 2`
+            Ident name=b `b`
+            Int lit=2 `2`
+      Set op=Add `set x += 1`
+        Ident name=x `x`
+        Int lit=1 `1`
+      If
+        Binary op=And `x > 10 && a == a`
+          Binary op=Gt `x > 10`
+            Ident name=x `x`
+            Int lit=10 `10`
+          Binary op=Eq `a == a`
+            Ident name=a `a`
+            Ident name=a `a`
+        Block
+          Return `return x`
+            Ident name=x `x`
+      Return `return 0`
+        Int lit=0 `0`
+  Func name=main
+    Ident name=i64 `i64`
+    Block
+      Return `return add[1, 2]`
+        Apply `add[1, 2]`
+          Ident name=add `add`
+          Int lit=1 `1`
+          Int lit=2 `2`

@@ -1,0 +1,14 @@
+// Static data: byte strings, scalars, addr refs, and skip padding.
+data @msg = { b "hi", b 0 }
+data @nums = { i32 10, i32 20, addr @msg, skip 4 }
+
+pub func i32 @main() {
+@entry:
+    %p = addr @nums
+    %a = load i32, ptr(i32) %p
+    %p2 = offset ptr(i8) %p, i64 4
+    %p2_i32 = bitcast ptr(i8) %p2 to ptr(i32)
+    %b = load i32, ptr(i32) %p2_i32
+    %s = add i32 %a, %b
+    ret i32 %s
+}

@@ -1,0 +1,853 @@
+/*
+ * tools/gba/pack/gfx.sigs — colour reduction and shared-palette packing,
+ * 8x8 tile cutting and flip-aware de-duplication, the first-fit VRAM / OBJ
+ * tile / EWRAM arenas, and the EWRAM ownership map.
+ *
+ * A colour set (what one tile or sheet needs from a 16-colour bank) is a
+ * str of its sorted colours as big-endian u16s, so byte order is Python's
+ * order of sorted lists and the set can key a map.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::core::math];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+
+// ---- colour sets ----
+
+export func set_of[c: core::Counts] return[own str!_] {
+    expr v = c.sorted[];
+    return set_of_sorted[v];
+}
+
+export func set_of_sorted[v: vector::vector[i64]] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until v.count[]] {
+        core::put8[b, v.get[i] >> 8]?;
+        core::put8[b, v.get[i]]?;
+    };
+    return b.to_owned[];
+}
+
+export func set_len[s: str] return[i64] {
+    return core::slen[s] / 2;
+}
+
+export func set_at[s: str, i: i64] return[i64] {
+    return core::be16[s, i * 2];
+}
+
+// is a a subset of b (both sorted)?
+export func subset[a: str, b: str] return[bool] {
+    mut j = 0;
+    over[i = 0 until set_len[a]] {
+        expr x = set_at[a, i];
+        limit[j < set_len[b] && set_at[b, j] < x][j += 1] {};
+        if[j >= set_len[b] || set_at[b, j] != x] {
+            return false;
+        };
+    };
+    return true;
+}
+
+// ---- colour reduction ----
+
+func dist[a: i64, b: i64] return[i64] {
+    expr dr = core::chan[a, 0] - core::chan[b, 0];
+    expr dg = core::chan[a, 1] - core::chan[b, 1];
+    expr db = core::chan[a, 2] - core::chan[b, 2];
+    return dr * dr * 2 + dg * dg * 4 + db * db; // eyes favour green
+}
+
+// the first palette colour nearest to c
+export func nearest[c: i64, palette: vector::vector[i64]] return[i64] {
+    mut best = palette.get[0];
+    mut bd   = dist[c, best];
+    over[i = 1 until palette.count[]] {
+        expr d = dist[c, palette.get[i]];
+        if[d < bd] {
+            set bd   = d;
+            set best = palette.get[i];
+        };
+    };
+    return best;
+}
+
+// {colour: nearest palette colour} for every colour of counts
+export func remap_to[counts: core::Counts, palette: vector::vector[i64]] return[core::Map] {
+    mut inpal = core::map_new[];
+    over[i = 0 until palette.count[]] {
+        inpal.put[palette.get[i], 1];
+    };
+    mut m = core::map_new[];
+    over[i = 0 until counts.count[]] {
+        expr c = counts.key[i];
+        if[inpal.has[c]] {
+            m.put[c, c];
+        } else {
+            m.put[c, nearest[c, palette]];
+        };
+    };
+    return m;
+}
+
+// Median cut: {colour: weight} -> at most n representative colours, sorted
+export func reduce_colours[counts: core::Counts, n: i64] return[vector::vector[i64]] {
+    if[counts.count[] <= n] {
+        return counts.sorted[];
+    };
+    mut weight = core::map_new[];
+    over[i = 0 until counts.count[]] {
+        weight.put[counts.key[i], counts.val[i]];
+    };
+    // boxes of colours (their weights come from `weight`)
+    mut boxes = vector::vector_new[vector::vector[i64]][heap::default_allocator[]];
+    boxes.push[core::ivec_copy[counts.keys]];
+    limit[boxes.count[] < n] {
+        // split the box with the widest channel range (weighted by population)
+        mut best: f64 = 0.0 - 1.0;
+        mut best_i    = 0 - 1;
+        mut best_ch   = 0;
+        over[i = 0 until boxes.count[]] {
+            expr box = boxes.get[i];
+            if[box.count[] < 2] {
+                continue;
+            };
+            mut tw = 0;
+            over[k = 0 until box.count[]] {
+                set tw += weight.get[box.get[k]];
+            };
+            over[ch = 0 until 3] {
+                mut lo = 99;
+                mut hi = 0 - 1;
+                over[k = 0 until box.count[]] {
+                    expr v = core::chan[box.get[k], ch];
+                    set lo = core::imin[lo, v];
+                    set hi = core::imax[hi, v];
+                };
+                expr score = ((hi - lo) as f64) * math::sqrt[tw as f64];
+                if[score > best] {
+                    set best    = score;
+                    set best_i  = i;
+                    set best_ch = ch;
+                };
+            };
+        };
+        if[best_i < 0] {
+            break;
+        };
+        expr box0 = boxes.remove_at[best_i];
+        // sort by (channel value, colour): keys channel << 15 | colour are unique
+        mut keys = core::ivec[];
+        over[k = 0 until box0.count[]] {
+            expr c = box0.get[k];
+            keys.push[(core::chan[c, best_ch] << 15) | c];
+        };
+        core::ivec_sort_big[keys];
+        mut total = 0;
+        over[k = 0 until keys.count[]] {
+            set total += weight.get[keys.get[k] & 32767];
+        };
+        mut acc = 0;
+        mut cut = 1;
+        over[k = 0 until keys.count[]] {
+            set acc += weight.get[keys.get[k] & 32767];
+            if[acc * 2 >= total] {
+                set cut = core::imin[core::imax[k + 1, 1], keys.count[] - 1];
+                break;
+            };
+        };
+        mut a = core::ivec[];
+        mut b = core::ivec[];
+        over[k = 0 until keys.count[]] {
+            if[k < cut] {
+                a.push[keys.get[k] & 32767];
+            } else {
+                b.push[keys.get[k] & 32767];
+            };
+        };
+        boxes.push[a];
+        boxes.push[b];
+    };
+    mut reps = core::ivec[];
+    mut seen = core::map_new[];
+    over[i = 0 until boxes.count[]] {
+        expr box = boxes.get[i];
+        mut tw   = 0;
+        mut sr   = 0;
+        mut sg   = 0;
+        mut sb   = 0;
+        over[k = 0 until box.count[]] {
+            expr c = box.get[k];
+            expr w = weight.get[c];
+            set tw += w;
+            set sr += core::chan[c, 0] * w;
+            set sg += core::chan[c, 1] * w;
+            set sb += core::chan[c, 2] * w;
+        };
+        expr r   = ((sr as f64) / (tw as f64) + 0.5) as[truncate, i64];
+        expr g   = ((sg as f64) / (tw as f64) + 0.5) as[truncate, i64];
+        expr bl  = ((sb as f64) / (tw as f64) + 0.5) as[truncate, i64];
+        expr rep = r | (g << 5) | (bl << 10);
+        if[!seen.has[rep]] {
+            seen.put[rep, 1];
+            reps.push[rep];
+        };
+    };
+    core::ivec_sort_big[reps];
+    return reps;
+}
+
+// ---- 16-colour bank packing (slot 0 of a bank is transparent) ----
+
+store BankPacker {
+    mut free:     vector::vector[i64];
+    mut what:     str;
+    mut requests: vector::vector[i64]; // indexes into texts
+    mut texts:    text::builder;       // the request sets, back to back
+    mut starts:   vector::vector[i64];
+    mut ids:      core::SMap;          // set -> request number
+    // solve's results: bank -> sorted colours (as a set), and set -> bank
+    mut bank_of:  core::SMap;
+    mut banks:    vector::vector[i64]; // bank numbers, in order
+    mut bank_set: core::SMap;          // "b<bank>" -> index into texts (start | len << 32)
+
+    op has_requests[self: BankPacker] return[bool] {
+        return self.requests.count[] > 0;
+    }
+
+    op set_text[self: BankPacker, k: i64] return[str] {
+        expr all = self.texts.as_str[];
+        expr a   = self.starts.get[k];
+        expr b   = self.starts.get[k + 1];
+        return all[a until b] as str;
+    }
+
+    // register a colour set; it is its own key
+    op request[self: BankPacker, s: str] return[i64!_] {
+        if[set_len[s] > 15] {
+            core::fail[core::cat[["internal: ", self.what, " request of ", set_len[s], " colours"]]?[..]];
+            return Err[core::failed[]];
+        };
+        mut k = self.ids.get_or[s, 0 - 1];
+        if[k < 0] {
+            set k = self.starts.count[] - 1;
+            self.texts.append[s]?;
+            self.starts.push[self.texts.count[]];
+            self.ids.put[s, k]?;
+        };
+        self.requests.push[k];
+        return Ok[k];
+    }
+}
+
+export func bank_packer_new[banks: i64, reserved: vector::vector[i64], what: str] return[BankPacker] {
+    mut free = core::ivec[];
+    over[b = 0 until banks] {
+        mut r = false;
+        over[i = 0 until reserved.count[]] {
+            if[reserved.get[i] == b] {
+                set r = true;
+            };
+        };
+        if[!r] {
+            free.push[b];
+        };
+    };
+    mut starts = core::ivec[];
+    starts.push[0];
+    return BankPacker[
+        free = free,
+        what = what,
+        requests = core::ivec[],
+        texts = core::builder[],
+        starts = starts,
+        ids = core::smap_new[],
+        bank_of = core::smap_new[],
+        banks = core::ivec[],
+        bank_set = core::smap_new[],
+    ];
+}
+
+// the result of solving: per bank its colours, per request set its bank
+store Banks {
+    mut nums:  vector::vector[i64];                 // bank numbers in order
+    mut cols:  vector::vector[vector::vector[i64]]; // their sorted colours
+    mut where: core::SMap;                          // set -> bank
+
+    op colours[self: Banks, bank: i64] return[vector::vector[i64]] {
+        over[i = 0 until self.nums.count[]] {
+            if[self.nums.get[i] == bank] {
+                return self.cols.get[i];
+            };
+        };
+        return core::ivec[];
+    }
+
+    op has[self: Banks, bank: i64] return[bool] {
+        over[i = 0 until self.nums.count[]] {
+            if[self.nums.get[i] == bank] {
+                return true;
+            };
+        };
+        return false;
+    }
+
+    op max_bank[self: Banks] return[i64] {
+        mut m = 0 - 1;
+        over[i = 0 until self.nums.count[]] {
+            set m = core::imax[m, self.nums.get[i]];
+        };
+        return m;
+    }
+}
+
+export func banks_empty[] return[Banks] {
+    return Banks[
+        nums = core::ivec[],
+        cols = vector::vector_new[vector::vector[i64]][heap::default_allocator[]],
+        where = core::smap_new[],
+    ];
+}
+
+// compare two sets as Python's (-len(s), sorted(s)) keys
+func set_before[a: str, b: str] return[bool] {
+    if[set_len[a] != set_len[b]] {
+        return set_len[a] > set_len[b];
+    };
+    return strings::compare[a, b] < 0;
+}
+
+export func solve[pk: BankPacker] return[Banks!_] {
+    // the distinct sets in key order (insertion sort on indexes)
+    expr nset = pk.starts.count[] - 1;
+    mut order = core::ivec[];
+    over[k = 0 until nset] {
+        expr s = pk.set_text[k];
+        mut j  = order.count[];
+        order.push[k];
+        limit[j > 0 && set_before[s, pk.set_text[order.get[j - 1]]]][j -= 1] {
+            order.put[j, order.get[j - 1]];
+        };
+        order.put[j, k];
+    };
+    // a set contained in a bigger one needs no bank of its own
+    mut kept = core::ivec[];
+    over[i = 0 until order.count[]] {
+        expr s     = pk.set_text[order.get[i]];
+        mut inside = false;
+        over[j = 0 until kept.count[]] {
+            if[!inside && subset[s, pk.set_text[kept.get[j]]]] {
+                set inside = true;
+            };
+        };
+        if[!inside] {
+            kept.push[order.get[i]];
+        };
+    };
+    // greedy: each kept set joins the group it grows least (<= 15 colours)
+    mut groups = vector::vector_new[vector::vector[i64]][heap::default_allocator[]];
+    over[i = 0 until kept.count[]] {
+        expr s        = pk.set_text[kept.get[i]];
+        mut best      = 0 - 1;
+        mut best_cost = 0;
+        over[g = 0 until groups.count[]] {
+            expr grp  = groups.get[g];
+            mut extra = 0;
+            over[k = 0 until set_len[s]] {
+                if[!contains[grp, set_at[s, k]]] {
+                    set extra += 1;
+                };
+            };
+            if[grp.count[] + extra <= 15] {
+                if[best < 0 || extra < best_cost] {
+                    set best      = g;
+                    set best_cost = extra;
+                };
+            };
+        };
+        if[best < 0] {
+            mut ng = core::ivec[];
+            over[k = 0 until set_len[s]] {
+                ng.push[set_at[s, k]];
+            };
+            groups.push[ng];
+        } else {
+            mut grp = groups.get[best];
+            over[k = 0 until set_len[s]] {
+                if[!contains[grp, set_at[s, k]]] {
+                    grp.push[set_at[s, k]];
+                };
+            };
+            groups.put[best, grp];
+        };
+    };
+    if[groups.count[] > pk.free.count[]] {
+        core::fail[core::cat[[
+            "out of ",
+            pk.what,
+            " banks: ",
+            groups.count[],
+            " needed, ",
+            pk.free.count[],
+            " available. Use fewer colours, free reserved banks, or let `quantize` reduce them",
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut out = banks_empty[];
+    over[g = 0 until groups.count[]] {
+        mut cols = core::ivec_copy[groups.get[g]];
+        core::ivec_sort[cols];
+        out.nums.push[pk.free.get[g]];
+        out.cols.push[cols];
+    };
+    over[i = 0 until order.count[]] {
+        expr s = pk.set_text[order.get[i]];
+        over[b = 0 until out.nums.count[]] {
+            if[subset[s, set_of_sorted[out.cols.get[b]]?[..]]] {
+                out.where.put[s, out.nums.get[b]]?;
+                break;
+            };
+        };
+    };
+    return Ok[out];
+}
+
+func contains[v: vector::vector[i64], x: i64] return[bool] {
+    over[i = 0 until v.count[]] {
+        if[v.get[i] == x] {
+            return true;
+        };
+    };
+    return false;
+}
+
+// {colour: slot} for a bank's colours (slot i + 1 = colours[i])
+export func slots_of[cols: vector::vector[i64]] return[core::Map] {
+    mut m = core::map_new[];
+    over[i = 0 until cols.count[]] {
+        m.put[cols.get[i], i + 1];
+    };
+    return m;
+}
+
+// ---- tiles ----
+
+// the tiles of an image (row-major), tw*th pixels each, back to back in
+// one vector; the image is padded with transparent pixels
+store Cut {
+    mut cols: i64;
+    mut rows: i64;
+    mut size: i64; // pixels per tile
+    mut px:   vector::vector[i64];
+
+    op count[self: Cut] return[i64] {
+        return self.cols * self.rows;
+    }
+
+    op tile[self: Cut, k: i64] return[vector::vector[i64]] {
+        mut t = core::ivec[];
+        over[i = 0 until self.size] {
+            t.push[self.px.get[k * self.size + i]];
+        };
+        return t;
+    }
+}
+
+export func cut[img: core::Img, tw: i64, th: i64] return[Cut] {
+    expr cols = (img.w + tw - 1) / tw;
+    expr rows = (img.h + th - 1) / th;
+    mut px    = core::ivec[];
+    over[ty = 0 until rows] {
+        over[tx = 0 until cols] {
+            over[y = 0 until th] {
+                over[x = 0 until tw] {
+                    expr X = tx * tw + x;
+                    expr Y = ty * th + y;
+                    if[X < img.w && Y < img.h] {
+                        px.push[img.px.get[Y * img.w + X]];
+                    } else {
+                        px.push[0 - 1];
+                    };
+                };
+            };
+        };
+    };
+    return Cut[cols = cols, rows = rows, size = tw * th, px = px];
+}
+
+export func hflip[t: str, w: i64] return[own str!_] {
+    mut b  = core::builder[];
+    expr h = core::slen[t] / w;
+    over[y = 0 until h] {
+        over[x = 0 until w] {
+            b.append[core::byte_str[t[y * w + (w - 1 - x)] as i64]]?;
+        };
+    };
+    return b.to_owned[];
+}
+
+export func vflip[t: str, w: i64] return[own str!_] {
+    mut b  = core::builder[];
+    expr h = core::slen[t] / w;
+    over[y = 0 until h] {
+        b.append[t[(h - 1 - y) * w until (h - y) * w] as str]?;
+    };
+    return b.to_owned[];
+}
+
+// a colour tile as palette indices through {colour: slot}: 64 bytes
+export func index_tile[t: vector::vector[i64], slots: core::Map] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until t.count[]] {
+        expr c = t.get[i];
+        if[c < 0] {
+            b.append[core::byte_str[0]]?;
+        } else {
+            b.append[core::byte_str[slots.get[c]]]?;
+        };
+    };
+    return b.to_owned[];
+}
+
+// hardware tile bytes: 8-bit as is, 4-bit two pixels a byte (low first)
+export func tile_bytes[ix: str, bpp: i64] return[own str!_] {
+    if[bpp == 8] {
+        return text::concat[ix, ""];
+    };
+    mut b = core::builder[];
+    over[i = 0 until 32] {
+        core::put8[b, (ix[i * 2] as i64) | ((ix[i * 2 + 1] as i64) << 4)]?;
+    };
+    return b.to_owned[];
+}
+
+// a text-background map entry
+export func entry[tile: i64, hf: i64, vf: i64, bank: i64] return[i64!_] {
+    if[tile > 1023] {
+        core::fail[core::cat[["tile number ", tile, " does not fit a map entry"]]?[..]];
+        return Err[core::failed[]];
+    };
+    return Ok[tile | (hf << 10) | (vf << 11) | (bank << 12)];
+}
+
+export func pack_u16[v: vector::vector[i64]] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until v.count[]] {
+        core::put16[b, v.get[i]]?;
+    };
+    return b.to_owned[];
+}
+
+export func pack_u32[v: vector::vector[i64]] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until v.count[]] {
+        core::put32[b, v.get[i]]?;
+    };
+    return b.to_owned[];
+}
+
+/*
+ * De-duplicated indexed tiles (64 palette indices each). Mirror images share
+ * one copy: add returns the tile number and the flips that reproduce the
+ * request, packed as id | hflip << 20 | vflip << 21. A fully transparent
+ * tile is the same in every bank. Tile 0 is the blank tile.
+ */
+store TileSet {
+    mut flips:     bool;
+    mut data:      text::builder; // 64 bytes per tile
+    mut banks:     vector::vector[i64];
+    mut lookup:    core::SMap;
+    mut requested: i64;
+
+    op count[self: TileSet] return[i64] {
+        return self.banks.count[];
+    }
+
+    op tile[self: TileSet, k: i64] return[str] {
+        expr all = self.data.as_str[];
+        return all[k * 64 until k * 64 + 64] as str;
+    }
+
+    op add[self: TileSet, ix: str, bank: i64] return[i64!_] {
+        set self.requested += 1;
+        mut blank = true;
+        over[i = 0 until core::slen[ix]] {
+            if[ix[i] != 0] {
+                set blank = false;
+            };
+        };
+        mut kb = 0;
+        if[!blank] {
+            set kb = bank + 1;
+        };
+        expr key = keyed[kb, ix]?;
+        expr hit = self.lookup.get_or[key[..], 0 - 1];
+        if[hit >= 0] {
+            return Ok[hit];
+        };
+        expr tid = self.banks.count[];
+        self.data.append[ix]?;
+        self.banks.push[bank];
+        self.lookup.put[key[..], tid]?;
+        if[self.flips] {
+            expr h  = hflip[ix, 8]?;
+            expr v  = vflip[ix, 8]?;
+            expr hv = hflip[v[..], 8]?;
+            setdefault[self.lookup, keyed[kb, h[..]]?[..], tid | (1 << 20)]?;
+            setdefault[self.lookup, keyed[kb, v[..]]?[..], tid | (1 << 21)]?;
+            setdefault[self.lookup, keyed[kb, hv[..]]?[..], tid | (3 << 20)]?;
+        };
+        return Ok[tid];
+    }
+
+    // a new tile that is never shared (an animated tile: its graphics change in place)
+    op add_unique[self: TileSet, ix: str, bank: i64] return[i64!_] {
+        set self.requested += 1;
+        self.data.append[ix]?;
+        self.banks.push[bank];
+        return Ok[self.banks.count[] - 1];
+    }
+
+    // the tile graphics in hardware format
+    op bytes[self: TileSet, bpp: i64] return[own str!_] {
+        if[bpp == 8] {
+            return text::concat[self.data.as_str[], ""];
+        };
+        mut b = core::builder[];
+        over[k = 0 until self.count[]] {
+            b.append[tile_bytes[self.tile[k], 4]?[..]]?;
+        };
+        return b.to_owned[];
+    }
+}
+
+func keyed[kb: i64, ix: str] return[own str!_] {
+    return text::concat[core::byte_str[kb], ix];
+}
+
+func setdefault[m: core::SMap, k: str, v: i64] return[i64!_] {
+    if[!m.has[k]] {
+        m.put[k, v]?;
+    };
+    return Ok[0];
+}
+
+export func tileset_new[flips: bool] return[TileSet!_] {
+    mut ts = TileSet[
+        flips = flips,
+        data = core::builder[],
+        banks = core::ivec[],
+        lookup = core::smap_new[],
+        requested = 0,
+    ];
+    mut z = core::builder[];
+    core::zeros[z, 64]?;
+    ts.add[z.as_str[], 0]?;
+    return Ok[ts];
+}
+
+// ---- first-fit arenas ----
+
+// what an allocation accepts as its first unit
+const ACCEPT_ANY: i64    = 0;
+const ACCEPT_BG: i64     = 1; // ((s % 512) / per) + tiles <= 1024
+const ACCEPT_PANEL: i64  = 2; // (s % 512) + tiles <= 1024
+const ACCEPT_ALWAYS: i64 = 3; // a constant condition (p1 != 0)
+
+store Arena {
+    mut used:  vector::vector[i64]; // owner number, -1 free
+    mut names: vector::vector[str];
+    mut what:  str;
+
+    op owner_id[self: Arena, owner: str] return[i64!_] {
+        over[i = 0 until self.names.count[]] {
+            if[strings::equal[self.names.get[i], owner]] {
+                return Ok[i];
+            };
+        };
+        self.names.push[text::concat[owner, ""]?];
+        return Ok[self.names.count[] - 1];
+    }
+
+    op reserve[self: Arena, start: i64, n: i64, owner: str] return[i64!_] {
+        expr id = self.owner_id[owner]?;
+        over[i = start until start + n] {
+            if[i >= self.used.count[]] {
+                core::fail[core::cat[[self.what, ": reserved range past the end"]]?[..]];
+                return Err[core::failed[]];
+            };
+            self.used.put[i, id];
+        };
+        return Ok[0];
+    }
+
+    op alloc[self: Arena, n: i64, owner: str, align: i64, lo: i64, accept: i64, p1: i64, p2: i64] return[i64!_] {
+        expr id = self.owner_id[owner]?;
+        mut i   = lo + core::pmod[0 - lo, align];
+        limit[i + n <= self.used.count[]] {
+            mut free = true;
+            over[k = i until i + n] {
+                if[free && self.used.get[k] >= 0] {
+                    set free = false;
+                };
+            };
+            mut ok = true;
+            if[accept == ACCEPT_BG] {
+                set ok = ((i % 512) / p1) + p2 <= 1024;
+            } elif[accept == ACCEPT_PANEL] {
+                set ok = (i % 512) + p1 <= 1024;
+            } elif[accept == ACCEPT_ALWAYS] {
+                set ok = p1 != 0;
+            };
+            if[free && ok] {
+                over[k = i until i + n] {
+                    self.used.put[k, id];
+                };
+                return Ok[i];
+            };
+            set i += align;
+        };
+        core::fail[core::cat[[self.what, ": no room for ", owner, " (", n, " units)"]]?[..]];
+        return Err[core::failed[]];
+    }
+
+    op free_units[self: Arena] return[i64] {
+        mut n = 0;
+        over[i = 0 until self.used.count[]] {
+            if[self.used.get[i] < 0] {
+                set n += 1;
+            };
+        };
+        return n;
+    }
+
+    // runs of one owner: first, count and owner number, three per run
+    op owners[self: Arena] return[vector::vector[i64]] {
+        mut out = core::ivec[];
+        mut i   = 0;
+        limit[i < self.used.count[]] {
+            if[self.used.get[i] < 0] {
+                set i += 1;
+                continue;
+            };
+            mut j = i;
+            limit[j < self.used.count[] && self.used.get[j] == self.used.get[i]][j += 1] {};
+            out.push[i];
+            out.push[j - i];
+            out.push[self.used.get[i]];
+            set i = j;
+        };
+        return out;
+    }
+
+    op name[self: Arena, id: i64] return[str] {
+        return self.names.get[id];
+    }
+}
+
+export func arena_new[units: i64, what: str] return[Arena] {
+    return Arena[
+        used = core::ivec_n[units, 0 - 1],
+        names = vector::vector_new[str][heap::default_allocator[]],
+        what = what,
+    ];
+}
+
+// ---- the EWRAM ownership map (runtime/gba/ewram.json) ----
+
+store Region {
+    mut name:  str;
+    mut start: i64;
+    mut size:  i64;
+}
+
+store EwramMap {
+    mut regions: vector::vector[Region];
+
+    op region[self: EwramMap, name: str] return[Region!_] {
+        over[i = 0 until self.regions.count[]] {
+            if[strings::equal[self.regions.get[i].name, name]] {
+                return Ok[self.regions.get[i]];
+            };
+        };
+        core::fail[core::cat[["the EWRAM ownership map has no region ", core::repr[name]?[..]]]?[..]];
+        return Err[core::failed[]];
+    }
+}
+
+export func ewram_load[path: str] return[EwramMap!_] {
+    mut d    = script::document[];
+    mut root = 0 - 1;
+    match script::load_json[d, path] {
+        Ok[r] => { set root = r; },
+        Err[e] => {
+            core::fail[core::cat[["cannot read the EWRAM ownership map ", path]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    mut m  = EwramMap[regions = vector::vector_new[Region][heap::default_allocator[]]];
+    mut rx = d.first[d.get[root, "regions"]];
+    limit[rx >= 0][rx = d.next[rx]] {
+        expr r = Region[
+            name = text::concat[d.text_of[d.get[rx, "name"]], ""]?,
+            start = d.as_int[d.get[rx, "start"]],
+            size = d.as_int[d.get[rx, "size"]],
+        ];
+        // in start order
+        mut at = m.regions.count[];
+        limit[at > 0 && m.regions.get[at - 1].start > r.start][at -= 1] {};
+        m.regions.insert[at, r]?;
+    };
+    return Ok[m];
+}
+
+// check that [start, start + size) lies in the map's `assets` region
+export func validate_window[m: EwramMap, start: i64, size: i64] return[i64!_] {
+    expr r = m.region["assets"]?;
+    if[size <= 0] {
+        core::fail["EWRAM grid buffer: the window is empty"];
+        return Err[core::failed[]];
+    };
+    if[start % 4 != 0 || size % 4 != 0] {
+        core::fail[core::cat[[
+            "EWRAM grid buffer: [",
+            core::hex[start, 8]?[..],
+            ", ",
+            size,
+            "] is not 4-byte aligned",
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[start < r.start || size > r.start + r.size - start] {
+        mut others = core::builder[];
+        over[i = 0 until m.regions.count[]] {
+            expr x = m.regions.get[i];
+            if[strings::equal[x.name, r.name]] {
+                continue;
+            };
+            if[others.count[] > 0] {
+                others.append[", "]?;
+            };
+            others.append[x.name]?;
+        };
+        core::fail[core::cat[[
+            "EWRAM grid buffer: [",
+            core::hex[start, 8]?[..],
+            ", ",
+            size,
+            "] is outside the ",
+            r.name,
+            " region ",
+            core::hex[r.start, 8]?[..],
+            "..",
+            core::hex[r.start + r.size, 8]?[..],
+            "; the EWRAM ownership map reserves the rest for ",
+            others.as_str[],
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    return Ok[0];
+}

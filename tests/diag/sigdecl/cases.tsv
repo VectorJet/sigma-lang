@@ -1,0 +1,64 @@
+# sigdecl golden cases (tests/harness/toolchain.sig, the sigdecl case).
+# One case per line: VERB<TAB>INPUT<TAB>EXPECTED. Regenerate a line only after
+# checking the new English by hand.
+explain	mut buf: array[u8, 16]	buf is a mutable binding holding an array of 16 unsigned 8-bit integers.
+explain	expr n: int[0, 255] = 3	n is an immutable binding holding an integer from 0 to 255, initially 3.
+explain	own mut slice[u8]	An owned, mutable slice of unsigned 8-bit integers.
+explain	type Bytes = own mut slice[u8]	Bytes is another name for an owned, mutable slice of unsigned 8-bit integers.
+explain	func load[path: str, out: mut slice[u8]] return[i64!errors::CoreError]	load is a function that takes path (a string) and out (a mutable slice of unsigned 8-bit integers), and returns a result: a signed 64-bit integer, or the error errors::CoreError.
+explain	pure func sq[x: i64] return[i64]	sq is a pure function that takes x (a signed 64-bit integer), and returns a signed 64-bit integer.
+explain	type F = func[i64, str] return[bool]	F is another name for a function taking a signed 64-bit integer and a string and returning a boolean.
+explain	closure[i64] return[i64]	A closure taking a signed 64-bit integer and returning a signed 64-bit integer.
+explain	i64 | str | bool	A value that is a signed 64-bit integer, a string or a boolean.
+explain	u8?	An optional unsigned 8-bit integer.
+explain	store Point { x: f64; y: f64; }	Point is a store with 2 fields, x (a 64-bit float) and y (a 64-bit float).
+explain	@unsafe func g[]	g is an unsafe function that takes nothing and returns nothing.
+explain	ptr[ptr[char]]	A pointer to a pointer to a character.
+explain	noescape ptr[func[inout ptr[u8]] return[Config]];	A non-escaping pointer to a function taking an in-out pointer to an unsigned 8-bit integer and returning a Config value.
+explain	isolated func f[r: own Point, q: inout Point] return[void]	f is an isolated function that takes r (an owned Point value) and q (an in-out Point value), and returns nothing.
+explain	const MAX: u32 = 4	MAX is a constant: an unsigned 32-bit integer equal to 4, known at compile time.
+explain	Vec[i64]	A Vec of signed 64-bit integers.
+explain	Map[str, i64]	A Map of a string and a signed 64-bit integer.
+explain	array[array[f32, 4], 4]	An array of 4 arrays of 4 32-bit floats.
+explain	cstr	A NUL-terminated C string.
+explain	rawptr	A raw pointer.
+print	isolated func f[r: own Point, q: inout Point] return[i64!E]	isolated func f[r: own Point, q: inout Point] return[i64!E];
+print	mut b: own mut slice[u8]	mut b: own mut slice[u8];
+print	type U = i64 | str	type U = i64 | str;
+print	store P { x: f64; }	store P { x: f64; }
+print	int[0, 9]	int[0, 9]
+print	const MAX: u32 = 4	const MAX: u32 = 4;
+print	mut n: i64 = -5	mut n: i64 = -5;
+declare	buf as mutable array of 16 bytes	mut buf: array[u8, 16];
+declare	mutable buf as owned mutable slice of bytes	mut buf: own mut slice[u8];
+declare	type Bytes as owned mutable slice of bytes	type Bytes = own mut slice[u8];
+declare	function load taking path as string and out as mutable slice of bytes returning result of i64 or error IOError	func load[path: str, out: mut slice[u8]] return[i64!IOError];
+declare	pure function sq taking x as i64 returning i64	pure func sq[x: i64] return[i64];
+declare	f as function taking i64, string returning boolean	expr f: func[i64, str] return[bool];
+declare	n as integer from 0 to 255	expr n: int[0, 255];
+declare	p as pointer to pointer to character	expr p: ptr[ptr[char]];
+declare	x as optional unsigned 8-bit integer	expr x: u8?;
+declare	v as one of i64, string or boolean	expr v: i64 | str | bool;
+declare	cb as closure taking nothing returning nothing	expr cb: closure[] return[void];
+c	char *argv[]	expr argv: ptr[ptr[u8]];
+c	int (*cmp)(const void *, const void *)	expr cmp: func[rawptr, rawptr] return[i32];
+c	size_t strlen(const char *s)	func strlen[s: ptr[u8]] return[u64];
+c	unsigned long x	expr x: u64;
+c	int *a[3]	expr a: array[ptr[i32], 3];
+c	int (*p)[3]	expr p: ptr[array[i32, 3]];
+c	void (*signal(int sig, void (*func)(int)))(int)	func signal[sig: i32, func_: func[i32] return[void]] return[func[i32] return[void]];
+c	uint8_t buf[256]	expr buf: array[u8, 256];
+c	double m[4][4]	expr m: array[array[f64, 4], 4];
+c	struct stat *st	expr st: ptr[stat];
+to-c	func strlen[s: ptr[u8]] return[u64]	uint64_t strlen(uint8_t *s);
+to-c	mut cmp: func[rawptr, rawptr] return[i32]	int32_t (*cmp)(void *, void *);
+to-c	expr m: array[array[f64, 4], 4]	double m[4][4];
+to-c	store Point { x: f64; y: f64; }	struct Point { double x; double y; };
+to-c	mut p: ptr[array[i32, 3]]	int32_t (*p)[3];
+to-c	type Name = cstr	typedef char *Name;
+explain	type Bytes = own mut slice[u8]; mut b: Bytes	Bytes is another name for an owned, mutable slice of unsigned 8-bit integers.|b is a mutable binding holding a Bytes value (an owned, mutable slice of unsigned 8-bit integers).
+declare	x as owned, mutable slice of bytes	expr x: own mut slice[u8];
+declare	m as Map of a string and a signed 64-bit integer	expr m: Map[str, i64];
+declare	An array of 4 arrays of 4 32-bit floats.	array[array[f32, 4], 4]
+declare	NAME is a constant: a string equal to "hi", known at compile time.	const NAME: str = "hi";
+declare	Point is a store with 2 fields, x (a 64-bit float) and y (a 64-bit float).	store Point { x: f64; y: f64; }

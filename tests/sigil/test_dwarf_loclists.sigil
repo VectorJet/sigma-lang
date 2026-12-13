@@ -1,0 +1,29 @@
+// D3 loclist fixture: %x is redefined in @l1, so ssa() versions it
+// (x, x.1).  The entry version is live across the `call @g`, so rega
+// keeps it in a callee-saved register (x20/rbx) while the @l1 version
+// is redefined in a caller-saved one (x0/rax) after the branch.  Both
+// blocks are live, so dwarf.c must emit a .debug_loclists range pair:
+//   [entry, l1) -> callee-saved reg    (x = %a + %b = 7 for f(3,4))
+//   [l1, done)  -> caller-saved reg    (x = %s + 1 = 12)
+// Run: f(3, 4): x=7, r=g(4)=4, s=11; a!=0 -> l1 -> ret x = 12.
+pub func i64 @g(i64 %x) {
+@entry:
+    ret i64 %x
+}
+pub func i64 @f(i64 %a, i64 %b) {
+@entry:
+    %x = add i64 %a, %b
+    %r = call i64 @g(i64 %b)
+    %s = add i64 %x, %r
+    jnz %a, @l1, @done
+@l1:
+    %x = add i64 %s, 1
+    ret i64 %x
+@done:
+    ret i64 %s
+}
+pub func i64 @main() {
+@entry:
+    %v = call i64 @f(i64 3, i64 4)
+    ret i64 %v
+}

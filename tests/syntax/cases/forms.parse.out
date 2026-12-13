@@ -1,0 +1,81 @@
+Module
+  Store name=Point
+    Field name=x `x: i64`
+      Ident name=i64 `i64`
+    Field name=y `y: i64`
+      Ident name=i64 `i64`
+  Func name=sum
+    Param name=xs `xs: slice[i64]`
+      Apply `slice[i64]`
+        Ident name=slice `slice`
+        Ident name=i64 `i64`
+    Ident name=i64 `i64`
+    Block
+      Bind name=t `t: i64 = 0`
+        Ident name=i64 `i64`
+        Int lit=0 `0`
+      Over name=i
+        Int lit=0 `0`
+        Member name=len `xs.len`
+          Ident name=xs `xs`
+        Block
+          Set op=AddWrap `set t +%= xs[i]`
+            Ident name=t `t`
+            Apply `xs[i]`
+              Ident name=xs `xs`
+              Ident name=i `i`
+      Return `return t`
+        Ident name=t `t`
+  Func name=pick
+    Param name=p `p: Point`
+      Ident name=Point `Point`
+    Param name=k `k: i64`
+      Ident name=i64 `i64`
+    Ident name=i64 `i64`
+    Block
+      Bind name=v
+        Match
+          Ident name=k `k`
+          Arm `0 => p.x`
+            Int lit=0 `0`
+            Member name=x `p.x`
+              Ident name=p `p`
+          Arm `_ => p.y`
+            Wildcard `_`
+            Member name=y `p.y`
+              Ident name=p `p`
+      Return `return -v`
+        Unary op=Neg `-v`
+          Ident name=v `v`
+  Func name=main
+    Ident name=i64 `i64`
+    Block
+      Bind name=p `p = Point[x = 1, y = 2]`
+        Apply `Point[x = 1, y = 2]`
+          Ident name=Point `Point`
+          NamedArg name=x `x = 1`
+            Int lit=1 `1`
+          NamedArg name=y `y = 2`
+            Int lit=2 `2`
+      Bind name=a `a: array[i64, 3] = [1, 2, 3]`
+        Apply `array[i64, 3]`
+          Ident name=array `array`
+          Ident name=i64 `i64`
+          Int lit=3 `3`
+        ArrayLit `[1, 2, 3]`
+          Int lit=1 `1`
+          Int lit=2 `2`
+          Int lit=3 `3`
+      Return `return sum[a[..]] + pick[p, 1] as i64`
+        Binary op=Add `sum[a[..]] + pick[p, 1] as i64`
+          Apply `sum[a[..]]`
+            Ident name=sum `sum`
+            Apply `a[..]`
+              Ident name=a `a`
+              Range `..`
+          As `pick[p, 1] as i64`
+            Apply `pick[p, 1]`
+              Ident name=pick `pick`
+              Ident name=p `p`
+              Int lit=1 `1`
+            Ident name=i64 `i64`

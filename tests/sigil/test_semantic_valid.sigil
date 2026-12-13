@@ -1,0 +1,27 @@
+type @Pair = { i32, i32 };
+
+func i32 @add_values(i32 %left, i32 %right) {
+@entry:
+    %sum = add i32 %left, %right
+    ret i32 %sum
+}
+
+func void @observe(i32 %value) {
+@entry:
+    ret void
+}
+
+func i32 @choose(i32 %a, i32 %b) {
+@entry:
+    %shared = copy i32 %a
+    %same = ceq i32 %a, %b
+    jnz %same, @equal, @different
+@equal:
+    jmp @done
+@different:
+    jmp @done
+@done:
+    %sum = call i32 @add_values(i32 %shared, i32 %b)
+    call void @observe(i32 %sum)
+    ret i32 %sum
+}

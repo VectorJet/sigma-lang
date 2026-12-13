@@ -1,0 +1,9 @@
+// S074 — load/store type mismatch (book 28.7): storing an i32 through
+// a ptr(i64) whose pointee size differs from the value type.
+func i64 @main() {
+@start:
+  %p = alloca i64
+  store i32 1, ptr(i64) %p
+  %x = load i64, ptr(i64) %p
+  ret i64 %x
+}

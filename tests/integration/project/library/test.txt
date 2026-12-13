@@ -1,0 +1,26 @@
+# a library target's artifact is its manifest, one line per module: its
+# canonical name, its source, its interface and its object (book 24.5)
+write SIGMA.toml # isolated scratch project, not the repository root
+build
+output util: library build/util.lib
+exists build/util.lib
+run build/app amd64 42
+# a dependent reads the manifest: the library's modules are not compiled
+# again, only its own module is. With no -L they resolve by their
+# canonical names.
+sigc app.sig -o build/app2 -t amd64 --lib build/util.lib -v
+output sigc: app miss
+no-output a miss
+no-output b miss
+run build/app2 amd64 42
+# with -L the use paths find the library's source files, which map to the
+# same interfaces: still nothing from the library is compiled
+sigc app.sig -o build/app3 -t amd64 --lib build/util.lib -L util -v
+output sigc: app
+no-output a miss
+no-output b miss
+run build/app3 amd64 42
+# --whole compiles the program in one process: the library's objects are
+# still linked
+sigc --whole app.sig -o build/app4 -t amd64 --lib build/util.lib
+run build/app4 amd64 42

@@ -1,0 +1,85 @@
+// volatile accesses (hardware registers): `load volatile` / `store volatile`
+// are never merged, forwarded, reordered or removed. @plain does the same
+// accesses without the marker and the optimizer collapses them.
+// Checked by `tools/tasks/sigil/volatile.sigs`.
+pub func i32 @vol(ptr(i32) %p) {
+@entry:
+    store volatile i32 1, ptr(i32) %p
+    store volatile i32 2, ptr(i32) %p
+    %a = load volatile i32, ptr(i32) %p
+    %b = load volatile i32, ptr(i32) %p
+    %d = load volatile i32, ptr(i32) %p
+    %s = add i32 %a, %b
+    ret i32 %s
+}
+
+pub func i32 @plain(ptr(i32) %p) {
+@entry:
+    store i32 1, ptr(i32) %p
+    store i32 2, ptr(i32) %p
+    %a = load i32, ptr(i32) %p
+    %b = load i32, ptr(i32) %p
+    %s = add i32 %a, %b
+    ret i32 %s
+}
+
+// a local slot whose address is used volatilely must stay in memory
+pub func i32 @slot() {
+@entry:
+    %x = alloca i32
+    store volatile i32 7, ptr(i32) %x
+    %v = load volatile i32, ptr(i32) %x
+    ret i32 %v
+}
+
+// every access width, signed and unsigned, and a pointer-valued register
+pub func i32 @widths(ptr(u8) %b, ptr(u16) %h, ptr(i16) %sh, ptr(i8) %sb, ptr(u32) %w) {
+@entry:
+    store volatile u8 1, ptr(u8) %b
+    store volatile u16 2, ptr(u16) %h
+    store volatile u32 3, ptr(u32) %w
+    %x1 = load volatile u8, ptr(u8) %b
+    %x2 = load volatile u16, ptr(u16) %h
+    %x3 = load volatile i16, ptr(i16) %sh
+    %x4 = load volatile i8, ptr(i8) %sb
+    %x5 = load volatile u32, ptr(u32) %w
+    %y1 = zext u8 %x1 to i32
+    %y2 = zext u16 %x2 to i32
+    %y3 = sext i16 %x3 to i32
+    %y4 = sext i8 %x4 to i32
+    %y5 = bitcast u32 %x5 to i32
+    %s1 = add i32 %y1, %y2
+    %s2 = add i32 %s1, %y3
+    %s3 = add i32 %s2, %y4
+    %s4 = add i32 %s3, %y5
+    ret i32 %s4
+}
+
+// exit 0 when every width reads back what it wrote
+pub func i32 @main() {
+@entry:
+    %m = alloca i32
+    %r = call i32 @vol(ptr(i32) %m)
+    %q = call i32 @plain(ptr(i32) %m)
+    %t = call i32 @slot()
+    %b = alloca u8
+    %h = alloca u16
+    %w = alloca u32
+    store u8 250, ptr(u8) %b
+    store u16 65000, ptr(u16) %h
+    %sb = bitcast ptr(u8) %b to ptr(i8)
+    %sh = bitcast ptr(u16) %h to ptr(i16)
+    %n = call i32 @widths(ptr(u8) %b, ptr(u16) %h, ptr(i16) %sh, ptr(i8) %sb, ptr(u32) %w)
+    // widths wrote 1, 2, 3 and read back 1 + 2 + sext(2) + sext(1) + 3
+    %ok = ceq i32 %n, 9
+    jnz %ok, @good, @bad
+@good:
+    %c = ceq i32 %r, 4
+    %d = ceq i32 %t, 7
+    %e = and i32 %c, %d
+    jnz %e, @fine, @bad
+@fine:
+    ret i32 0
+@bad:
+    ret i32 1
+}

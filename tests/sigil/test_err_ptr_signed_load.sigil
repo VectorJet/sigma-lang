@@ -1,0 +1,8 @@
+// S074: i32 and u32 have equal size but are different pointee types.
+func void @main() {
+@entry:
+    %p = alloca i32
+    store i32 7, ptr(i32) %p
+    %v = load u32, ptr(i32) %p
+    ret void
+}

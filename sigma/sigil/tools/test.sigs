@@ -1,0 +1,406 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/test.sigs {all | SSAFILE} — QBE's own test suite
+ * (the .ssa files in sigma/sigil/test) through sigil: each file is compiled, linked with
+ * its embedded C driver (# >>> driver ... # <<<) and run; the output must
+ * match its # >>> output block, or the exit code must be 0.
+ *
+ * TARGET=arm64|rv64|x86_64|amd64_win cross-compiles and runs under qemu (or
+ * wine); unset tests the host. bin= names the compiler (default
+ * sigma/sigil/qbe), binref= a reference build whose assembly size is
+ * compared. Exits 77 (skip) when the toolchain is missing. Run from the
+ * repository root or sigma/sigil.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+func cat[p: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[p, ""]?];
+}
+
+store runner {
+    mut bin:    own str; // the compiler and its -t, as lines
+    mut binref: own str;
+    mut cc:     own str; // the C compiler and its flags, as lines
+    mut ccpost: own str;
+    mut qemu:   own str; // the runner, as lines ("" = native)
+    mut tgt:    own str;
+    mut tmp:    own str;
+}
+
+const SIGLD: str = "../../build/sigld";
+
+// the paths r's cc gives for each name in names (lines), one per line
+func crt[r: runner, names: str] return[own str!_] {
+    expr g = r.cc[0 until script::line_end[r.cc[..], 0]] as str;
+    mut b  = text::builder_new[heap::default_allocator[]];
+    mut at = 0;
+    limit[at < strings::len[names]] {
+        expr e = script::line_end[names, at];
+        expr a = cat[["-print-file-name=", names[at until e] as str]]?;
+        expr p = script::output[[g, a[..]]]?;
+        b.append[strings::trim[p[..]]]?;
+        b.append["\n"]?;
+        set at = e + 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func dir_of[p: str] return[str] {
+    mut n = strings::len[p];
+    limit[n > 0 && p[n - 1] != 47][n -= 1] {};
+    if[n <= 1] {
+        return "/";
+    };
+    return p[0 until n - 1] as str;
+}
+
+func lines_of[s: str] return[own str!_] {
+    return Ok[script::replace[strings::trim[s], " ", "\n"]?];
+}
+
+func works[argv: str] return[bool] {
+    mut c = script::cmd_of_lines[argv];
+    c.stdout["/dev/null"];
+    c.stderr["/dev/null"];
+    c.stdin["/dev/null"];
+    match c.status[] {
+        Ok[st] => { return st == 0; },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+// the first of prefixes whose gcc runs, and its qemu
+func find_cc[r: runner, arch: str, prefixes: noescape slice[str], qemu: str] return[bool!_] {
+    over[i = 0 until prefixes.len as i64] {
+        expr g = cat[[prefixes[i], "-gcc"]]?;
+        expr v = cat[[g[..], "\n-v"]]?;
+        if[!works[v[..]]] {
+            continue;
+        };
+        set r.cc = cat[[g[..], "\n-no-pie\n-static"]]?;
+        io::print["cc: ", g[..], " -no-pie -static\n"];
+        expr m = strings::trim[script::output[["uname", "-m"]]?[..]];
+        if[strings::equal[m, arch]] {
+            set r.qemu = text::concat["", ""]?;
+            io::print["qemu: not needed, testing native architecture\n\n"];
+            return Ok[true];
+        };
+        expr qv = cat[[qemu, "\n-version"]]?;
+        if[!works[qv[..]]] {
+            io::print["qemu: not found\n\n"];
+            return Ok[false];
+        };
+        expr sr = script::output_all[[g[..], "-print-sysroot"]]?;
+        expr s  = strings::trim[sr[..]];
+        if[strings::len[s] > 0] {
+            set r.qemu = cat[[qemu, "\n-L\n", s]]?;
+        } else {
+            set r.qemu = text::concat[qemu, ""]?;
+        };
+        expr shown = script::replace[r.qemu[..], "\n", " "]?;
+        io::print["qemu: ", shown[..], "\n\n"];
+        return Ok[true];
+    };
+    return Ok[false];
+}
+
+// the lines between "# >>> what" and "# <<<", with "# " / a final "#" removed
+func extract[src: str, what: str] return[own str!_] {
+    expr head = cat[["# >>> ", what]]?;
+    mut b     = text::builder_new[heap::default_allocator[]];
+    mut on    = false;
+    mut at    = 0;
+    limit[at < strings::len[src]] {
+        expr e = script::line_end[src, at];
+        expr l = src[at until e] as str;
+        set at = e + 1;
+        if[strings::starts_with[l, head[..]]] {
+            set on = true;
+            continue;
+        };
+        if[strings::starts_with[l, "# <<<"]] {
+            set on = false;
+        };
+        if[!on] {
+            continue;
+        };
+        mut t: str = l;
+        expr k     = strings::find[t, "# "];
+        if[k >= 0] {
+            expr rest   = t[k + 2 until strings::len[t]] as str;
+            expr joined = cat[[t[0 until k] as str, rest]]?;
+            mut u       = joined[..];
+            if[strings::len[u] > 0 && u[strings::len[u] - 1] == 35] {
+                set u = u[0 until strings::len[u] - 1] as str;
+            };
+            b.append[u]?;
+        } else {
+            if[strings::len[t] > 0 && t[strings::len[t] - 1] == 35] {
+                set t = t[0 until strings::len[t] - 1] as str;
+            };
+            b.append[t]?;
+        };
+        b.append["\n"]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func basename[p: str] return[str] {
+    mut i = strings::len[p];
+    limit[i > 0 && p[i - 1] != 47][i -= 1] {};
+    return p[i until strings::len[p]] as str;
+}
+
+// one test: 0 ok or skipped, 1 failed
+func once[r: runner, t: str] return[i64!_] {
+    if[!script::exists[t]] {
+        io::eprint[["invalid test file ", t, "\n"]];
+        return Ok[2];
+    };
+    expr src = script::read[t]?;
+    expr s   = src[..];
+    expr l1  = s[0 until script::line_end[s, 0]] as str;
+    // "skip.* TARGET( .*)?$" on line 1
+    expr sk = strings::find[l1, "skip"];
+    if[sk >= 0 && strings::len[r.tgt[..]] > 0] {
+        expr rest = l1[sk until strings::len[l1]] as str;
+        expr pad  = cat[[rest, " "]]?;
+        expr want = cat[[" ", r.tgt[..], " "]]?;
+        if[strings::contains[pad[..], want[..]]] {
+            return Ok[0];
+        };
+    };
+    expr label = cat[[basename[t], "..."]]?;
+    io::print[script::pad_right[label[..], 45]?[..]];
+    expr asm    = cat[[r.tmp[..], ".s"]]?;
+    expr asmref = cat[[r.tmp[..], ".ref.s"]]?;
+    expr drv    = cat[[r.tmp[..], ".c"]]?;
+    expr exe    = cat[[r.tmp[..], ".exe"]]?;
+    expr outp   = cat[[r.tmp[..], ".out"]]?;
+    expr qa     = cat[[r.bin[..], "\n-o\n", asm[..], "\n", t]]?;
+    if[script::status_lines[qa[..]]? != 0] {
+        io::print["[qbe fail]\n"];
+        return Ok[1];
+    };
+    expr hasref = strings::len[r.binref[..]] > 0 && script::exists[r.binref[..]];
+    if[hasref] {
+        expr ra = cat[[r.binref[..], "\n-o\n", asmref[..], "\n", t]]?;
+        mut rc  = script::cmd_of_lines[ra[..]];
+        rc.stderr["/dev/null"];
+        match rc.status[] {
+            Ok[st] => {},
+            Err[e] => {},
+        };
+    };
+    expr d = extract[s, "driver"]?;
+    expr o = extract[s, "output"]?;
+    script::write[drv[..], d[..]]?;
+    script::write[outp[..], o[..]]?;
+    // the driver and the assembly compiled by the target's cc, linked by
+    // sigld with that cc's static C runtime (as sigc links)
+    expr asmo = cat[[asm[..], ".o"]]?;
+    expr drvo = cat[[drv[..], ".o"]]?;
+    expr ca   = cat[[r.cc[..], "\n-g\n-c\n-o\n", asmo[..], "\n", asm[..]]]?;
+    if[script::status_lines[ca[..]]? != 0] {
+        io::print["[cc fail]\n"];
+        return Ok[1];
+    };
+    mut lb = text::builder_new[heap::default_allocator[]];
+    lb.append[SIGLD]?;
+    lb.append["\n"]?;
+    expr pre = crt[r, "crt1.o\ncrti.o\ncrtbegin.o"]?;
+    lb.append[pre[..]]?;
+    if[strings::len[d[..]] > 0] {
+        expr cd = cat[[r.cc[..], "\n-g\n-c\n-o\n", drvo[..], "\n", drv[..]]]?;
+        if[script::status_lines[cd[..]]? != 0] {
+            io::print["[cc fail]\n"];
+            return Ok[1];
+        };
+        lb.append[drvo[..]]?;
+        lb.append["\n"]?;
+    };
+    lb.append[asmo[..]]?;
+    lb.append["\n"]?;
+    expr lc = crt[r, "libc.a"]?;
+    expr lg = crt[r, "libgcc.a"]?;
+    expr ld = cat[[
+        "-L",
+        dir_of[strings::trim[lc[..]]],
+        "\n-L",
+        dir_of[strings::trim[lg[..]]],
+        "\n-lpthread\n-lm\n-lgcc\n-lgcc_eh\n-lc\n",
+    ]]?;
+    lb.append[ld[..]]?;
+    expr post = crt[r, "crtend.o\ncrtn.o"]?;
+    lb.append[post[..]]?;
+    lb.append["-o\n"]?;
+    lb.append[exe[..]]?;
+    expr link = lb.to_owned[]?;
+    if[script::status_lines[link[..]]? != 0] {
+        io::print["[sigld fail]\n"];
+        return Ok[1];
+    };
+    mut rb = text::builder_new[heap::default_allocator[]];
+    if[strings::len[r.qemu[..]] > 0] {
+        rb.append[r.qemu[..]]?;
+        rb.append["\n"]?;
+    };
+    rb.append[exe[..]]?;
+    rb.append["\na\nb\nc"]?;
+    expr runl = rb.to_owned[]?;
+    mut ok    = true;
+    mut code  = 0;
+    if[strings::len[o[..]] > 0] {
+        mut c     = script::cmd_of_lines[runl[..]];
+        expr got  = c.output_any[]?;
+        expr gotn = script::replace[got[..], "\r", ""]?;
+        if[!strings::equal[gotn[..], o[..]]] {
+            expr gp = cat[[r.tmp[..], ".got"]]?;
+            script::write[gp[..], gotn[..]]?;
+            script::status[["diff", "-u", gp[..], outp[..]]]?;
+            set ok = false;
+        };
+    } else {
+        set code = script::status_lines[runl[..]]?;
+        set ok   = code == 0;
+    };
+    if[!ok && strings::len[o[..]] > 0] {
+        io::print["[output fail]\n"];
+        return Ok[1];
+    };
+    if[!ok] {
+        io::print["[returned ", script::pad_num[code, 0]?[..], " fail]\n"];
+        return Ok[1];
+    };
+    io::print["[ok]\n"];
+    if[hasref && script::exists[asmref[..]]] {
+        expr a = script::read[asm[..]]?;
+        expr b = script::read[asmref[..]]?;
+        if[!strings::equal[a[..], b[..]]] {
+            expr dl       = strings::count_byte[a[..], 10] - strings::count_byte[b[..], 10];
+            mut sign: str = "+";
+            if[dl < 0] {
+                set sign = "";
+            };
+            io::print["    asm diff: ", sign, script::pad_num[dl, 0]?[..], "\n"];
+        };
+    };
+    return Ok[0];
+}
+
+cmd::set_echo[false];
+if[script::arg_count[] < 1] {
+    io::eprint[["usage: tools/test.sigs {all, SSAFILE}\n"]];
+    return 1;
+};
+
+// the sigil directory: sigma/sigil from the root, or . inside it
+mut dir: str = "sigma/sigil";
+if[script::exists["tools/test.sigs"]] {
+    set dir = ".";
+};
+
+mut binv: str = script::env["bin"];
+expr defbin   = cat[[dir, "/qbe"]]?;
+if[strings::len[binv] == 0] {
+    set binv = defbin[..];
+};
+
+expr bin      = text::concat[binv, ""]?;
+mut refv: str = script::env["binref"];
+expr defref   = cat[[bin[..], ".ref"]]?;
+if[strings::len[refv] == 0] {
+    set refv = defref[..];
+};
+
+expr binref = text::concat[refv, ""]?;
+expr tdir   = script::temp_dir["qbe"]?;
+expr tmp    = cat[[tdir[..], "/t"]]?;
+mut r = runner[
+    bin = bin,
+    binref = binref,
+    cc = text::concat["", ""]?,
+    ccpost = text::concat["", ""]?,
+    qemu = text::concat["", ""]?,
+    tgt = text::concat[script::env["TARGET"], ""]?,
+    tmp = tmp,
+];
+expr tgt = script::env["TARGET"];
+if[strings::equal[tgt, "arm64"]] {
+    if[!find_cc[r, "aarch64", ["aarch64-linux-musl", "aarch64-linux-gnu"], "qemu-aarch64"]?] {
+        io::print["Cannot find arm64 compiler or qemu.\n"];
+        return 77;
+    };
+    set r.bin = cat[[r.bin[..], "\n-t\narm64"]]?;
+} elif[strings::equal[tgt, "rv64"]] {
+    if[!find_cc[r, "riscv64", ["riscv64-linux-musl", "riscv64-linux-gnu"], "qemu-riscv64"]?] {
+        io::print["Cannot find riscv64 compiler or qemu.\n"];
+        return 77;
+    };
+    set r.bin = cat[[r.bin[..], "\n-t\nrv64"]]?;
+} elif[strings::equal[tgt, "x86_64"]] {
+    if[!find_cc[r, "x86_64", ["x86_64-linux-musl", "x86_64-linux-gnu"], "qemu-x86_64"]?] {
+        io::print["Cannot find x86_64 compiler or qemu.\n"];
+        return 77;
+    };
+    set r.bin = cat[[r.bin[..], "\n-t\namd64_sysv"]]?;
+} elif[strings::equal[tgt, "amd64_win"]] {
+    // M9 / decision D2 (book 30.2): the Windows backend is gated off
+    expr probe = cat[[r.bin[..], "\n-t\namd64_win"]]?;
+    if[!works[probe[..]]] {
+        io::print["amd64_win is gated off (D2): skipping.\n"];
+        return 77;
+    };
+    io::print["amd64_win needs a mingw toolchain and wine: not supported here.\n"];
+    return 1;
+} elif[strings::len[tgt] == 0] {
+    mut cc: str = script::env["CC"];
+    if[strings::len[cc] == 0] {
+        set cc = "cc";
+    };
+    set r.cc     = lines_of[cc]?;
+    set r.ccpost = text::concat["-lpthread", ""]?;
+    expr tq      = cat[[r.bin[..], "\n-t?"]]?;
+    mut c        = script::cmd_of_lines[tq[..]];
+    expr tn      = c.output_any[]?;
+    set r.tgt    = text::concat[strings::trim[tn[..]], ""]?;
+} else {
+    io::print["Unknown target '", tgt, "'.\n"];
+    return 77;
+};
+
+mut fail = 0;
+if[strings::equal[script::arg[0], "all"]] {
+    expr pat   = cat[[dir, "/test/*.ssa"]]?;
+    expr files = script::glob[pat[..]]?;
+    expr fs    = files[..];
+    mut count  = 0;
+    mut at     = 0;
+    limit[at < strings::len[fs]] {
+        expr e = script::line_end[fs, at];
+        expr f = fs[at until e] as str;
+        set at = e + 1;
+        if[strings::starts_with[basename[f], "_"]] {
+            continue;
+        };
+        set fail += once[r, f]?;
+        set count += 1;
+    };
+    if[fail >= 1] {
+        io::print[f"\n{fail} of {count} tests failed!\n"];
+    } else {
+        io::print["\nAll is fine!\n"];
+    };
+} else {
+    set fail = once[r, script::arg[0]]?;
+};
+
+script::remove_tree[tdir[..]]?;
+return fail;

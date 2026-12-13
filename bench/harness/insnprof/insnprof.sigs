@@ -1,0 +1,129 @@
+#!/usr/bin/env -S sigc run
+/*
+ * bench/harness/insnprof/insnprof.sigs OUT.txt PROGRAM [ARGS...] — exact
+ * instruction-count profile of an x86-64 program under a plugin-enabled
+ * qemu-user. Report with insnprof_report.sigs PROGRAM OUT.txt [N] [fn,fn...].
+ *
+ * Debian's qemu-user has no TCG plugin support. A plugin-capable qemu-x86_64
+ * on PATH is used when there is one (with libinsnprof.so from
+ * <prefix>/lib/qemu-plugins, or built from qemu-plugin.h next to it);
+ * otherwise this builds one once: QEMU_DIR (default ~/.cache/sigma-qemu)
+ * holds qemu's source (apt-get source qemu; needs deb-src, ninja, meson,
+ * libglib2.0-dev, python3-pycotap) and a build of only x86_64-linux-user.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::process::cmd];
+
+func cat[p: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[p, ""]?];
+}
+
+func dirname[p: str] return[str] {
+    mut i = strings::len[p] - 1;
+    limit[i > 0 && p[i] != 47][i -= 1] {};
+    if[i <= 0] {
+        return ".";
+    };
+    return p[0 until i] as str;
+}
+
+// is a newer than b (or b missing)?
+func stale[lib: str, src: str] return[bool!_] {
+    if[!script::exists[lib]] {
+        return Ok[true];
+    };
+    return Ok[script::status[["test", src, "-nt", lib]]? == 0];
+}
+
+func build_plugin[src: str, inc: str, lib: str] return[i64!_] {
+    expr cf = script::output[["pkg-config", "--cflags", "glib-2.0"]]?;
+    expr lf = script::output[["pkg-config", "--libs", "glib-2.0"]]?;
+    expr i  = cat[["-I", inc]]?;
+    expr all = cat[[
+        "cc\n-O2\n-shared\n-fPIC\n-Wall\n",
+        i[..],
+        "\n",
+        script::replace[strings::trim[cf[..]], " ", "\n"]?[..],
+        "\n",
+        src,
+        "\n-o\n",
+        lib,
+        "\n",
+        script::replace[strings::trim[lf[..]], " ", "\n"]?[..],
+    ]]?;
+    return Ok[script::run_lines[all[..]]?];
+}
+
+if[script::arg_count[] < 2] {
+    io::eprint[["usage: insnprof.sigs OUT.txt PROGRAM [ARGS...]\n"]];
+    return 2;
+};
+
+expr out  = script::arg[0];
+expr here = "bench/harness/insnprof";
+expr src  = "bench/harness/insnprof/insnprof.c";
+cmd::set_echo[false];
+mut qemu = script::which["qemu-x86_64"]?;
+mut lib  = text::concat["", ""]?;
+mut plug = false;
+if[strings::len[qemu[..]] > 0] {
+    expr h   = script::output_all[[qemu[..], "-h"]]?;
+    set plug = strings::contains[h[..], "\n-plugin"];
+};
+
+if[plug] {
+    expr pre = dirname[dirname[qemu[..]]];
+    set lib  = cat[[pre, "/lib/qemu-plugins/libinsnprof.so"]]?;
+    if[stale[lib[..], src]?] {
+        mut tmp: str = script::env["TMPDIR"];
+        if[strings::len[tmp] == 0] {
+            set tmp = "/tmp";
+        };
+        expr uid = strings::trim[script::output[["id", "-u"]]?[..]];
+        set lib  = cat[[tmp, "/libinsnprof.", uid, ".so"]]?;
+        expr inc = cat[[pre, "/include"]]?;
+        build_plugin[src, inc[..], lib[..]]?;
+    };
+} else {
+    mut qdir = text::concat[script::env["QEMU_DIR"], ""]?;
+    if[strings::len[qdir[..]] == 0] {
+        set qdir = cat[[script::env["HOME"], "/.cache/sigma-qemu"]]?;
+    };
+    expr found = script::output_all[[
+        "sh",
+        "-c",
+        "ls -d \"$0\"/qemu-*/build/qemu-x86_64 2>/dev/null | head -1",
+        qdir[..],
+    ]]?;
+    set qemu = text::concat[strings::trim[found[..]], ""]?;
+    if[strings::len[qemu[..]] == 0] {
+        script::run[["mkdir", "-p", qdir[..]]]?;
+        script::run[[
+            "sh",
+            "-c",
+            "cd \"$0\" && apt-get source --download-only qemu && tar xf qemu_*.orig.tar.xz && cd qemu-*/ && mkdir -p build && cd build && ../configure --python=/usr/bin/python3 --target-list=x86_64-linux-user --enable-plugins --disable-docs --disable-werror --disable-install-blobs && ninja qemu-x86_64",
+            qdir[..],
+        ]]?;
+        expr f2  = script::output_all[["sh", "-c", "ls -d \"$0\"/qemu-*/build/qemu-x86_64 | head -1", qdir[..]]]?;
+        set qemu = text::concat[strings::trim[f2[..]], ""]?;
+    };
+    expr bdir = dirname[qemu[..]];
+    set lib   = cat[[bdir, "/libinsnprof.so"]]?;
+    if[stale[lib[..], src]?] {
+        expr inc = cat[[dirname[bdir], "/include/qemu"]]?;
+        build_plugin[src, inc[..], lib[..]]?;
+    };
+};
+
+expr pl = cat[[lib[..], ",out=", out]]?;
+mut c   = cmd::new[];
+c.args_from[[qemu[..], "-plugin", pl[..]]];
+over[i = 1 until script::arg_count[]] {
+    c.arg[script::arg[i]];
+};
+
+return c.status[]?;

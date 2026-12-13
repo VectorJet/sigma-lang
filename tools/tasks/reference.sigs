@@ -1,0 +1,12 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/reference.sigs — the language reference's code blocks as tests
+ * (tools/compiler-tools/reference_check.sigs): every runnable block compiles,
+ * runs, and prints exactly what its page says.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigs["tools/compiler-tools/reference_check.sigs", ""]?;

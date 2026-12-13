@@ -1,0 +1,204 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/validate.sigs — sigil's translation validation
+ * (SIGIL_VALIDATE=1, sigma/sigil/tv.c): every pass result of the -O2
+ * mid-end is run against the function before the pass on the same inputs.
+ *
+ * 1. The stock suite (the .ssa files of sigma/sigil/test) compiles with
+ *    validation on and no pass result is rejected: each rejection is a
+ *    miscompile or a false alarm of the evaluator, and either needs a look.
+ * 2. Faults put in on purpose (SIGIL_TV_INJECT=<pass> turns one add of the
+ *    pass's result into a sub): collatz.ssa must catch every one.
+ * 3. SMT obligations of the accepted results (SIGIL_TV_SMT), with z3.
+ * 4. The e-graph's rules (sigma/sigil/egraph.c, SIGIL_EG_SMT): one
+ *    obligation per rule and class, written from the table the pass runs,
+ *    all unsat; with SIGIL_EG_MUTATE a broken rule's must come back sat.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::process::cmd];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing translation validation (SIGIL_VALIDATE)"];
+script::run[["mkdir", "-p", "build/tv"]]?;
+
+// sigil with SIGIL_VALIDATE=1 (and inj, when not empty, as SIGIL_TV_INJECT) on f: its stderr
+func validate[f: str, inj: str] return[own str!_] {
+    mut c = cmd::new[];
+    c.args_from[["env", "SIGIL_VALIDATE=1"]];
+    if[strings::len[inj] > 0] {
+        expr e = check::cat[["SIGIL_TV_INJECT=", inj]]?;
+        c.arg[e[..]];
+    };
+    c.args_from[["build/sigil", "-o", "build/tv/out.s", f]];
+    c.stdout["/dev/null"];
+    c.stderr["build/tv/err.txt"];
+    expr rc  = c.status[]?;
+    expr err = script::read["build/tv/err.txt"]?;
+    if[rc != 0] {
+        io::print[err[..]];
+        expr w = check::cat[["sigil failed on ", f]]?;
+        check::fail[w[..]]?;
+    };
+    return Ok[err];
+}
+
+expr files = script::glob["sigma/sigil/test/*.ssa"]?;
+mut n      = 0;
+mut at     = 0;
+limit[at < strings::len[files[..]]] {
+    expr e   = script::line_end[files[..], at];
+    expr f   = files[at until e] as str;
+    set at   = e + 1;
+    expr err = validate[f, ""]?;
+    if[check::grep[err[..], "rejected:"]?] {
+        io::print[err[..]];
+        expr w = check::cat[[f, ": a pass result was rejected"]]?;
+        check::fail[w[..]]?;
+    };
+    set n = n + 1;
+};
+
+io::print["PASS ", n, " files, no pass result rejected\n"];
+
+const PASSES: array[str, 17] = [
+    "inline",
+    "sroa",
+    "sroa2",
+    "ssa",
+    "loadopt",
+    "coalesce",
+    "ranges",
+    "combine0",
+    "egraph",
+    "gvn",
+    "gcm",
+    "licm",
+    "remtests",
+    "linrec",
+    "combine1",
+    "loopvec",
+    "rotloops",
+];
+over[i = 0 until 17] {
+    expr err = validate["sigma/sigil/test/collatz.ssa", PASSES[i]]?;
+    if[!check::grep[err[..], "injected a fault, caught"]? || check::grep[err[..], "NOT caught"]?] {
+        io::print[err[..]];
+        expr w = check::cat[["a fault injected after ", PASSES[i], " was not caught"]]?;
+        check::fail[w[..]]?;
+    };
+};
+
+io::print["PASS faults injected after 17 passes, all caught\n"];
+
+// remat must keep a w constant read at l zero-extended (the fault this
+// validation found): with the constant unfolded, remat's result is checked
+{
+    mut c = cmd::new[];
+    c.args_from[[
+        "env",
+        "SIGIL_VALIDATE=1",
+        "SIGIL_SKIP=ranges,gvn",
+        "build/sigil",
+        "-t",
+        "arm64",
+        "-o",
+        "build/tv/out.s",
+        "tests/sigil/test_remat_wconst.sigil",
+    ]];
+    c.stdout["/dev/null"];
+    c.stderr["build/tv/err.txt"];
+    c.status[]?;
+    expr err = script::read["build/tv/err.txt"]?;
+    if[check::grep[err[..], "rejected"]?] {
+        io::print[err[..]];
+        check::fail["remat rematerialized a w constant at l (test_remat_wconst)"]?;
+    };
+    io::print["PASS remat keeps w constants read at l\n"];
+};
+
+// 3. SMT (SIGIL_TV_SMT, sigma/sigil/tvsmt.c), when z3 is installed: the
+//    obligations of the suite's accepted results are unsat, and the one of a
+//    fault injected after gvn in cfg-simpl.ssa (cfg_range) is sat.
+func has_z3[] return[bool!_] {
+    mut c = cmd::new[];
+    c.args_from[["sh", "-c", "command -v z3"]];
+    c.stdout["/dev/null"];
+    return Ok[c.status[]? == 0];
+}
+
+// sigil on f with obligations into build/tv/smt (inj: SIGIL_TV_INJECT, or "")
+func smt_of[f: str, inj: str] return[i64!_] {
+    mut c = cmd::new[];
+    c.args_from[["env", "SIGIL_VALIDATE=1", "SIGIL_TV_SMT=build/tv/smt"]];
+    if[strings::len[inj] > 0] {
+        expr e = check::cat[["SIGIL_TV_INJECT=", inj]]?;
+        c.arg[e[..]];
+    };
+    c.args_from[["build/sigil", "-o", "build/tv/out.s", f]];
+    c.stdout["/dev/null"];
+    c.stderr["/dev/null"];
+    c.status[]?;
+    return Ok[0];
+}
+
+if[!has_z3[]?] {
+    io::print["SKIP SMT obligations: no z3\n"];
+    return 0;
+};
+
+script::run[["rm", "-rf", "build/tv/smt"]]?;
+script::run[["mkdir", "-p", "build/tv/smt"]]?;
+set at = 0;
+limit[at < strings::len[files[..]]] {
+    expr e = script::line_end[files[..], at];
+    smt_of[files[at until e] as str, ""]?;
+    set at = e + 1;
+};
+
+smt_of["sigma/sigil/test/cfg-simpl.ssa", "gvn"]?;
+// every file: z3's answer must be the one its first line expects
+mut z = cmd::new[];
+z.args_from[[
+    "sh",
+    "-c",
+    "grep -lq 'expect sat' build/tv/smt/*.smt2 || { echo 'no injected (expect sat) obligation was written'; exit 1; }; n=0; for f in build/tv/smt/*.smt2; do want=$(head -1 \"$f\" | sed 's/; expect //'); got=$(z3 -T:20 \"$f\" | head -1); [ \"$got\" = \"$want\" ] || { echo \"$f: z3 says $got, expected $want\"; exit 1; }; n=$((n+1)); done; echo \"PASS $n SMT obligations as expected\"",
+]];
+z.run[]?;
+
+// 4. the e-graph rule table (sigma/sigil/egrules.c): proofs of the rules the
+//    pass applies, two rules broken on purpose that z3 must refute, and the
+//    pass's own evaluation of every rule on random operands (eg_selftest)
+func eg_smt[dir: str, mutate: str] return[i64!_] {
+    script::run[["rm", "-rf", dir]]?;
+    script::run[["mkdir", "-p", dir]]?;
+    mut c = cmd::new[];
+    expr d = check::cat[["SIGIL_EG_SMT=", dir]]?;
+    expr m = check::cat[["SIGIL_EG_MUTATE=", mutate]]?;
+    c.args_from[["env", d[..], m[..], "build/sigil", "/dev/null"]];
+    c.stdout["/dev/null"];
+    // the pass's own reading of the rules (eg_selftest) fails it, and says why
+    if[c.status[]? != 0] {
+        check::fail["e-graph: the pass does not apply the rules the obligations prove (eg_selftest)"]?;
+    };
+    return Ok[0];
+}
+
+eg_smt["build/tv/egsmt", ""]?;
+eg_smt["build/tv/egmut", "add-0,ovf-add-pos,mulo-sw-pos"]?;
+// every (check-sat) of an `expect unsat` file is unsat (a (pow2 s) rule has
+// one per shift amount, a product rule one per sample constant); an
+// `expect sat` file (a mutant) has a sat one. A file z3 answered as expected
+// is not given to it again while its text and z3 are the same (verdicts in
+// .sigma-cache/test-results/egsmt; SIGMA_TEST_NOCACHE=1 or CI_CACHE=0 opt out)
+mut ez = cmd::new[];
+ez.args_from[[
+    "sh",
+    "-c",
+    "set -- build/tv/egsmt/*.smt2 build/tv/egmut/eg.add-0.*.smt2 build/tv/egmut/eg.ovf-add-pos.*.smt2 build/tv/egmut/eg.mulo-sw-pos.*.smt2; n=$#; cache=; if [ \"${SIGMA_TEST_NOCACHE:-0}\" != 1 ] && [ \"${CI_CACHE:-1}\" != 0 ]; then cache=.sigma-cache/test-results/egsmt; mkdir -p $cache 2>/dev/null || cache=; fi; export EGSMT_CACHE=$cache EGSMT_Z3=$(z3 --version | tr -c \"a-z0-9.\\n\" _); printf '%s\\n' \"$@\" | xargs -P \"$(nproc)\" -n 1 sh -c 'if [ -n \"$EGSMT_CACHE\" ]; then key=$EGSMT_CACHE/$( { echo \"$EGSMT_Z3\"; cat \"$1\"; } | sha256sum | cut -c1-32); [ -f \"$key\" ] && exit 0; fi; want=$(head -1 \"$1\" | sed \"s/; expect //\"); got=$(z3 -T:120 \"$1\"); case $want in unsat) echo \"$got\" | grep -qv \"^unsat$\" && { echo \"$1: z3 says $got, expected unsat\"; exit 1; } ;; sat) echo \"$got\" | grep -q \"^sat$\" || { echo \"$1: z3 says $got, expected sat\"; exit 1; } ;; *) exit 1 ;; esac; [ -n \"$EGSMT_CACHE\" ] && : > \"$key\"; exit 0' egsmt || exit 1; echo \"PASS $n e-graph rule obligations as expected\"",
+]];
+ez.run[]?;

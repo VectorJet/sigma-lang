@@ -1,0 +1,40 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/range.sigs — checked-cast range checks (book 7.3 R013,
+ * chk range): the ok path exits 46, __panic_range exits 13, and chk range
+ * on a float is rejected.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing chk range (R013) on all targets"];
+
+func run_case[t: str, f: str, name: str, want: i64] return[i64!_] {
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        return Ok[0];
+    };
+    expr src = check::cat[["tests/sigil/", f, ".sigil"]]?;
+    expr s   = check::cat[["build/", name, "_", t, ".s"]]?;
+    expr exe = check::cat[["build/", name, "_", t]]?;
+    sigil::emit[["-t", sigil::tname[t], sigil::rt[t], src[..]], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    expr what = check::cat[[f, " must exit ", script::pad_num[want, 0]?[..], " (", t, ")"]]?;
+    return Ok[sigil::expect_exit[t, [exe[..]], want, what[..]]?];
+}
+
+const TS: array[str, 3] = ["arm64", "amd64", "rv64"];
+over[i = 0 until 3] {
+    run_case[TS[i], "test_types_chk_range", "range", 46]?;
+    run_case[TS[i], "test_arm64_panic_range", "rpan", 13]?;
+};
+
+sigil::rejects[
+    ["-t", "arm64", "tests/sigil/test_err_chk_range_float.sigil"],
+    "chk range requires an integer value",
+    "expected chk-range float rejection",
+]?;
+io::print["OK: chk range (ok path, R013 panic, error rejection) on arm64/amd64/rv64\n"];

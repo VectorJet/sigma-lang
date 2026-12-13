@@ -1,0 +1,11 @@
+// S070 — dominance violation (book 28.7): %x is used (jnz condition)
+// before its definition in @start, which is dominated by nothing.
+func i64 @main() {
+@start:
+  jnz %x, @t, @f
+@t:
+  %x = add i64 1, 2
+  ret i64 0
+@f:
+  ret i64 0
+}

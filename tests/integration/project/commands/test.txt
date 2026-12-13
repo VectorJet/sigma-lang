@@ -1,0 +1,28 @@
+# book 24.6.1: steps form a graph inside their target; a step's key covers
+# its command, its program, its inputs and its outputs' paths
+build
+output gen: cp data.txt out/a.txt
+output gen: sh -c cat out/a.txt out/b.txt > out/ab.txt
+output listed: cp parts/y.txt out/y.copy
+output listed: sh -c cat "$@" > out/all.txt sh parts/x.txt parts/y.txt
+output check: cmp out/all.txt expect/all.txt
+exists out/x.copy
+build
+output gen: up to date
+output listed: up to date
+output check: up to date
+# an input changed: the steps downstream of it run again, and the check
+# (whose input changed with it) fails
+touch data.txt
+build-fail D048
+output gen: cp data.txt out/a.txt
+output listed: up to date
+output check: cmp out/ab.txt expect/ab.txt
+# --force runs the steps of the targets named, cached or not
+build listed --force
+output listed: cp parts/x.txt out/x.copy
+no-output gen:
+# outputs are not hashed: rewriting one does not run its step again
+write out/y.copy changed\n
+build listed
+output listed: up to date

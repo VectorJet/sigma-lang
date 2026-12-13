@@ -1,0 +1,487 @@
+/*
+ * tools/gba/pack/sound.sigs — audio inputs: PCM WAV files (8/16/24-bit,
+ * channels mixed down), resampling, IMA ADPCM (4 bits per sample, mono; the
+ * decoder is the reference for gba::packed's adpcm_run) and ProTracker MOD
+ * modules (4, 6 or 8 channels, 31 samples).
+ *
+ * ADPCM: predictor and step index start at 0; nibbles are stored low first;
+ * a decoded sample is the 16-bit predictor shifted right by 8.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+
+// ---- WAV ----
+
+store Wav {
+    mut mono: vector::vector[f64]; // samples at 16-bit scale, channels averaged
+    mut rate: i64;
+}
+
+func fvec[] return[vector::vector[f64]] {
+    return vector::vector_new[f64][heap::default_allocator[]];
+}
+
+// what Python's wave module reads: RIFF/WAVE, a PCM fmt chunk, the data chunk
+export func read_wav[path: str] return[Wav!_] {
+    mut d: str = "";
+    match script::read[path] {
+        Ok[x] => { set d = x; },
+        Err[e] => {
+            core::fail[core::cat[[
+                "cannot read ",
+                path,
+                ": [Errno 2] No such file or directory: ",
+                core::repr[path]?[..],
+                " (WAV, PCM only)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    expr n = core::slen[d];
+    if[n < 12 || !strings::equal[d[0 until 4] as str, "RIFF"] || !strings::equal[d[8 until 12] as str, "WAVE"]] {
+        mut what = "file does not start with RIFF id";
+        if[n >= 12 && strings::equal[d[0 until 4] as str, "RIFF"]] {
+            set what = "not a WAVE file";
+        };
+        core::fail[core::cat[["cannot read ", path, ": ", what, " (WAV, PCM only)"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut ch       = 0;
+    mut sw       = 0;
+    mut rate     = 0;
+    mut fmt      = false;
+    mut data_at  = 0 - 1;
+    mut data_len = 0;
+    mut p        = 12;
+    limit[p + 8 <= n] {
+        expr id  = d[p until p + 4] as str;
+        expr len = core::le32[d, p + 4];
+        if[strings::equal[id, "fmt "]] {
+            expr tag = core::le16[d, p + 8];
+            if[tag != 1] {
+                core::fail[core::cat[["cannot read ", path, ": unknown format: ", tag, " (WAV, PCM only)"]]?[..]];
+                return Err[core::failed[]];
+            };
+            set ch   = core::le16[d, p + 10];
+            set rate = core::le32[d, p + 12];
+            set sw   = (core::le16[d, p + 22] + 7) / 8;
+            set fmt  = true;
+        } elif[strings::equal[id, "data"]] {
+            if[!fmt] {
+                core::fail[core::cat[["cannot read ", path, ": data chunk before fmt chunk (WAV, PCM only)"]]?[..]];
+                return Err[core::failed[]];
+            };
+            set data_at  = p + 8;
+            set data_len = core::imin[len, n - p - 8];
+            break;
+        };
+        set p += 8 + len + (len & 1);
+    };
+    if[!fmt || data_at < 0] {
+        core::fail[core::cat[["cannot read ", path, ": fmt chunk and/or data chunk missing (WAV, PCM only)"]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[sw != 1 && sw != 2 && sw != 3] {
+        core::fail[core::cat[[path, ": ", sw * 8, "-bit samples are not supported (use 8, 16 or 24)"]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr frames = data_len / (ch * sw);
+    mut mono    = fvec[];
+    over[i = 0 until frames] {
+        mut tot = 0;
+        over[c = 0 until ch] {
+            expr o = data_at + (i * ch + c) * sw;
+            if[sw == 1] {
+                set tot += ((d[o] as i64) - 128) << 8;
+            } elif[sw == 2] {
+                set tot += core::sle16[d, o];
+            } else {
+                mut v = (d[o] as i64) | ((d[o + 1] as i64) << 8) | ((d[o + 2] as i64) << 16);
+                if[v >= 8388608] {
+                    set v -= 16777216;
+                };
+                set tot += v >> 8;
+            };
+        };
+        mono.push[(tot as f64) / (ch as f64)];
+    };
+    return Ok[Wav[mono = mono, rate = rate]];
+}
+
+// out_n samples from mono at src_rate to dst_rate (ratio = src / dst): a box
+// filter when shrinking, linear interpolation when growing; 16-bit ints out
+export func resample_n[mono: vector::vector[f64], ratio: f64, out_n: i64] return[vector::vector[i64]] {
+    mut out = core::ivec[];
+    expr n  = mono.count[];
+    over[i = 0 until out_n] {
+        expr a     = (i as f64) * ratio;
+        expr b     = ((i + 1) as f64) * ratio;
+        mut v: f64 = 0.0;
+        if[ratio > 1.0] {
+            expr lo = a as[truncate, i64];
+            expr hi = core::imax[lo + 1, b as[truncate, i64]];
+            expr e  = core::imin[hi, n];
+            if[lo < e] {
+                mut s: f64 = 0.0;
+                over[k = lo until e] {
+                    set s = s + mono.get[k];
+                };
+                set v = s / ((e - lo) as f64);
+            };
+        } else {
+            expr j  = a as[truncate, i64];
+            expr f  = a - (j as f64);
+            expr v0 = mono.get[core::imin[j, n - 1]];
+            expr v1 = mono.get[core::imin[j + 1, n - 1]];
+            set v   = v0 + (v1 - v0) * f;
+        };
+        out.push[core::imax[0 - 32768, core::imin[32767, core::pyround[v]]]];
+    };
+    return out;
+}
+
+// max(1, int(round(len * dst / src)))
+export func out_count[n: i64, dst: i64, src: i64] return[i64] {
+    return core::imax[1, core::pyround[((n * dst) as f64) / (src as f64)]];
+}
+
+// ---- IMA ADPCM ----
+
+const STEPS: array[
+    i64,
+    89,
+] = [
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    16,
+    17,
+    19,
+    21,
+    23,
+    25,
+    28,
+    31,
+    34,
+    37,
+    41,
+    45,
+    50,
+    55,
+    60,
+    66,
+    73,
+    80,
+    88,
+    97,
+    107,
+    118,
+    130,
+    143,
+    157,
+    173,
+    190,
+    209,
+    230,
+    253,
+    279,
+    307,
+    337,
+    371,
+    408,
+    449,
+    494,
+    544,
+    598,
+    658,
+    724,
+    796,
+    876,
+    963,
+    1060,
+    1166,
+    1282,
+    1411,
+    1552,
+    1707,
+    1878,
+    2066,
+    2272,
+    2499,
+    2749,
+    3024,
+    3327,
+    3660,
+    4026,
+    4428,
+    4871,
+    5358,
+    5894,
+    6484,
+    7132,
+    7845,
+    8630,
+    9493,
+    10442,
+    11487,
+    12635,
+    13899,
+    15289,
+    16818,
+    18500,
+    20350,
+    22385,
+    24623,
+    27086,
+    29794,
+    32767,
+];
+
+// one decoder step: the new predictor | index << 32 (predictor as 16 bits)
+func step[pred: i64, index: i64, nib: i64] return[i64] {
+    expr st  = STEPS[index];
+    mut diff = st >> 3;
+    if[(nib & 1) != 0] {
+        set diff += st >> 2;
+    };
+    if[(nib & 2) != 0] {
+        set diff += st >> 1;
+    };
+    if[(nib & 4) != 0] {
+        set diff += st;
+    };
+    mut p = pred + diff;
+    if[(nib & 8) != 0] {
+        set p = pred - diff;
+    };
+    set p  = core::imax[0 - 32768, core::imin[32767, p]];
+    mut ix = index - 1;
+    if[(nib & 7) >= 4] {
+        set ix = index + 2 * ((nib & 7) - 3);
+    };
+    set ix = core::imax[0, core::imin[88, ix]];
+    return (p & 65535) | (ix << 32);
+}
+
+func pred_of[s: i64] return[i64] {
+    expr p = s & 65535;
+    if[p >= 32768] {
+        return p - 65536;
+    };
+    return p;
+}
+
+// 16-bit samples -> ADPCM bytes (padded to a multiple of 4)
+export func adpcm_encode[samples: vector::vector[i64]] return[own str!_] {
+    mut pred  = 0;
+    mut index = 0;
+    mut nibs  = core::ivec[];
+    over[i = 0 until samples.count[]] {
+        expr s    = samples.get[i];
+        expr st   = STEPS[index];
+        mut delta = s - pred;
+        mut nib   = 0;
+        if[delta < 0] {
+            set nib   = 8;
+            set delta = 0 - delta;
+        };
+        if[delta >= st] {
+            set nib = nib | 4;
+            set delta -= st;
+        };
+        if[delta >= (st >> 1)] {
+            set nib = nib | 2;
+            set delta -= st >> 1;
+        };
+        if[delta >= (st >> 2)] {
+            set nib = nib | 1;
+        };
+        nibs.push[nib];
+        expr r    = step[pred, index, nib];
+        set pred  = pred_of[r];
+        set index = r >> 32;
+    };
+    if[nibs.count[] % 2 != 0] {
+        nibs.push[0];
+    };
+    mut out = core::builder[];
+    mut i   = 0;
+    limit[i < nibs.count[]][i += 2] {
+        core::put8[out, nibs.get[i] | (nibs.get[i + 1] << 4)]?;
+    };
+    limit[out.count[] % 4 != 0] {
+        core::put8[out, 0]?;
+    };
+    return out.to_owned[];
+}
+
+// ADPCM bytes -> count signed 8-bit samples
+export func adpcm_decode[data: str, count: i64] return[vector::vector[i64]] {
+    mut pred  = 0;
+    mut index = 0;
+    mut out   = core::ivec[];
+    over[i = 0 until count] {
+        expr b  = data[i / 2] as i64;
+        mut nib = b & 15;
+        if[(i & 1) != 0] {
+            set nib = b >> 4;
+        };
+        expr r    = step[pred, index, nib];
+        set pred  = pred_of[r];
+        set index = r >> 32;
+        out.push[pred >> 8];
+    };
+    return out;
+}
+
+export func steps_blob[] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until 89] {
+        core::put16[b, STEPS[i]]?;
+    };
+    return b.to_owned[];
+}
+
+// ---- ProTracker MOD ----
+
+store Sample {
+    mut name:       str;
+    mut data:       str; // signed 8-bit, as bytes
+    mut volume:     i64;
+    mut finetune:   i64;
+    mut loop_start: i64;
+    mut loop_end:   i64; // 0: does not loop
+}
+
+store Module {
+    mut title:       str;
+    mut channels:    i64;
+    mut song_length: i64;
+    mut restart:     i64;
+    mut orders:      str; // 128 bytes
+    mut npatterns:   i64;
+    mut patterns:    str; // npatterns * 64 rows * channels * 4 bytes, as in the file
+    mut samples:     vector::vector[Sample];
+}
+
+// latin-1 bytes up to the first NUL, as UTF-8
+func latin1[s: str] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until core::slen[s]] {
+        expr c = s[i] as i64;
+        if[c == 0] {
+            break;
+        };
+        if[c < 128] {
+            core::put8[b, c]?;
+        } else {
+            core::put8[b, 192 | (c >> 6)]?;
+            core::put8[b, 128 | (c & 63)]?;
+        };
+    };
+    return b.to_owned[];
+}
+
+export func mod_parse[data: str, name: str] return[Module!_] {
+    if[core::slen[data] < 1084] {
+        core::fail[core::cat[[name, ": too short for a MOD file"]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr sig = data[1080 until 1084] as str;
+    mut ch   = 0;
+    if[core::eq[sig, "M.K."] || core::eq[sig, "M!K!"] || core::eq[sig, "FLT4"] || core::eq[sig, "4CHN"]] {
+        set ch = 4;
+    } elif[core::eq[sig, "6CHN"]] {
+        set ch = 6;
+    } elif[core::eq[sig, "8CHN"] || core::eq[sig, "FLT8"] || core::eq[sig, "OCTA"] || core::eq[sig, "CD81"]] {
+        set ch = 8;
+    } else {
+        core::fail[core::cat[[
+            name,
+            ": not a 4/6/8 channel ProTracker module (signature b",
+            core::repr[sig]?[..],
+            ")",
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr song_length = data[950] as i64;
+    mut restart      = data[951] as i64;
+    if[restart >= song_length] {
+        set restart = 0;
+    };
+    if[song_length < 1 || song_length > 128] {
+        core::fail[core::cat[[name, ": bad song length ", song_length]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut npat = 0;
+    over[i = 0 until song_length] {
+        set npat = core::imax[npat, (data[952 + i] as i64) + 1];
+    };
+    expr psize = npat * 64 * ch * 4;
+    if[1084 + psize > core::slen[data]] {
+        core::fail[core::cat[[name, ": truncated pattern data"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut m = Module[
+        title = latin1[data[0 until 20] as str]?,
+        channels = ch,
+        song_length = song_length,
+        restart = restart,
+        orders = text::concat[data[952 until 1080] as str, ""]?,
+        npatterns = npat,
+        patterns = text::concat[data[1084 until 1084 + psize] as str, ""]?,
+        samples = vector::vector_new[Sample][heap::default_allocator[]],
+    ];
+    mut pos = 1084 + psize;
+    over[i = 0 until 31] {
+        expr o    = 20 + i * 30;
+        expr ln   = core::be16[data, o + 22] * 2;
+        expr fine = (data[o + 24] as i64) & 15;
+        expr vol  = core::imin[data[o + 25] as i64, 64];
+        expr ls   = core::be16[data, o + 26] * 2;
+        expr ll   = core::be16[data, o + 28] * 2;
+        expr e    = core::imin[pos + ln, core::slen[data]];
+        expr raw  = text::concat[data[core::imin[pos, e] until e] as str, ""]?;
+        set pos += ln;
+        expr n = core::slen[raw[..]];
+        mut s = Sample[
+            name = latin1[data[o until o + 22] as str]?,
+            data = raw,
+            volume = vol,
+            finetune = fine,
+            loop_start = 0,
+            loop_end = 0,
+        ];
+        if[ll > 2 && ls < n] {
+            set s.loop_start = ls;
+            set s.loop_end   = core::imin[n, ls + ll];
+        };
+        m.samples.push[s];
+    };
+    return Ok[m];
+}
+
+export func mod_load[path: str] return[Module!_] {
+    match script::read[path] {
+        Ok[d] => { return mod_parse[d[..], path]; },
+        Err[e] => {
+            core::fail[core::cat[[
+                "cannot read ",
+                path,
+                ": [Errno 2] No such file or directory: ",
+                core::repr[path]?[..],
+            ]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return Err[core::failed[]];
+}

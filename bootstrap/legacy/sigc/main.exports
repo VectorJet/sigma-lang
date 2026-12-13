@@ -1,0 +1,2 @@
+# Symbols sigc/main.sig exports (build.sh localizes every other global).
+_start

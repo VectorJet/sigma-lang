@@ -1,0 +1,315 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/test_objelf.sigs — sigil's ELF ET_REL writer: the C unit
+ * test (tests/objelf.c) for every target, then native objects from sigil
+ * itself (amd64 code, calls, data, arm32, an appended rv64 assembly file),
+ * checked with readelf and a disassembler (llvm-objdump, else GNU objdump) and,
+ * where a toolchain is there, linked and run. Run from the repository root or
+ * sigma/sigil.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+func p[t: str, name: str] return[own str!_] {
+    return Ok[check::cat[[t, "/", name]]?];
+}
+
+func check_object[t: str, name: str, machine: str, relsec: str, reloc: str] return[i64!_] {
+    expr o = check::cat[[t, "/out/", name, ".o"]]?;
+    expr h = check::out[["readelf", "-h", o[..]]]?;
+    check::expect[h[..], "Type:.*REL \\(Relocatable file\\)", "not ET_REL"]?;
+    expr mp = check::cat[["Machine:.*", machine]]?;
+    check::expect[h[..], mp[..], "wrong machine"]?;
+    expr s = check::out[["readelf", "-SW", o[..]]]?;
+    check::expect[s[..], "\\.text\\.entry", ".text.entry"]?;
+    check::expect[s[..], "\\.data", ".data"]?;
+    check::expect[s[..], "\\.bss", ".bss"]?;
+    check::expect[s[..], relsec, relsec]?;
+    check::expect[s[..], "\\.symtab", ".symtab"]?;
+    check::expect[s[..], "\\.strtab", ".strtab"]?;
+    expr y = check::out[["readelf", "-sW", o[..]]]?;
+    check::expect[y[..], " main$", "main symbol"]?;
+    check::expect[y[..], "local_data", "local_data"]?;
+    check::expect[y[..], "external_helper", "external_helper"]?;
+    expr r = check::out[["readelf", "-rW", o[..]]]?;
+    check::expect[r[..], reloc, reloc]?;
+    io::print["PASS sigil ELF ET_REL writer: ", name, "\n"];
+    return Ok[0];
+}
+
+// cc (with argv extras) links c source + objects and the result exits 0
+func link_run[t: str, cc: str, csrc: str, obj: str, exe: str, qemu: str, sysroot: str] return[i64!_] {
+    expr cf = check::cat[[t, "/", exe, ".c"]]?;
+    script::write[cf[..], csrc]?;
+    expr ex = p[t, exe]?;
+    script::run[[cc, cf[..], obj, "-o", ex[..]]]?;
+    if[strings::len[qemu] == 0] {
+        return Ok[check::runs[[ex[..]], exe]?];
+    };
+    return Ok[check::runs[[qemu, "-L", sysroot, ex[..]], exe]?];
+}
+
+// "" (native), "cross" (x86_64-linux-gnu-gcc + qemu) or "none"
+func x64_mode[] return[str!_] {
+    expr m = script::output[["uname", "-m"]]?;
+    if[strings::equal[strings::trim[m[..]], "x86_64"]] {
+        return Ok[""];
+    };
+    if[check::have["x86_64-linux-gnu-gcc"] && check::have["qemu-x86_64"] && script::is_dir["/usr/x86_64-linux-gnu"]] {
+        return Ok["cross"];
+    };
+    return Ok["none"];
+}
+
+/*
+ * the disassembler we have: llvm-objdump spells x86 mnemonics with their
+ * size suffix, and Debian/Ubuntu ship it as /usr/lib/llvm-N/bin/llvm-objdump
+ * (not on PATH), so look for it there too; GNU objdump is the fallback (the
+ * patterns below accept both spellings). "" when there is neither.
+ */
+func disassembler[] return[own str!_] {
+    expr w = script::which["llvm-objdump"]?;
+    if[strings::len[w] > 0] {
+        return Ok[w];
+    };
+    expr g  = script::glob["/usr/lib/llvm-*/bin/llvm-objdump"]?;
+    expr gs = g[..];
+    if[strings::len[gs] > 0] {
+        mut e = strings::find_byte[gs, 10];
+        if[e < 0] {
+            set e = strings::len[gs];
+        };
+        return Ok[check::cat[[gs[0 until e] as str]]?];
+    };
+    return Ok[script::which["objdump"]?];
+}
+
+func x64_run[t: str, csrc: str, obj: str, exe: str, native: str, crossed: str] return[i64!_] {
+    expr mode = x64_mode[]?;
+    if[strings::len[mode] == 0] {
+        mut cc: str = script::env["CC"];
+        if[strings::len[cc] == 0] {
+            set cc = "cc";
+        };
+        link_run[t, cc, csrc, obj, exe, "", ""]?;
+        if[strings::len[native] > 0] {
+            io::print["PASS ", native, "\n"];
+        };
+    } elif[strings::equal[mode, "cross"]] {
+        link_run[t, "x86_64-linux-gnu-gcc", csrc, obj, exe, "qemu-x86_64", "/usr/x86_64-linux-gnu"]?;
+        if[strings::len[crossed] > 0] {
+            io::print["PASS ", crossed, "\n"];
+        };
+    };
+    return Ok[0];
+}
+
+mut sd: str = "sigma/sigil";
+if[script::exists["tools/test_objelf.sigs"]] {
+    set sd = ".";
+};
+
+expr qbe    = check::cat[[sd, "/qbe"]]?;
+mut cc: str = script::env["CC"];
+if[strings::len[cc] == 0] {
+    set cc = "cc";
+};
+
+expr tdir = script::temp_dir["sigil-objelf"]?;
+expr t    = tdir[..];
+expr outd = p[t, "out"]?;
+script::run[["mkdir", "-p", outd[..]]]?;
+expr ot  = p[t, "objelf-test"]?;
+expr inc = check::cat[["-I", sd]]?;
+expr c1  = check::cat[[sd, "/objelf.c"]]?;
+expr c2  = check::cat[[sd, "/tests/objelf.c"]]?;
+script::run[[
+    cc,
+    "-std=c99",
+    "-D_POSIX_C_SOURCE=200809L",
+    "-O2",
+    "-g",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    inc[..],
+    c1[..],
+    c2[..],
+    "-o",
+    ot[..],
+]]?;
+script::run[[ot[..], outd[..]]]?;
+check_object[t, "amd64", "Advanced Micro Devices X86-64", ".rela.text.entry", "R_X86_64_PLT32"]?;
+check_object[t, "arm64", "AArch64", ".rela.text.entry", "R_AARCH64_CALL26"]?;
+check_object[t, "rv64", "RISC-V", ".rela.text.entry", "R_RISCV_CALL"]?;
+check_object[t, "arm32", "ARM", ".rel.text.entry", "R_ARM_CALL"]?;
+
+// native amd64 code
+expr ans = p[t, "answer.sigil"]?;
+script::write[ans[..], "pub func i64 @answer() {\n@entry:\n    %result = copy i64 42\n    ret i64 %result\n}\n"]?;
+expr anss = p[t, "answer.s"]?;
+expr anso = p[t, "answer.o"]?;
+script::run[[qbe[..], "-t", "amd64_sysv", "--object", "--assembly-output", anss[..], "-o", anso[..], ans[..]]]?;
+expr as1 = script::read[anss[..]]?;
+check::expect[as1[..], "^answer:", "answer.s has no answer:"]?;
+expr ah = check::out[["readelf", "-h", anso[..]]]?;
+check::expect[ah[..], "Type:.*REL \\(Relocatable file\\)", "answer.o not ET_REL"]?;
+check::expect[ah[..], "Machine:.*Advanced Micro Devices X86-64", "answer.o machine"]?;
+expr asy = check::out[["readelf", "-sW", anso[..]]]?;
+check::expect[asy[..], "FUNC.*GLOBAL.*answer$", "answer symbol"]?;
+expr ass = check::out[["readelf", "-SW", anso[..]]]?;
+check::expect[ass[..], "\\.note\\.GNU-stack", ".note.GNU-stack"]?;
+expr ds = disassembler[]?;
+check::ok[strings::len[ds] > 0, "no disassembler (llvm-objdump or objdump)"]?;
+expr ad = check::out[[ds[..], "-d", anso[..]]]?;
+check::expect[ad[..], "movl?[ \t]*\\$0x2a,? *%eax", "movl $0x2a"]?;
+io::print["PASS sigil AMD64 backend emits native machine code into ET_REL\n"];
+expr main0 = "extern long answer(void);\nint main(void) { return answer() == 42 ? 0 : 1; }\n";
+expr main1 = "extern long answer(long);\nint main(void) { return answer(0) == 42 ? 0 : 1; }\n";
+x64_run[
+    t,
+    main0,
+    anso[..],
+    "answer",
+    "sigil native object links and executes",
+    "sigil native object cross-links and executes under qemu-x86_64",
+]?;
+
+expr ar = p[t, "arithmetic.sigil"]?;
+script::write[
+    ar[..],
+    "pub func i64 @answer(i64 %x) {\n@entry:\n    %result = add i64 %x, 42\n    ret i64 %result\n}\n",
+]?;
+expr aro = p[t, "arithmetic.o"]?;
+script::run[[qbe[..], "-t", "amd64_sysv", "--object", "-o", aro[..], ar[..]]]?;
+expr ard = check::out[[ds[..], "-d", aro[..]]]?;
+check::expect[ard[..], "addq?[ \t]*\\$0x2a,? *%rax", "addq $0x2a"]?;
+io::print["PASS sigil AMD64 integer arithmetic encoding\n"];
+
+expr cl = p[t, "calls.sigil"]?;
+script::write[
+    cl[..],
+    "noinline pub func i64 @callee() {\n@entry:\n    %result = copy i64 42\n    ret i64 %result\n}\npub func i64 @answer() {\n@entry:\n    %result = call i64 @callee()\n    ret i64 %result\n}\n",
+]?;
+expr clo = p[t, "calls.o"]?;
+script::run[[qbe[..], "-t", "amd64_sysv", "--object", "-o", clo[..], cl[..]]]?;
+expr clr = check::out[["readelf", "-rW", clo[..]]]?;
+check::expect[clr[..], "R_X86_64_PLT32.*callee.*- 4", "callee PLT32 relocation"]?;
+io::print["PASS sigil AMD64 direct-call relocation\n"];
+{
+    expr mode = x64_mode[]?;
+    if[!strings::equal[mode, "none"]] {
+        x64_run[t, main1, aro[..], "arithmetic", "", ""]?;
+        x64_run[
+            t,
+            main0,
+            clo[..],
+            "calls",
+            "sigil arithmetic and direct-call objects execute",
+            "sigil arithmetic and direct-call objects cross-link and execute under qemu-x86_64",
+        ]?;
+    };
+};
+
+// static data
+expr dt = p[t, "data.sigil"]?;
+script::write[
+    dt[..],
+    "data @message = { b \"Hello\\n\", }\ndata @number = { i64 42, skip 3, }\ndata @pointer = { addr @value, }\npub func i64 @value() {\n@entry:\n    %result = copy i64 42\n    ret i64 %result\n}\n",
+]?;
+expr dto = p[t, "data.o"]?;
+script::run[[qbe[..], "-t", "amd64_sysv", "--object", "-o", dto[..], dt[..]]]?;
+expr dsec = check::out[[
+    "sh",
+    "-c",
+    "readelf -SW \"$0\" | awk '$3 == \".data\" { print $2 + 0; exit }'",
+    dto[..],
+]]?;
+expr di = strings::trim[dsec[..]];
+check::ok[strings::len[di] > 0, "no .data section index"]?;
+over[k = 0 until 3] {
+    expr sym = ["message", "number", "pointer"][k];
+    expr si = check::out[[
+        "sh",
+        "-c",
+        "readelf -sW \"$0\" | awk -v name=\"$1\" '$NF == name { print $(NF - 1); exit }'",
+        dto[..],
+        sym,
+    ]]?;
+    expr msg = check::cat[[sym, " is not in .data"]]?;
+    check::ok[strings::equal[strings::trim[si[..]], di], msg[..]]?;
+};
+
+expr drl = check::out[["readelf", "-rW", dto[..]]]?;
+check::expect[drl[..], "R_X86_64_64.*value", "R_X86_64_64 value"]?;
+expr dx = check::out[["readelf", "-x", ".data", dto[..]]]?;
+check::expect[dx[..], "48656c6c 6f0a", "Hello\\n bytes"]?;
+io::print["PASS sigil AMD64 static data and absolute-address relocations\n"];
+
+// arm32
+expr a3 = p[t, "arm32.sigil"]?;
+script::write[a3[..], "pub func i32 @answer() {\n@entry:\n    %result = copy i32 42\n    ret i32 %result\n}\n"]?;
+expr a3o = p[t, "arm32.o"]?;
+script::run[[qbe[..], "-t", "arm32", "--object", "-o", a3o[..], a3[..]]]?;
+expr a3h = check::out[["readelf", "-h", a3o[..]]]?;
+check::expect[a3h[..], "Class:.*ELF32", "arm32 ELF32"]?;
+check::expect[a3h[..], "Machine:.*ARM", "arm32 machine"]?;
+expr a3t = check::out[["readelf", "-x", ".text.answer", a3o[..]]]?;
+check::expect[a3t[..], "2a00a0e3", "mov r0, #42"]?;
+expr a3r = check::out[["readelf", "-rW", a3o[..]]]?;
+check::expect[a3r[..], "R_ARM_V4BX", "R_ARM_V4BX"]?;
+io::print["PASS sigil ARM32 backend emits native ELF32 ARM machine code\n"];
+if[check::have["arm-linux-gnueabihf-gcc"] && check::have["qemu-arm"] && script::is_dir["/usr/arm-linux-gnueabihf"]] {
+    link_run[
+        t,
+        "arm-linux-gnueabihf-gcc",
+        "extern int answer(void);\nint main(void) { return answer() == 42 ? 0 : 1; }\n",
+        a3o[..],
+        "arm32",
+        "qemu-arm",
+        "/usr/arm-linux-gnueabihf",
+    ]?;
+    io::print["PASS sigil ARM32 object cross-links and executes under qemu-arm\n"];
+};
+
+x64_run[
+    t,
+    "extern const char message[];\nextern long number;\nextern long value(void);\nextern void *pointer;\nint main(void) {\n    return message[0] == 'H' && message[5] == 10 && number == 42\n        && value() == 42 && pointer == (void *)&value ? 0 : 1;\n}\n",
+    dto[..],
+    "data",
+    "sigil static data and absolute fixups execute",
+    "sigil static data and absolute fixups cross-link and execute under qemu-x86_64",
+]?;
+
+// an appended rv64 assembly file
+expr rn = p[t, "rv64-neg.sigil"]?;
+script::write[rn[..], "pub func i64 @dummy() {\n@entry:\n    %zero = copy i64 0\n    ret i64 %zero\n}\n"]?;
+expr rs = p[t, "rv64-neg.s"]?;
+script::write[
+    rs[..],
+    ".section .text.answer,\"ax\",@progbits\n.globl answer\n.type answer, @function\nanswer:\n    neg a0, a0\n    ret\n.size answer, .-answer\n",
+]?;
+expr rno = p[t, "rv64-neg.o"]?;
+script::run[[qbe[..], "-t", "rv64", "--object", "--append-assembly", rs[..], "-o", rno[..], rn[..]]]?;
+expr rnt = check::out[["readelf", "-x", ".text.answer", rno[..]]]?;
+check::expect[rnt[..], "3305a040", "neg a0, a0 encoding"]?;
+if[check::have["riscv64-linux-gnu-gcc"] && check::have["qemu-riscv64"] && script::is_dir["/usr/riscv64-linux-gnu"]] {
+    expr cf = p[t, "rv64-neg.c"]?;
+    script::write[
+        cf[..],
+        "extern long answer(long);\nint main(void) {\n    const long max = 9223372036854775807L;\n    return answer(max) == -max ? 0 : 1;\n}\n",
+    ]?;
+    expr ex = p[t, "rv64-neg"]?;
+    expr co = p[t, "rv64-neg-main.o"]?;
+    script::run[["riscv64-linux-gnu-gcc", "-c", cf[..], "-o", co[..]]]?;
+    sigil::link["rv64", [co[..], rno[..]], ex[..], sigil::LIBC]?;
+    check::runs[["qemu-riscv64", "-L", "/usr/riscv64-linux-gnu", ex[..]], "rv64-neg"]?;
+    io::print["PASS sigil RV64 negation encoding cross-links and executes\n"];
+};
+
+script::remove_tree[t]?;
+io::print["OK: sigil ELF ET_REL writer\n"];

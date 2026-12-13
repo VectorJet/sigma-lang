@@ -1,0 +1,7 @@
+// S071: an SSA pointer temporary cannot be re-annotated at a use site.
+func void @main() {
+@entry:
+    %p = alloca i64
+    %v = load i32, ptr(i32) %p
+    ret void
+}

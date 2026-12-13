@@ -1,0 +1,1173 @@
+# zork/registry/concepts.reg — `sig explain <concept>`. GENERATED, DO NOT EDIT.
+#
+# Regenerate with: sig run tools/zork/genconcepts.sigs (the concept list is there).
+# Source: the book section named on each `book` line. To change a text, change the book.
+#
+# concept NAME / alias A / book SEC / title T / text P / row CELLS / code LINE /
+# sub SEC TITLE / see NAME / end
+
+concept meta-types
+alias meta-type
+alias metatypes
+alias metatype
+alias type hierarchy
+book 1.1
+title Meta-types
+text The type system is organized around meta-types rather than treating every keyword type as an independent root. A meta-type is a classification: it groups the concrete types that share a family of operations and a common purpose. `num`, for example, is the meta-type for numeric types; `typeof int`, `typeof float`, and `typeof complex` all resolve to `num`, and future scientific number types belong under it as well.
+text Types therefore have types. Keywords are not only names for concrete types; they participate in a higher-level classification system. The full set of meta-type families is:
+row Meta-type | Concrete members | Purpose
+row `num` | `int` (arbitrary-width), `float`, `complex` | Numeric computation
+row `word` | `str`, `cstr`, `char` | Text and character data
+row `logical` | `bool`, logical operators | Boolean values and operations
+row `array` | `array[T, D...]`, `tuple[T1, T2, ...]` | Fixed-size collections
+row `container` | `array[T, D...]` | Uniform indexed collections (plain storage)
+row `mathematical` | `vector`, `matrix`, `tensor` | Mathematical objects with invariants (zero-cost array wrappers)
+row `aggregate` | `structype`, `optype` (stores) | Structured records with fields and behavior
+see num
+see word
+end
+
+concept num
+alias num family
+alias numbers
+book 1.4
+title The `num` family
+text The `num` scope rule is strict: `num` contains only hardware-representable numeric types. Non-hardware or multi-part mathematical structures belong elsewhere.
+text The integer family is unified. There is no `smallint`/`bigint` split. The type constructor `int[signed, width]` accepts any positive compile-time integer width, and the compiler handles the physical representation automatically: native registers for narrow widths, multi-limb stack structures for widths exceeding the target's native register size.
+see meta-types
+end
+
+concept logical
+alias logical family
+alias bool
+book 1.5
+title The `logical` family
+text `logical` is the meta-type for boolean and logical-operation types. `bool` is its concrete subtype; the logical operators are members of the family as well, and they produce `bool` results.
+text Both keyword and symbol forms are valid for the logical operators:
+row Keyword | Symbol
+row `and` | `&&`
+row `or` | `\|\|`
+row `xor` | `^^`
+row `nor` | (reserved, symbol to be decided)
+row `not` | `!`
+text `^` is exponentiation, so bitwise XOR gets its own symbol, `^^`, for both the integer (bitwise) and boolean (logical) operations. This prevents a single symbol from silently meaning two different operations.
+see meta-types
+end
+
+concept word
+alias word family
+alias words
+book 1.6
+title The `word` family
+text `word` is the meta-type for text and character types. It divides into concrete layout subtypes and compile-time refinement contracts.
+text `str` is the default string: a fat pointer `{ data: rawptr[u8], len: u64 }`, length-delimited, so length operations are O(1) and no `\0` scanning is needed. `cstr` is the null-terminated thin pointer `rawptr[u8]`, kept for C FFI and OS syscall interop. `char` is a concrete `u32` value type representing a Unicode scalar value; it is a value, not a pointer. `byte` remains strictly outside `word` as a raw hardware memory unit.
+see meta-types
+end
+
+concept callable
+alias callables
+book 1.8
+title The `callable` and `union` meta-types
+text `callable` is the unified meta-type for every invokable construct:
+see function-types
+see closures
+end
+
+concept types
+alias type constructors
+alias constructor
+book 2.1
+title Constructor syntax
+text Two properties follow from the syntax:
+text - Bracket-delimited: consistent with Sigma's syntax for parameters and type annotations.
+text - Positional: arguments are ordered, with optional named arguments reserved for future extensibility.
+see meta-types
+end
+
+concept equality
+alias assignability
+alias type equality
+book 3.1
+title Core definitions
+text Strict equality (≡). Two types are strictly equal if they resolve to the exact same node in the type graph after:
+text - expanding type aliases (transparent),
+text - normalizing unions (commutative, associative, idempotent),
+text - reducing refinement predicates to their canonical form,
+text - comparing nominal types by their unique declaration ID.
+text Assignability (≤). Type A is assignable to type B if a value of type A can be used safely wherever a value of type B is expected. This is a subtype relation, not symmetric. Assignability may require the compiler to insert implicit coercions, such as widening or tag-setting for unions.
+see types
+end
+
+concept values
+alias ctv
+alias rtv
+alias compile-time values
+book 4.1
+title Compile-time values (CTV)
+text A compile-time value is a compiler-internal node representing a value known at compile time. CTVs come from three sources: `const` bindings, pure compile-time-evaluable function calls (constant folding), and symbolic `sym` expressions. They are represented as an IR constant DAG, or, for `sym`, as a graph of operations (such as differentiation and integration) that the compiler manipulates directly.
+text CTVs have two defining properties:
+text - They are typelessly concrete: the compiler knows their exact bit pattern (or algebraic identity).
+text - They are locationless: a CTV has no address and does not exist in the machine's memory map.
+see comptime
+end
+
+concept lvalue
+alias l-value
+alias r-value
+alias rvalue
+alias value categories
+book 4.3
+title Value categories: l-value and r-value
+text The semantic pass explicitly models two value categories:
+text - L-value (location). An expression whose address is known at compile time, even if only as a stack offset or base-plus-offset. Examples: `p.field`, `deref[p]`, `arr[i]`, and `mut` locals. L-values must satisfy operation constraints, such as validity as an assignment target.
+text - R-value (ephemeral result). A transient value. Examples: literals, arithmetic results, and function return values. An r-value cannot be the target of `set`.
+sub 4.3.1 Transference and invariants
+see places
+end
+
+concept storage
+alias storage classes
+book 5.1
+title Storage classes
+text Sigma uses three primary storage classes, plus two special cases:
+see places
+end
+
+concept provenance
+alias provenance root
+alias provenance roots
+alias provenance roots and tracking
+book 5.8
+title Pointer provenance tracking
+text Sigma guarantees memory safety without runtime overhead, without garbage collection, and without lifetime annotations. Instead, the semantic pass tags every pointer-bearing r-value with its provenance. A value is pointer-bearing if it contains an address: `ptr`, `voidptr`, `slice`, a `str` that views non-literal storage, `any` (Section 5.3), and a closure with `borrow` captures.
+row Provenance | Produced by | Root
+row `PROVENANCE_STACK` | `addr[local]`, slicing a local array, `any` of a local | the local
+row `PROVENANCE_STATIC` | `addr[global]`, `const`, a top-level `expr`, a string literal | none
+row `PROVENANCE_HEAP` | an `own` pointer itself (Section 5.10) | the binding that holds it
+row `PROVENANCE_BORROW` | dereferencing, indexing, or slicing through an `own` pointer; allocating from a region (Section 5.12) | the binding that holds the `own` pointer or the region
+row `PROVENANCE_UNKNOWN` | `rawptr`, pointer arithmetic, `bitcast`, foreign returns, `@asm` | none (a plain `deref[]` is the programmer's contract; a width-forcing `deref[p, T]` that widens or reinterprets needs `@unsafe`)
+see escape
+see own
+end
+
+concept escape
+alias escape invariants
+alias escapes
+alias scoped pointer
+alias scoped pointers
+book 5.9
+title Escape invariants (S012-S015)
+text A scoped pointer must not outlive its root. Four invariants enforce this:
+sub 5.9.1 Parameters that accept scoped pointers
+sub 5.9.2 Integration with the l-value / r-value model
+see noescape
+see provenance
+end
+
+concept noescape
+alias noescape parameter
+alias noescape parameters
+book 5.9.1
+title Parameters that accept scoped pointers
+text Three exceptions relax S015, all deliberate:
+text - Inline assembly (`@asm`) is exempt from provenance analysis, since assembly blocks are under explicit programmer control (Section 5.15).
+text - `noescape` parameters. A parameter declared `noescape`, as in `buf: noescape ptr[u8]`, may receive a scoped pointer. The compiler checks the callee's body instead. Inside it, the parameter is a root: it may be read, written through, and passed on to other `noescape` parameters, but never stored outside the frame or passed where it could escape (S012-S015 apply inside the callee). A `noescape` parameter grants access, not ownership. The callee cannot `take`, `swap`, or free owned memory reached through it, and cannot lend it `inout` (S019, Section 5.11).
+code store vec {
+code     mut data: own ptr[i64][1024] | null;
+code     mut len: i64;
+code 
+code     // one noescape pointer parameter: the result is rooted at the caller's argument
+code     op at[self: noescape ptr[vec], i: i64] return[ptr[i64]] { ... }
+code }
+code 
+code expr e = v.at[3];      // v: own ptr[vec]; e is scoped, root v
+see escape
+see inout
+end
+
+concept own
+alias owned
+alias owned memory
+alias ownership
+alias heap
+book 5.10
+title Owned heap memory
+text A heap block has exactly one owner: a value of type `own ptr[T][N]` (or `own voidptr`). The allocator is the only source of owned pointers. `mem::malloc` returns `own voidptr!AllocError`, since allocation can fail and Sigma does not hide failure. The checked cast `as ptr[T][N]` keeps the `own` qualifier. An owned pointer has the same representation as the corresponding `ptr`; ownership exists only at compile time.
+text `own` is a qualifier on declarations (bindings, parameters, fields, and return types), not part of type identity: `own ptr[T]` and `ptr[T]` are the same type, and the ownership rules below follow the qualifier through the program.
+code func make_node[v: i64] return[own ptr[node]!AllocError] {
+code     expr n = (mem::malloc[sizeof(node)]?) as ptr[node];   // n: own ptr[node]
+code     set n.value = v;                              // borrow rooted at n
+code     set n.next = null;
+code     return Ok[n];                                        // n moves to the caller
+code }
+code 
+code func drop_list[head: own ptr[node] | null] {
+code     if[head != null] {                    // head narrowed to own ptr[node]
+code         expr rest = take[head.next];   // move the tail out of the block
+code         mem::free[head];                   // head moves into free
+code         drop_list[rest];                  // rest moves into the call
+code     }
+code }
+see provenance
+see exclusivity
+end
+
+concept exclusivity
+alias invalidation
+alias aliasing
+book 5.11
+title Exclusivity and invalidation
+text Escape invariants keep a scoped pointer from leaving its root. Temporal safety also requires that the memory a scoped pointer refers to is not released while the pointer is still in use. Memory reachable from a root `r` is released or moved only by four kinds of invalidation event:
+code // op push[self: inout ptr[vec], x: i64]   (may reallocate `data`)
+code 
+code expr first = v.at[0];      // first: rooted at v
+code v.push[7];              // v lent inout: invalidates `first`
+code expr y = deref[first];     // S018: `first` was invalidated by the inout use of `v` above
+see own
+see inout
+end
+
+concept regions
+alias region
+alias arena
+alias arenas
+book 5.12
+title Regions (arenas)
+text Owned pointers form trees: each block has one owner. Graphs, cyclic structures, and parent pointers need memory that many pointers can refer to. Sigma provides that memory through regions: memory that is released only as a whole.
+text A region is a store declared with the `region` category, `store[region] arena { ... }` (Section 2.3.1.1). The standard arena is `mem::arena` (Section 25.5.3). A region store's ops must satisfy two rules:
+text - Every op that releases or recycles memory takes `self` as `inout` or `own` (S022 otherwise).
+text - Allocation ops take `self: noescape ptr[...]`. By the single-source rule, the pointers they return are rooted at the caller's region binding.
+code expr a = mem::arena_new[1 << 20]?;                    // a: own ptr[arena]
+code expr n1 = (a.alloc[sizeof(gnode)]?) as ptr[gnode];   // rooted at a
+code expr n2 = (a.alloc[sizeof(gnode)]?) as ptr[gnode];   // rooted at a
+code set deref[n1].peer = n2;                             // same-root store: allowed
+code set deref[n2].peer = n1;                             // a cycle, in safe code
+code walk[n1];                                            // walk[g: noescape ptr[gnode]]
+code a.reset[];                                        // inout: n1 and n2 are now dead
+code a.release[];                                      // own: a is consumed
+see own
+end
+
+concept threads
+alias data races
+alias data race
+alias thread
+book 5.13
+title Threads and data races
+text Two rules make data races impossible in safe code without a runtime cost:
+text - Spawned code is `isolated`. `thread::spawn` takes an `isolated` closure (Section 25.5.8). `isolated` is an effect level (Section 17.9.1): the function may read and write memory reachable from its parameters and captures, and may perform I/O, but it may not touch mutable globals or call non-`isolated`, non-`pure` functions. Mutable globals are therefore accessed only by the thread that never runs `isolated` code: the main thread. `const` and immutable globals are shared freely.
+see isolated
+end
+
+concept unsafe
+alias @unsafe
+alias unsafe boundary
+book 5.15
+title The unsafe boundary
+text The boundary is spelled with `@`, like the other constructs that step outside ordinary Sigma (`@asm`, `@comptime`): a block is `@unsafe { ... }` and a declaration is `@unsafe func` or `@unsafe op`, after any other modifiers (`public isolated @unsafe func`). The bare word `unsafe` is an ordinary name: written where the keyword would stand, it is P040, with the fix.
+text Safe code is everything outside `@unsafe` functions (Section 17.9.1) and `@asm` blocks. These capabilities exist only inside the boundary:
+text - dereferencing a `PROVENANCE_UNKNOWN` pointer (a plain `deref[p]` on a `rawptr` is not gated by the compiler: the readable region is the programmer's contract);
+text - `bitcast` (Section 7.9);
+text - rebuilding a slice from raw parts (`view[p, n]`, Section 3.3.5);
+see provenance
+end
+
+concept conversions
+alias as
+alias narrowing
+alias casts
+alias cast
+book 7.3
+title Explicit narrowing with `as`
+text Every conversion that may lose information must be written with the `as` keyword:
+code expr x = 42 as u8;           // i64 → u8 (42 fits: proven, no check)
+code expr y = 3.14 as i32;        // f64 → i32 (fraction dropped toward zero)
+code expr z = 1000 as f32;        // i64 → f32 (rounds to nearest)
+text Semantics of `as`:
+row Source to target | Behavior
+row Integer to narrower integer, or a sign change | Exact when the value fits the target; otherwise P031 at compile time or a trap at runtime (R013). Never truncates
+row Integer to wider integer | Zero- or sign-extends (based on source signedness); also implicit when the signedness matches
+row Integer to float | Converts to the nearest representable float (round-to-nearest-even)
+row Float to integer | Drops the fraction (toward zero), then range-checked like an integer narrowing (R013)
+row Float to float (narrowing) | Rounds to nearest representable; overflow gives +inf or -inf (W020)
+sub 7.3.1 Intentional truncation: `as[truncate, T]`
+see bitcast
+end
+
+concept bitcast
+alias reinterpretation
+book 7.9
+title Reinterpretation with `bitcast`
+text For low-level bit-preserving casts between types of the same size, use the `bitcast` operator:
+code expr x = bitcast[p, i64];  // reinterpret pointer bits as i64
+see conversions
+end
+
+concept set
+alias assignment
+alias set versus =
+book 8.9
+title `set` versus declarative `=`
+row Syntax | Category | Checked at
+row `expr x = 42;` | Initialization | Compile time (semantic)
+row `const x: T = 42;` | Initialization | Compile time (constant folding)
+row `field_init (point[x = 10])` | Initialization | Compile time
+row `set x = 42;` | Runtime assignment | Runtime (generated code)
+row `set x += 1;` | Runtime read-modify-write | Runtime
+text Mutability check: only `mut` locals, `mut` store fields, and elements reached through them can appear on the left side of `set`. Immutable `expr` bindings and `const` values trigger S009.
+see mut
+see places
+end
+
+concept places
+alias place
+alias lvalues
+alias place grammar
+book 9.1
+title Place grammar
+text Places are a syntactic subset of expressions:
+text Function calls, arithmetic expressions, literals, and `addr` expressions are not places; they produce r-values.
+text Rules:
+text - The base of a field access (`.identifier`) must be a place of a store type, or a module. Module members are resolved at compile time and are not memory locations.
+text - The base of an indexing operation (`[expr]`) must be a place of a container type (`array`, `matrix`, `tensor`). The index expression is evaluated purely, without side effects, and must be an integer type.
+see lvalue
+see set
+end
+
+concept mut
+alias mutability
+alias mutable
+alias immutable
+book 15.3
+title Mutability rules
+text - Fields: immutable by default. `mut` makes them mutable (`mut count: i64;`). Every field names its type (Chapter 14).
+text - Locals: `expr` is immutable; `mut` allows mutation.
+text - Constants (`const`): always immutable. `set` on a `const` is S009.
+text `set` is the only way to mutate. There is no direct assignment outside `set`, except initialization (Chapter 8).
+see set
+end
+
+concept control-flow
+alias statements
+book 10.1
+title Statement categories
+row Category | Statements
+row Declarations | `expr`, `const`, `store`, `func`, `op`, `pred`, `type`, `use`
+row Mutations | `set` (assignment), compound assignment
+row Control flow | `if` / `elif` / `else`, `guard`, `limit` (loop), `match`, `break`, `continue`, `return`
+row Invocation | `f[args];` and `p.op[args];` (call statements)
+row Execution control | `halt`, `return`
+row Blocks | `{ ... }` (grouping)
+see match
+see limit
+end
+
+concept limit
+alias loops
+alias loop
+book 10.9
+title `limit` — general-purpose loop
+text The `limit` loop is Sigma's primary looping construct. The number of bracket groups after `limit` picks the form:
+code limit { ... }                    // forever: leave with break or return
+code limit[x > 0] { ... }             // while
+code limit[x > 0][x -= 1] { ... }     // while, with a step after each pass
+code limit[i = 0][i < 10][i += 1] {   // [init][condition][step]
+code     body
+code }
+row Slot | Syntax | Optional?
+row init | `i = 0`: declares a loop variable, shorthand for `mut i = 0` | only in the three-group form, where it is required
+row condition | `i < 10` (a `bool`) | yes: `limit { }`, or an empty `[]`, loops forever
+row step | `i += 1`: an assignment, with `set` implied | yes
+text The init and step slots are the only places where an assignment is written without `set`: the slot itself says what kind of statement it holds. With one or two groups the first is always the condition, so a binding there is an error; an init needs the full `[init][cond][step]` form. The three-group form needs an init: an empty one (the old `limit[][c][s]`) is a parse error that names the shorter form.
+text Semantics:
+sub 10.8.1 Bounds-checked iteration (`over` / `to` / `until`)
+see control-flow
+end
+
+concept match
+alias pattern matching
+alias patterns
+book 10.10
+title `match` — exhaustive pattern matching
+text `match` evaluates an expression and selects the first branch whose pattern matches. It is an expression: it returns the value of the selected branch.
+code match result {
+code     Ok[value] => value,
+code     Err[error] => handle_error[error],
+code }
+text The core rule: every possible value state must either be handled explicitly or the compiler rejects the program. There is no implicit default case; a missing state is error S041, which names what is missing. `match` is the only multi-way branch; there is no separate `switch` or type switch.
+sub 10.9.1 Patterns
+sub 10.9.2 Typed branches
+sub 10.9.3 Compile-time matching
+sub 10.9.4 Recursion base cases (`base`)
+see unions
+end
+
+concept halt
+alias termination
+book 10.7
+title `halt` — immediate termination
+text `halt;` terminates the program immediately with exit code 1:
+code if[error_condition] {
+code     halt;   // abort
+code };
+text `halt` does not unwind the stack or call destructors; it is a raw abort, like `exit(1)`. It is used for fatal errors where recovery is impossible. The compiler lowers it to the runtime's exit path; the sigIL instruction also spelled `halt` is something else, an unreachable trap (Section 29.4.1).
+see panic
+end
+
+concept unions
+alias union
+alias sum types
+alias nullable
+book 12.1
+title General sum-type semantics
+text - `union` is a peer meta-type alongside `num`, `word`, `container`, `aggregate`, `callable`, and `ptr`.
+text - Variants such as `str | int` carry no absence semantics. They represent a value that is concretely one of several types, and a runtime discriminant tag identifies the active variant.
+text - `optional` is a convenience concept, an alias describing any union where one branch is `null` (`T | null`). Future syntax may provide `?T` as sugar for `T | null`.
+see match
+see option
+end
+
+concept function-types
+alias function type
+alias function pointers
+alias func type
+book 13.1
+title Core definition
+text A function type is a type constructor:
+row Component | Description
+row `P1..Pn` | Parameter types (zero or more)
+row `R` | Return type. Must be concrete, `void`, or `any`; it cannot be a meta-type such as `num`
+row `n` | Arity, fixed at compile time
+text Syntactic forms: `func[] return[void]` has no parameters and no return value; `func[i32, i64] return[bool]` takes two parameters and returns `bool`.
+sub 13.1.1 Declaration syntax
+see callable
+see closures
+end
+
+concept closures
+alias closure
+alias captures
+alias capture
+book 13.16
+title Closures: environment-bearing callables
+text Closures are a distinct callable category from thin `func` pointers. A closure captures variables from its lexical scope, storing them in a compiler-managed environment alongside the code pointer.
+sub 13.16.1 Closure type
+sub 13.16.2 Closure syntax
+sub 13.16.3 Capture semantics
+sub 13.16.4 Escape rules
+sub 13.16.5 Closure invocation
+sub 13.16.6 Closure purity
+sub 13.16.7 Zero-capture closure to func conversion
+see function-types
+end
+
+concept stores
+alias store
+alias struct
+alias structs
+book 14.1
+title Store declaration
+text A store is declared with the `store` keyword, followed by an optional constraint slot, a name, and a body containing field definitions and optional operation declarations:
+code store point {
+code     // Fields
+code     mut x: i64;
+code     mut y: i64;
+code     mut z: f64;
+code 
+code     // Operations (behavior)
+code     op reset[self: point] {
+code         set self.x = 0;
+code         set self.y = 0;
+code         set self.z = 0.0;
+code     }
+code 
+code     op move[self: point, dx: i64, dy: i64] {
+text The constraint slot is optional. When present, it restricts what the store may contain:
+text An enum whose variants carry no payload is represented as its backing integer, while remaining a distinct nominal type for checking and matching. `store[enum]` infers the smallest signed or unsigned tag width and signedness from its discriminants; `store[enum, i16]` (or another supported integer type) fixes both width and signedness. An enum with any payload remains a tagged aggregate.
+see ops
+see store-invariants
+end
+
+concept ops
+alias op
+alias operations
+alias store operations
+book 15.1
+title The `op` keyword
+text `op` marks a definition only: `op name[params] return[R] { body }` inside a store (Section 13.1.1). An op is invoked as `store.name[args]`, as a statement or, when it returns a value, in an expression.
+text Mutation is not an op: it is the `set` statement (Section 15.4).
+text Every op is a store-bound function. Its first parameter is always the store instance, explicit in the signature. Example:
+code store counter {
+code     mut count: i64;
+code     op inc[self: counter] {   // 'self' is the instance
+code         set self.count = self.count + 1;
+code     };
+code }
+see stores
+end
+
+concept generics
+alias generic
+alias type parameters
+book 16.2
+title Generics (parametric polymorphism)
+text Generics are compile-time templates that produce concrete, monomorphized code for each set of type arguments.
+sub 16.2.1 Syntax
+sub 16.2.2 Type parameter bounds (constraints)
+sub 16.2.3 Monomorphization
+sub 16.2.4 Generic inference
+sub 16.2.5 Generic stores
+sub 16.2.6 Generic type aliases
+sub 16.2.7 Higher-kinded generics
+see inference
+end
+
+concept inference
+alias type inference
+book 16.1
+title Type inference
+sub 16.1.1 Where inference applies
+sub 16.1.2 Bidirectional checking
+sub 16.1.3 Function return type inference
+sub 16.1.4 Contextual coercion
+see generics
+end
+
+concept contracts
+alias contract
+book 17.1
+title Contract categories
+text There are three contract classes:
+row Class | Keyword | Meaning
+row Precondition | `pre[condition]` | requirement before execution
+row Postcondition | `post[condition]` | guarantee after execution
+row Invariant | `inv[condition]` | property that must always hold
+text The bracket is the same constraint slot used by stores (`store[int]`, Section 2.3.1) and refinements (`prime[i32]`): a condition evaluated at compile time that restricts what semantic analysis accepts.
+see pre
+see post
+see store-invariants
+end
+
+concept pre
+alias precondition
+alias preconditions
+alias requires
+book 17.2
+title Function preconditions
+text A precondition describes requirements on inputs:
+code pre[x > 0]
+code func sqrt[x: float] return[float] {
+code     ...
+code }
+text Meaning: before calling `sqrt`, the caller must prove `x > 0`. The proof is the ordinary expression checker; nothing new runs.
+text Multiple preconditions are allowed and combine with logical AND:
+text The compiler combines them as `x >= 0 && x <= max_value`.
+see contracts
+see post
+end
+
+concept post
+alias postcondition
+alias postconditions
+alias ensures
+alias result
+book 17.3
+title Function postconditions
+text A postcondition describes guarantees about results. The special name `result` refers to the return value:
+code post[result >= 0]
+code func abs[x: int] return[int] { ... }
+text For tuple returns, index into `result`:
+text Named returns are sugar for readability; both spellings produce the same contract:
+text On a function that returns `T!E` (Section 23.4.2), `result` is the `Ok` payload, of type `T`, and the postcondition is checked only on `Ok` returns. An `Err` return, including one made by `?`, is not checked:
+see contracts
+see pre
+end
+
+concept checking-modes
+alias contract checking
+alias checking mode
+book 17.4
+title Checking modes
+text Every call-site contract check lands in one of three modes:
+text Compile-time verified. If the compiler can prove the condition from CTV values, no runtime code exists:
+code expr x = 5;
+code expr r = sqrt[x];   // x > 0 proven at compile time; zero cost
+text Runtime checked. If proof is impossible because values are runtime values, the compiler generates an explicit check that traps on failure:
+text The generated check names the failed contract in its panic message via Zork (Chapter 23), so a trap is never mysterious.
+text Disabled. For trusted low-level code, contracts can be turned off for a declaration or a whole build:
+text or with the build flag `-Z contract-off`. No checks are generated. As with every other unsafe feature in Sigma, disabling a check is visible at the exact place it happens.
+see contracts
+end
+
+concept refinements
+alias refinement
+alias refinement types
+book 17.5
+title Contracts and refinement types
+text Contracts and refinements are two views of one mechanism: refinements constrain types, contracts constrain executions. A postcondition can produce a refinement on the return value:
+code post[result >= 0]
+code func abs[x: int] return[int] { ... }
+text The compiler may infer that the result carries the refinement `nonnegative[int]`, so assigning the result to a refined slot needs no second check:
+text Likewise passing a refined value satisfies a matching precondition statically:
+see contracts
+end
+
+concept store-invariants
+alias inv
+alias invariant
+alias invariants
+alias store invariant
+book 17.6
+title Store invariants
+text Stores can declare invariants — properties every valid instance satisfies:
+code store BankAccount {
+code     mut balance: int;
+code 
+code     inv[balance >= 0];
+code }
+text Every mutation of an instance is checked against its invariants. The compiler verifies each store operation statically where possible:
+text If the compiler can prove `self.balance - x >= 0` for all admitted inputs, the operation passes with no runtime cost. If it cannot prove it, it inserts an invariant check after the mutation. Construction is checked too: an instance literal violating an invariant is rejected at compile time when the values are known, or guarded at runtime otherwise.
+see contracts
+see stores
+end
+
+concept loop-invariants
+alias loop invariant
+book 17.8
+title Loop invariants
+text Loops accept invariants used by verification:
+code limit[i < n][i += 1]
+code inv[0 <= i]
+code inv[i <= n]
+code {
+code     ...
+code }
+text The compiler uses loop invariants for the same purpose as everything else in this chapter: proving facts (here, bounds facts such as `i < n` inside the body) so bounds checks and similar guards can be removed rather than emitted. An invariant the compiler cannot discharge is itself checked at loop entry and after each iteration, following the standard three-mode rule.
+see contracts
+end
+
+concept purity
+alias pure
+alias readonly
+alias isolated
+alias purity levels
+alias effect class
+book 17.9.1
+title Purity levels
+text Every function has an effect class. Five levels exist. `pure` is the most restrictive and `@unsafe` the least; `readonly` and `isolated` sit between them and are incomparable with each other:
+row Level | Marker | May read | May write | I/O | Raw capabilities
+row `pure` | `pure func f[...]` | arguments, constants | its own locals only | no | no
+row `readonly` | `readonly func f[...]` | memory, globals | its own locals only | no | no
+row `isolated` | `isolated func f[...]` | memory reachable from parameters and captures, immutable globals | the same memory | yes | no
+row stateful (default) | `func f[...]` | memory, globals | explicit mutable state | yes | no
+row `@unsafe` | `@unsafe func f[...]` | anything | anything | yes | yes
+code pure func add[a: i64, b: i64] return[i64] {
+code     return a + b;
+code }
+code 
+code readonly func length[data: slice[int]] return[i64] {
+code     return data.length;
+code }
+code 
+code @unsafe func raw_copy[dst: rawptr, src: rawptr, n: u64] { ... }
+see profiles
+see effects
+end
+
+concept profiles
+alias profile
+alias resource profiles
+alias no_alloc
+alias no_panic
+alias no_recursion
+alias bounded_stack
+alias constant_time
+book 17.9.3
+title Resource profiles
+text Effect levels say what a function may touch. A resource profile says what it may cost: whether it can allocate, trap, recurse, grow the stack without bound, or take a time that depends on a secret. Five profiles exist, and they compose freely with each other and with any effect level:
+row Profile | Promise | Forbidden in the body
+row `no_alloc` | no heap allocation | a closure whose environment goes on the heap (one passed straight to a noescape parameter lives in the frame and is allowed)
+row `no_panic` | no trap, check or panic path | `panic[...]`; a `pre`/`post` contract or a refinement checked at run time; checked `+ - ^` and negation on integers (write `+% -% %` or `+\| -\| \|`); `/` and `%` by anything but a constant other than `0` and `-1`; an index the compiler has not proven in bounds; a slice; `as` on a union or `any`
+row `no_recursion` | the function is in no call cycle | calling itself, or a call that closes a cycle among the unit's `no_recursion` functions (S122)
+row `bounded_stack` | a static stack bound exists | everything `no_recursion` forbids, and a call through a function value or closure
+row `constant_time` | no timing depends on a secret | a branch, loop condition, loop range, `match`, `and`/`or`, index, slice bound, `/`, `%` or checked arithmetic whose value depends on a secret
+text A function states its profile with `@profile[...]` before the declaration; named profiles are declared once and used like the built-in words, and a named profile may include others:
+code profile isr = [no_alloc, no_panic, bounded_stack];
+code profile crypto_core = [isr, constant_time];
+code 
+code @profile[isr]
+code func on_vblank[frame: u32] return[u32] {
+code     return frame +% 1;
+code }
+code 
+code @profile[crypto_core]
+code func mask32[c: bool] return[u32] {
+code     return 0 -% (c as u32);
+code }
+see purity
+end
+
+concept modules
+alias module
+book 18.1
+title A file is a module
+text Every `.sig` file is a module. The module's name is its filename without the extension: `io.sig` is module `io`. Modules are not declared explicitly; the file itself is the unit of compilation.
+text A module may contain:
+text - top-level `func` definitions, including `main`;
+text - `store` declarations;
+text - `const` bindings;
+text - `type` aliases;
+text - `pred` declarations;
+text - `use` statements.
+text There is no implicit `main`: a module without a `main` function is a library module and does not generate a program entry point.
+see use
+see visibility
+end
+
+concept modes
+alias mode
+alias execution modes
+alias execution mode
+alias functional
+alias classic
+book 18.2
+title Execution modes
+text Each module operates in one of three execution modes, which control how top-level declarations and statements are interpreted.
+sub 18.2.1 Mode declaration
+sub 18.2.2 Mode descriptions
+sub 18.2.3 Mode compatibility
+sub 18.2.4 Global mode (project-wide)
+see modules
+end
+
+concept timelines
+alias timeline
+alias execution hooks
+alias hooks
+book 18.3
+title Execution hooks and timelines
+text Every program has exactly one execution graph: a set of steps (calls and module initializations) and "runs before" edges between them. The timeline is that graph written out. The other mechanisms are shorthand that add steps and edges to it:
+row Mechanism | What it contributes to the graph
+row `timeline { ... }` | Its entries, in the order written
+row `func f[] -> before[main]` | A step `f` and an edge `f` → `main`
+row `func f[] -> after[main]` | A step `f` and an edge `main` → `f`
+row `mixed` top-level code | One init step per module, ordered by `use` dependency (Section 18.2.2), all before `main`
+text Execution hooks. Functions can attach to the program entry point:
+code func setup[] -> before[main] { ... }
+code func main[] { ... }
+code func cleanup[] -> after[main] { ... }
+text `setup` executes before `main`, and `cleanup` executes after `main`. Equivalent syntax uses `@`: `@before[main]`.
+text Timeline blocks. Execution order can be written out explicitly as a visible execution graph:
+see modes
+end
+
+concept use
+alias imports
+alias import
+book 18.5
+title `use` — importing names
+text Modules are made accessible through the `use` statement, which supports selective imports, aliasing, and qualified access.
+sub 18.5.1 Two separators, two meanings
+sub 18.5.2 Basic syntax
+sub 18.5.3 Selective imports
+sub 18.5.4 Full module imports
+sub 18.5.5 Qualified versus unqualified access
+sub 18.5.6 C headers are modules
+sub 18.5.7 Block-scoped `use`
+see modules
+end
+
+concept packages
+alias directory packages
+alias directory package
+alias package
+book 18.6.1
+title Directory packages
+text A path that names a directory rather than a file names a directory package: `use[shapes]` with `shapes/a.sig` and `shapes/b.sig` but no `shapes.sig`. At each search root a file wins over a directory, so the hub-file layout (`io.sig` beside `io/`) keeps its meaning; the directory is tried after `.sig` and `.sigs` at the same root, before the next root. A directory whose files import each other by module path (`std/crypto/`, whose `hmac.sig` has `use[std::crypto::sha2]`) is a directory of modules, not a package: naming it is "module not found" (D039), and each file is imported on its own.
+see modules
+end
+
+concept effects
+alias defaults
+alias effect
+alias module defaults
+book 18.11
+title Module defaults (`defaults[...]`)
+text Module modes (`classic`, `mixed`, `functional`) control how top-level statements execute. A separate declaration controls the module's correctness defaults. It is opt-in and per-module:
+code defaults[immutable];
+text - `immutable`: bindings are immutable unless declared otherwise. `expr x = 10;` is fixed for its scope; `mut x = 10;` requests a mutable binding. Function parameters are always immutable.
+text - `effects`: functions must declare their effect level (Section 17.9.1). Undeclared functions default to `pure` rather than stateful, and any state change or I/O requires an explicit effect annotation:
+see purity
+end
+
+concept interfaces
+alias .sigi
+alias separate compilation
+alias module interfaces
+book 18.12
+title Module interfaces and separate compilation
+text Every module is compiled exactly once per build configuration, after the modules it imports, and against their interfaces, never their source. Compiling a module produces its code (sigIL, then an object file) and its interface, `<module>.sigi`. An importer reads the interfaces of the modules it imports, and the interfaces those interfaces import in turn (a body an interface carries is checked in its own module's scope), and never a source file other than its own. The work of compiling a module is therefore its own source plus interfaces, which hold declarations only, and the total work of a build is linear in the size of the program.
+sub 18.12.1 Contents
+sub 18.12.2 What is rebuilt
+sub 18.12.3 Generic instances across modules
+sub 18.12.4 Initialization and the entry
+sub 18.12.5 Directory packages are one unit
+sub 18.12.6 The symbol index: declarations loaded on demand
+sub 18.12.7 Import cycles are one unit
+see modules
+end
+
+concept scope
+alias scopes
+alias name lookup
+alias shadowing
+book 19.1
+title Scope hierarchy
+text Scopes are nested. An inner scope can shadow an outer scope, with a warning.
+row Scope level | Contains | Lifetime
+row Global (project) | Module names (from `use`), top-level `main` across files | whole compilation
+row Module (file) | Top-level `func`, `store`, `const`, `type` aliases, `pred`, `use` bindings | the entire file
+row Store body | Field names, nested op/func names | within the store declaration
+row Function/op body | Parameters, local `expr` / `mut` / `array` bindings | the function's execution
+row Block | Locals declared inside `if`, `limit`, `match`, or `{ ... }` | the block's execution
+text Order of lookup: inner to outer. The compiler stops at the first match.
+see use
+end
+
+concept visibility
+alias public
+alias private
+alias internal
+book 20.1
+title Visibility levels
+row Level | Keyword | Scope | Access
+row Public (default) | | any importing module | accessible from any module (or dependent package) that imports this module
+row Internal | `internal` | current package only | accessible from the modules in the declaring file's directory (all of `std` for the standard library, Section 18.7)
+row Private | `private` | current module only | accessible only within the same `.sig` file
+row Exported | `export` | any importing module | same reach as public, but explicitly marks the symbol as part of the stable public API
+text Default rules:
+text - Top-level `func`, `store`, `const`, `type`, `pred`: public, visible to all.
+text - Store fields: private, visible only inside the store's module and only through instance access.
+text - Store `op`: public, as part of the store's interface.
+text - `use` declarations: module-local, not exported unless explicitly re-exported.
+see export
+end
+
+concept export
+alias exported
+alias stable api
+book 20.3
+title `export` — explicit public API
+text `export` is semantically identical to `public`, but it serves as documentation and API boundary marking: it states that the symbol is part of the module's stable API. The documentation generator, `sigc doc`, includes only exported symbols by default (Section 27.15).
+code // lib.sig
+code export func add[a: i64, b: i64] return[i64] { return a + b; }
+code 
+code // internal helper (not exported)
+code func helper[x: i64] return[i64] { return x * 2; }
+see visibility
+end
+
+concept comptime
+alias compile-time
+alias cte
+alias compile-time execution
+book 21.1
+title What is a compile-time value?
+text A CTV is a compiler-internal node representing a value known at compile time. CTVs are immutable and locationless: they have no address.
+row Kind | Representation | Example
+row `CTV_Int` | Arbitrary-precision integer | `42`, `-1`, `2^200`
+row `CTV_Float` | IEEE 754 double (`f64`) | `3.14`, `1e20`
+row `CTV_Bool` | Boolean | `true`, `false`
+row `CTV_String` | Fat pointer `{ data, len }` to `.rodata` | `"hello"`
+row `CTV_Null` | Null value | `null`
+row `CTV_Aggregate` | Structured constant (store instance) | `point[x=10, y=20]`
+row `CTV_Union` | Tagged union constant | `const u: union[i64, str] = 42;`
+text `CTV_Int` is always an arbitrary-precision value (Section 2.2.5.3). Integer literals are first `CTV_Int` values; they materialize to `int[signed, width]` when a target type is required. There is no separate `bigint` path; the compiler handles exact arithmetic for any width at compile time.
+text A constant's value cannot depend on itself, directly or through other constants: `const A: i64 = B; const B: i64 = A;` is S102.
+see metaprogramming
+end
+
+concept sym
+alias symbolic values
+alias symbolic
+book 21.4
+title Symbolic values (`sym`)
+text `sym` values are CTV nodes that represent formulas, not concrete numbers. They are immutable DAGs of symbolic operators (`+`, ``, `grad`, `wrt`, integrals, symbolic function calls), built and transformed by the compiler during semantic analysis, never at runtime. Like other CTVs, they live entirely in compiler IR and are never emitted to `.data` or `.bss`. Unlike scalar constants, a `sym` is a formula: it can be folded (`x + x` becomes `2x`) or differentiated (`grad f wrt x`), but it cannot be materialized into memory until it is evaluated at a concrete point.
+text The CTE interpreter manipulates `sym` values algebraically:
+row Operation | Symbolic effect
+row `+`, `-`, ``, `/` | Builds an expression DAG (e.g. `x + 1`)
+row `grad[f wrt x]` | Computes the derivative symbolically using the chain rule
+row `@eval[f, x = v, ...]` | Materializes the formula into a runtime expression, or folds to a numeric CTV if the variables are bound
+code expr f: sym = x^2 + 3*x + 1;   // f is a sym graph
+code expr g: sym = grad[f wrt x];   // g = 2*x + 3
+code const result: i64 = @eval[g, x = 2];   // CTE: 2*2 + 3 = 7
+see comptime
+end
+
+concept metaprogramming
+alias @comptime
+alias meta-programming
+book 22.1
+title `@comptime` blocks
+text Compile-time Sigma is spelled with `@`: the keyword is `@comptime`, as in `@comptime { ... }`, `@comptime func` and `@comptime on[...]`. Its built-ins follow suit (`@ast`, `@insert`, `@fields`, `@make_store`, ...), so code that runs or is built at compile time is visible at a glance. The bare word `comptime` is an ordinary name: written where the keyword would stand, it is P038, with the fix.
+text A `@comptime` block is a compile-time execution context. Any Sigma code inside it is executed by the compiler, and its result becomes part of the program:
+code const N: i64 = @comptime {
+code     expr x = 1 + 2 * 3;   // 7
+code     return x;              // result is CTV 7
+code };
+text Rules:
+text - `@comptime` blocks may contain pure, terminating statements, bindings and expressions. A `func` declared inside a block is not implemented in `sigc` 0.1: the declaration is S006 ("This statement is not supported yet", Appendix D.5.5).
+see comptime
+end
+
+concept errors
+alias error model
+alias errors are values
+book 23.2
+title The error model: errors are values
+text Sigma does not use exceptions. Errors are values. Zork provides the language-level protocol for propagating, formatting, and reporting those values. There is no `throw` and no stack unwinding. Every operation that can fail says so in its return type, and every failure path appears in the source.
+text Error handling has three layers, each answering a different question:
+text - `Option[T]` represents absence: a value may or may not be there.
+text - `Result[T, E]` represents success or failure: an operation produced a value or an error.
+text - Zork handles errors that escape normal program control: it formats, locates, and reports them, then terminates or dispatches to a custom handler.
+see result
+see option
+end
+
+concept option
+alias optional
+alias none
+book 23.3
+title Option[T]: absence as a union
+text `Option[T]` is syntax sugar for the nullable union pattern of Section 12.3:
+code func find_user[id: i64] return[Option[User]] {
+code     ...
+code }
+code // exactly equivalent to:
+code func find_user[id: i64] return[User | null] {
+code     ...
+code }
+text Presence and absence are written as plain values; the compiler maintains the union tag:
+text Because `T | null` is a union, everything from Chapter 12 applies: the zero-cost nullable optimization gives pointer options an 8-byte slot with no separate tag byte; scalar options use the offset encoding; and the payload can only be extracted through `match` or `as` (direct payload access is S004, and a tag mismatch in the cast stops at run time with R003). `Option` is provided by `std/option` and expands to the alias `type Option[T] = T | null;`.
+see unions
+see result
+end
+
+concept result
+alias results
+alias t!e
+book 23.4
+title Result[T, E]: errors as tagged unions
+text `Result` is an ordinary enum store with two payload variants, provided generically by `std/result`:
+code store[enum] Result[T, E] {      // variants with payloads: tagged union layout
+code     Ok[T];
+code     Err[E];
+code }
+text Both constructors are ordinary union construction: `Ok[value]` sets the `Ok` tag, `Err[error]` sets the `Err` tag. Nothing is allocated; the layout is the standard tagged union of Chapter 12, sized to the larger of `T` and `E` plus a discriminant.
+text Handling goes through `match`, which must be exhaustive:
+text Exhaustiveness checking turns "someone forgot to handle the error" into a compile-time error rather than a runtime surprise. There is no way to observe the payload of an `Err` without naming it in an arm.
+sub 23.4.1 Error sets
+sub 23.4.2 The `!` type operator
+sub 23.4.3 Inferred error sets
+see errors
+see try
+end
+
+concept try
+alias ?
+alias propagation
+alias error propagation
+book 23.5
+title Error propagation: the `?` operator
+text Writing a `match` at every call site is noisy when the only sensible response to an error is to pass it up. The postfix `?` operator expresses exactly that:
+code func load_config[path: str] return[Result[Config, Error]] {
+code     expr file = open[path]?;
+code     expr data = read[file]?;
+code     return parse[data];
+code }
+text Semantics:
+text - On `Ok[x]`, `expr?` evaluates to `x`.
+text - On `Err[e]`, `expr?` returns `Err[e]` from the enclosing function immediately.
+text - On an `Option[T]`, `?` propagates absence instead: it yields the `T` payload or returns `null`.
+text `?` desugars mechanically to a `match`; nothing else happens. No hidden branches, no cleanup frames, no unwinding.
+text Type requirements. The enclosing function must return a type that can hold the propagated failure:
+sub 23.5.1 Return traces
+see result
+see catch
+end
+
+concept catch
+alias recovery
+book 23.6
+title Recovery: the `catch` operator
+text `?` propagates everything. `match` handles everything. Between them is the common case: recover from some errors, propagate the rest. The postfix `catch` operator expresses exactly that, with the same desugaring discipline as `?`: it expands to a `match`, nothing else happens, and every recovery is visible in the source.
+text Zig's `catch` grabs every error variant or none; it cannot catch one and propagate the rest without falling back to a full `switch`. Sigma's `catch` is selective: you name the variants you recover from, and the compiler verifies that the uncaught ones can propagate.
+sub 23.6.1 The three forms
+sub 23.6.2 Desugaring
+sub 23.6.3 Type requirements
+sub 23.6.4 `catch` on `Option[T]`
+sub 23.6.5 Safe degradation
+sub 23.6.6 The error-handling ladder
+see try
+end
+
+concept errdefer
+alias cleanup
+book 23.7
+title Cleanup on error: `errdefer`
+text `?` and `catch` propagate errors, but they do not clean up resources acquired before the failure. Writing cleanup code on every error path is noisy and error-prone: a resource acquired at line 5 needs freeing on the error exits at lines 8, 12, and 15. `errdefer` declares cleanup once, at the point of acquisition, and the compiler runs it on any error exit from the enclosing scope.
+code func process[alloc: mem, path: str] return[Result[Data, Error]] {
+code     expr buf = alloc.malloc[4096]?;          // propagate allocation failure
+code     errdefer alloc.free[buf];            // cleanup on any error exit
+code 
+code     expr file = fs::open[path, fs::O_RDONLY]?;  // propagate open failure (errdefer fires)
+code     errdefer fs::close[file];
+code 
+code     expr data = fs::read_all[file]?;           // propagate read failure (errdefer fires)
+code     return Ok[process_data[buf, data]];
+code     // success: errdefer does NOT fire; resources are owned by the caller
+code }
+text Semantics:
+text - `errdefer` registers a cleanup action at the point it appears.
+text - The action runs when the enclosing scope exits via an error path: `?` propagation, selective `catch` propagation, or an explicit `return Err[...]`.
+text - The action does not run on a successful return, a `break`, or a non-error `return Ok[...]`. Cleanup on all exits is a separate feature (below).
+sub 23.7.1 `errdefer` with `catch`
+sub 23.7.2 `defer` — cleanup on all exits
+sub 23.7.3 `onerror` — context on the way out
+see errors
+end
+
+concept panic
+alias panics
+alias require
+book 23.9
+title panic and custom handlers
+text For unrecoverable failure Sigma provides controlled panic:
+code panic["config directory missing"];
+text - `panic[msg]` renders `msg` through the Zork runtime renderer (R012), then terminates with exit code 1.
+text - Control never resumes at the panic site: the optimizer treats execution after `panic` as unreachable.
+text - `halt` remains the raw abort: immediate exit code 1, no diagnostic.
+text - Freestanding environments may replace the default panic path entirely (below); the compiler emits calls through the replaceable symbol.
+text Applications can replace the default boundary behavior with their own handler:
+see halt
+end
+
+concept zork
+alias diagnostics
+alias zork protocol
+book 23.1
+title Overview of Zork
+text Zork is Sigma's diagnostic system. It consumes structured context from every compiler phase and produces deterministic English diagnostics using a grammar-driven template engine.
+text The engine is data-driven: a word lexicon, per-code templates and grammar rules compose each message from the error kind and the context the phase supplies. The same registry serves the compiler, the runtime and the separate tools, so a code's wording and `= why:` / `= fix:` rows have one source.
+see at-zork
+end
+
+concept at-zork
+alias @zork
+alias std::zork
+book 23.21
+title Zork in the language: `@zork` and `std::zork`
+text Zork is not only the compiler's: a library describes its own mistakes with the same codes, explanations and banners, and a program reports through the same layout at run time.
+sub 23.21.1 Declarations
+sub 23.21.2 Raising a diagnostic at compile time
+sub 23.21.3 `std::zork` at run time
+sub 23.21.4 The built-in codes are declarations too
+sub 23.21.5 sigdecl: declarations in English
+see zork
+see decl
+end
+
+concept decl
+alias @decl
+alias english declarations
+book 23.22
+title `@decl`: declarations in English
+text `@decl` writes declarations in the English of Section 23.21.5. A block holds sentences, each ending in a full stop:
+code @decl {
+code     Point is a store with 2 fields, x (a 64-bit float) and y (a 64-bit float).
+code     Bytes is another name for an owned mutable slice of bytes.
+code     LIMIT is a constant: a signed 64-bit integer equal to 3, known at compile time.
+code     area is a function that takes w (a signed 64-bit integer) and h (a signed
+code         64-bit integer), and returns a signed 64-bit integer.
+code }
+code 
+code func area[w: i64, h: i64] return[i64] {
+code     return w * h;
+code }
+text A sentence about a store, a type alias, a constant or a binding is that declaration. It is checked like any other declaration, and its errors point at the sentence. A sentence about a function is a spec, not a function. The module must define the function (S113 when it does not), and the signature must say the same thing (S112 when it does not). Visibility is not part of a spec. `@decl "..."` before a declaration is the spec of that declaration, and its name can be left out:
+sub 23.22.1 Adjectives
+sub 23.22.2 Preconditions
+sub 23.22.3 Phrases and scenarios
+sub 23.22.4 Words
+see at-zork
+end
+
+concept ffi
+alias c abi
+alias foreign
+alias c interop
+book 26.1
+title Core principle: ABI compatibility
+text Sigma follows the system-native C ABI:
+row Architecture | ABI
+row x86-64 Linux | System V AMD64
+row AArch64 Linux | AAPCS64
+row RISC-V 64 Linux | RISC-V LP64D
+row macOS x86-64 | System V (Darwin variant)
+row macOS AArch64 | AAPCS64 (Apple variant)
+text The calling convention, parameter and return registers, stack layout, and alignment exactly match what a C compiler (GCC or Clang) would emit for `extern "C"` functions.
+see unsafe
+end
+
+concept builds
+alias build.sig
+alias sigma.toml
+alias build
+book 24.1
+title Overview
+row File at the project root | Role
+row `SIGMA.toml` | Marks the project root; mode, default target and optimization, cache limits, pointers to tool rules (Section 24.2)
+row `build.sig` | The build program: targets, steps and tasks (Sections 24.3–24.8)
+row `build.sigs` | A build script instead of a build program: `sigc build` runs it as `sigc run` would (Section 24.3)
+row `tests.sig` / `test.sig` | The project's test program for `sigc test` (Section 27.2)
+row `NAME.sig` / `NAME.sigs` | The program `sigc NAME` runs (Section 24.6.2)
+row `nit.rules`, `fmt.rules` | Settings for `sigc nit` and `sigc fmt` (Sections 24.2, 27.12, 27.13)
+row `.sigma-cache/` | Build runners, compiled modules, tool results (Section 24.10)
+see interfaces
+end
+
+concept sigil
+alias sigIL
+alias intermediate language
+book 29.1
+title The sigIL type system
+text All values in sigIL have a concrete type. Types are structural, except for named types.
+sub 29.1.1 Primitive types
+sub 29.1.2 Pointer types
+sub 29.1.3 Aggregate types
+sub 29.1.3a Vector and mask types
+sub 29.1.4 Function types
+see builds
+end
+
+concept explain
+alias doc
+alias documentation
+alias doc comments
+alias doc comment
+alias sig doc
+alias sigc doc
+alias sig explain
+alias sigc explain
+book 27.15
+title Explaining and documenting (`sigc explain`, `sigc doc`)
+text Zork's grammar engine (Section 23.14) does not only explain errors. The same lexicon, morphology and sentence rules that write a diagnostic's `= why:` row describe a declaration in English, from what the parser read:
+text `--md` writes Markdown instead of terminal text, and `--all` keeps a file's private declarations. For a declaration the explanation is its signature, the comment above it as written, and a paragraph:
+code pre[n > 0 && n <= len[out]]
+code post[result >= 0 && result <= n]
+code @profile[no_alloc, no_panic]
+code export func fill[n: i64, out: noescape mut slice[u8], r: inout Ring] return[i64] { ... }
+see zork
+see export
+end
+

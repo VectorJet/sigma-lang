@@ -1,0 +1,313 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/book_semantic.sigs [--check|--update] [--show-failures]
+ * — the book's code blocks through the semantic checker (book 32.4).
+ *
+ * tools/compiler-tools/book_corpus.sigs only parses each ```sigma block; this
+ * gate runs `build/sigc -S --fragment` on the same blocks, so a chapter that
+ * drifts from the compiler fails CI. Most blocks are excerpts that depend on
+ * earlier code, and some are deliberate error examples, so the gate compares
+ * against a baseline instead of demanding silence:
+ *
+ *   tools/compiler-tools/book_semantic_baseline.txt   <key> <code>
+ *
+ * <key> is the part and an FNV-1a hash of the block (so reordering the book
+ * does not churn the file), <code> the diagnostic the block is expected to
+ * report (the first error[...] tag, or "internal" when the compiler prints no
+ * Zork diagnostic). A block that starts passing, changes its code, or fails
+ * for the first time is a mismatch. A crash (signal) is never baselined.
+ *
+ * `--update` rewrites the baseline from the current tree; run it after
+ * deliberately changing a sample, and review the diff.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+const BASELINE: str = "tools/compiler-tools/book_semantic_baseline.txt";
+const OUTDIR: str   = "build/book-sem";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func word_or_dot[c: u8] return[bool] {
+    return strings::is_alnum[c] || c == 95 || c == 46;
+}
+
+// every standalone "..." (no word character or '.' on either side) as _elided_,
+// exactly as book_corpus.sigs does, so the two gates see the same text
+func elide[t: str] return[own str!_] {
+    mut b  = text::builder_new[heap::default_allocator[]];
+    mut i  = 0;
+    expr n = slen[t];
+    limit[i < n] {
+        if[i + 3 <= n && t[i] == 46 && t[i + 1] == 46 && t[i + 2] == 46
+            && (i == 0 || !word_or_dot[t[i - 1]]) && (i + 3 == n || !word_or_dot[t[i + 3]])] {
+            b.append["_elided_"]?;
+            set i += 3;
+            continue;
+        };
+        b.append[t[i until i + 1] as str]?;
+        set i += 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// djb2 of the block text, kept under 2^31 so the running multiply cannot
+// overflow; it prints as a plain decimal in the baseline
+func block_hash[s: str] return[i64] {
+    mut v: i64 = 5381;
+    over[i = 0 until slen[s]] {
+        set v = ((v * 33) + (s[i] as i64)) & 2147483647;
+    };
+    return v;
+}
+
+func key_of[part: str, body: str] return[own str!_] {
+    expr hs = script::pad_num[block_hash[body], 0]?;
+    return Ok[text::join[[part, "_", hs[..]], ""]?];
+}
+
+mut update = false;
+mut show   = false;
+mut ai     = 0;
+limit[ai < script::arg_count[]][ai += 1] {
+    expr a = script::arg[ai];
+    if[strings::equal[a, "--update"]] {
+        set update = true;
+    } elif[strings::equal[a, "--check"]] {
+        // the default
+    } elif[strings::equal[a, "--show-failures"]] {
+        set show = true;
+    } else {
+        expr msg = cat[["book_semantic: unknown argument ", a, "\n"]]?;
+        io::eprint[[msg]];
+        return 2;
+    };
+}
+
+script::run[["rm", "-rf", OUTDIR]]?;
+script::run[["mkdir", "-p", OUTDIR]]?;
+expr outp = cat[[OUTDIR, "/out.sigil"]]?;
+
+mut code_re = regex::compile["error\\[([A-Z]\\d{3})\\]", 0]?;
+mut m       = regex::captures_new[];
+// key -> the code the baseline expects
+mut expect    = script::table_new[];
+mut have_base = false;
+if[script::exists[BASELINE]] {
+    expr bt = script::read[BASELINE]?;
+    expr b  = bt[..];
+    mut at  = 0;
+    limit[at < slen[b]] {
+        expr e    = script::line_end[b, at];
+        expr line = strings::trim[b[at until e] as str];
+        set at    = e + 1;
+        if[slen[line] == 0 || strings::starts_with[line, "#"]] {
+            continue;
+        };
+        expr sp = strings::find_byte[line, 32];
+        if[sp <= 0] {
+            continue;
+        };
+        expr k = line[0 until sp] as str;
+        expr c = strings::trim[line[sp + 1 until slen[line]] as str];
+        expect.put[k, c]?;
+        set have_base = true;
+    };
+}
+
+mut seen = script::table_new[];
+// base key -> occurrences so far: two identical blocks are two cases
+mut counts  = script::table_new[];
+mut fresh   = text::builder_new[heap::default_allocator[]];
+mut crashes = text::builder_new[heap::default_allocator[]];
+mut nblocks = 0;
+mut nfail   = 0;
+mut nknown  = 0;
+mut nnew    = 0;
+mut ncrash  = 0;
+
+expr parts = script::glob["docs/book/parts/*.md"]?;
+expr ps    = parts[..];
+mut pp     = 0;
+limit[pp < slen[ps]] {
+    expr pe    = script::line_end[ps, pp];
+    expr path  = ps[pp until pe] as str;
+    set pp     = pe + 1;
+    expr base  = script::basename[path];
+    expr part  = base[0 until slen[base] - 3] as str;
+    expr src   = script::read[path]?;
+    expr s     = src[..];
+    mut inside = false;
+    mut buf    = text::builder_new[heap::default_allocator[]];
+    mut start  = 0;
+    mut n      = 0;
+    mut ln     = 1;
+    mut at     = 0;
+    limit[at < slen[s]][ln += 1] {
+        expr e    = script::line_end[s, at];
+        expr line = s[at until e] as str;
+        set at    = e + 1;
+        expr st   = strings::trim[line];
+        if[!inside && strings::starts_with[st, "```sigma"]] {
+            set inside = true;
+            buf.clear[];
+            set start = ln;
+        } elif[inside && strings::starts_with[st, "```"]] {
+            set inside = false;
+            set n += 1;
+            expr txt  = buf.to_owned[]?;
+            expr body = elide[txt[..]]?;
+            expr nm   = script::pad_num[n, 2]?;
+            expr name = cat[[part, "_", nm[..]]]?;
+            expr fp   = cat[[OUTDIR, "/", name[..], ".sig"]]?;
+            script::write[fp[..], body[..]]?;
+            set nblocks += 1;
+            expr errp = cat[[fp[..], ".err"]]?;
+            mut c     = cmd::new[];
+            c.args_from[["build/sigc", "-S", "--fragment", fp[..], "-o", outp[..]]];
+            c.stdout["/dev/null"];
+            c.stderr[errp[..]];
+            expr rc = c.status[]?;
+            if[rc == 0] {
+                continue;
+            };
+            set nfail += 1;
+            expr et       = script::read[errp[..]]?;
+            mut code: str = "internal";
+            if[code_re.search[et[..], 0, m]] {
+                set code = code_re.group[et[..], m, 1];
+            };
+            expr k0 = key_of[part, body[..]]?;
+            // two identical blocks in one chapter are two cases: number the
+            // occurrences, so a copy-pasted broken sample cannot hide
+            mut cnt: i64 = 0;
+            if[counts.has[k0[..]]] {
+                set cnt = strings::parse_i64[counts.get[k0[..]]]?;
+            };
+            set cnt += 1;
+            expr cs  = script::pad_num[cnt, 0]?;
+            expr key = cat[[k0[..], "x", cs[..]]]?;
+            counts.put[k0[..], cs[..]]?;
+            seen.put[key[..], code]?;
+            expr sl = script::pad_num[start, 0]?;
+            if[rc >= 128] {
+                set ncrash += 1;
+                expr f = cat[["  crash    ", name[..], " (", part, ".md:", sl[..], ")\n"]]?;
+                crashes.append[f[..]]?;
+                continue;
+            };
+            if[expect.has[key[..]]] {
+                expr want = expect.get[key[..]];
+                if[strings::equal[want, code[..]]] {
+                    set nknown += 1;
+                    continue;
+                };
+                set nnew += 1;
+                expr f = cat[["  changed  ", name[..], ": expected ", want, ", got ", code[..], "\n"]]?;
+                fresh.append[f[..]]?;
+                continue;
+            };
+            set nnew += 1;
+            expr f = cat[["  new      ", name[..], " (", part, ".md:", sl[..], ") ", code[..], "\n"]]?;
+            fresh.append[f[..]]?;
+        } elif[inside] {
+            buf.append[line]?;
+            buf.append["\n"]?;
+        };
+    };
+}
+
+// baseline entries that no longer fail: the sample now passes (or moved on)
+mut stale  = text::builder_new[heap::default_allocator[]];
+mut nstale = 0;
+if[have_base] {
+    over[i = 0 until expect.count[]] {
+        expr k = expect.key_at[i];
+        if[!seen.has[k]] {
+            set nstale += 1;
+            expr f = cat[["  passed   ", k, " (drop it from the baseline)\n"]]?;
+            stale.append[f[..]]?;
+        };
+    };
+}
+
+mut lines = text::builder_new[heap::default_allocator[]];
+over[i = 0 until seen.count[]] {
+    expr k = seen.key_at[i];
+    lines.append[k]?;
+    lines.append[" "]?;
+    lines.append[seen.get[k]]?;
+    lines.append["\n"]?;
+};
+
+expr lt = lines.to_owned[]?;
+expr ls = script::sort_lines[lt[..]]?;
+
+if[update] {
+    expr body = cat[[
+        "# book_semantic: the blocks `build/sigc -S --fragment` rejects today;\n",
+        "# <part>_<block hash> <first diagnostic>, or 'internal' when none is printed.\n",
+        "# Regenerate with: sigc run tools/compiler-tools/book_semantic.sigs --update\n",
+        ls[..],
+    ]]?;
+    script::write[BASELINE, body[..]]?;
+    expr cnt = script::pad_num[seen.count[], 0]?;
+    expr msg = cat[["wrote ", BASELINE, " (", cnt[..], " entries)\n"]]?;
+    io::print[msg];
+    return 0;
+};
+
+expr nn = script::pad_num[nblocks, 0]?;
+expr nf = script::pad_num[nfail, 0]?;
+expr nk = script::pad_num[nknown, 0]?;
+expr nx = script::pad_num[nnew, 0]?;
+expr ns = script::pad_num[nstale, 0]?;
+expr nc = script::pad_num[ncrash, 0]?;
+expr summary = cat[[
+    "book semantic: ",
+    nn[..],
+    " blocks, ",
+    nf[..],
+    " rejected (",
+    nk[..],
+    " expected, ",
+    nx[..],
+    " new, ",
+    ns[..],
+    " stale, ",
+    nc[..],
+    " crashes)\n",
+]]?;
+io::print[summary];
+if[show || nnew > 0 || nstale > 0 || ncrash > 0] {
+    expr ft = fresh.to_owned[]?;
+    io::print[ft[..]];
+    expr stt = stale.to_owned[]?;
+    io::print[stt[..]];
+    expr ct = crashes.to_owned[]?;
+    io::print[ct[..]];
+};
+
+if[!have_base] {
+    expr msg = cat[["book_semantic: no baseline at ", BASELINE, "; run with --update\n"]]?;
+    io::eprint[[msg]];
+    return 1;
+};
+
+if[nnew > 0 || nstale > 0 || ncrash > 0] {
+    return 1;
+};
+
+return 0;

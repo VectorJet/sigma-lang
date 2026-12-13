@@ -1,0 +1,7 @@
+// A helper module's imports count: it cannot do what the script may not.
+// expect-error: S115
+caps[fs];
+use[std::io];
+use[tests::integration::frontend::mods::netty];
+
+io::print["x\n"];

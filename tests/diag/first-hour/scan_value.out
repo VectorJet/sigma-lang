@@ -1,0 +1,12 @@
+[Zork][Semantic] error[S006]: io::scan needs a variable to read into
+ --> tests/diag/first-hour/scan_value.sig:7:14
+   |
+ 7 |     io::scan[42];
+   |              ^
+   |
+   = why:  io::scan stores what it reads, so each argument must be something
+           that can be assigned: a mut variable, a field, or an array element.
+   = fix:  Pass a mut variable, e.g. `mut x: i64 = 0;` then `io::scan[x];`.
+   = try:  mut buf: i64 = 0;
+           io::scan[buf];
+   = book: 25.5.2

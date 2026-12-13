@@ -1,0 +1,35 @@
+// Tagged unions (PLAN M4, book 12/23.4/29.1.x): `union { T1, T2, ... }`
+// is a u64 tag at byte 0 plus a payload region sized for the largest
+// variant. The tag is accessed as an i64 through the union pointer;
+// `field ptr(@U) %p, i64 i` yields variant i's payload address; and
+// `chk union @U ptr(@U) %p, i64 %tag` panics via __panic_union (R003)
+// when the stored discriminant does not match.
+//
+// set() stores variant 1 with payload 42; get() checks the tag and
+// loads the payload -> exit 42.
+type @Res = union { char, i64 };
+
+pub func void @set(ptr(@Res) %r, i64 %v) {
+@entry:
+    %tagp = bitcast ptr(@Res) %r to ptr(i64)
+    store i64 1, ptr(i64) %tagp
+    %pay = field ptr(@Res) %r, i64 1
+    store i64 %v, ptr(i64) %pay
+    ret void
+}
+
+pub func i64 @get(ptr(@Res) %r) {
+@entry:
+    chk union ptr(@Res) %r, i64 1
+    %pay = field ptr(@Res) %r, i64 1
+    %v = load i64, ptr(i64) %pay
+    ret i64 %v
+}
+
+pub func i64 @main() {
+@entry:
+    %r = alloca @Res
+    call void @set(ptr(@Res) %r, i64 42)
+    %x = call i64 @get(ptr(@Res) %r)
+    ret i64 %x
+}

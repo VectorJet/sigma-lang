@@ -1,0 +1,70 @@
+// Portable low-level operations (book 29.10): atomic compare_exchange,
+// barrier memory, syscall by name, and trap (on a path never taken).
+// Exit 0 = every check passed, else the failing check's number.
+data @cell = { i64 5 }
+data @word = { i32 7 }
+data @msg = { b 0 }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @cell
+    %old = atomic compare_exchange i64 %p, 5, 9
+    %old2 = atomic compare_exchange i64 %p, 5, 11
+    barrier memory
+    %v = load i64, ptr(i64) %p
+    %q = addr @word
+    %o3 = atomic compare_exchange i32 %q, 7, -1
+    %w2 = load i32, ptr(i32) %q
+    %o4 = atomic compare_exchange u32 %q, 4294967295, 3
+    %w3 = load i32, ptr(i32) %q
+    %m = addr @msg
+    %n = syscall write, i64 1, ptr(u8) %m, i64 0
+    %pid = syscall getpid
+    syscall getpid
+    %b1 = cne i64 %old, 5
+    jnz %b1, @f1, @c2
+@c2:
+    %b2 = cne i64 %old2, 9
+    jnz %b2, @f2, @c3
+@c3:
+    %b3 = cne i64 %v, 9
+    jnz %b3, @f3, @c4
+@c4:
+    %b4 = cne i32 %o3, 7
+    jnz %b4, @f4, @c5
+@c5:
+    %b5 = cne i32 %w2, -1
+    jnz %b5, @f5, @c6
+@c6:
+    %b6 = cne u32 %o4, 4294967295
+    jnz %b6, @f6, @c7
+@c7:
+    %b7 = cne i32 %w3, 3
+    jnz %b7, @f7, @c8
+@c8:
+    %b8 = cne i64 %n, 0
+    jnz %b8, @f8, @c9
+@c9:
+    %never = ceq i64 %pid, 0
+    jnz %never, @boom, @done
+@boom:
+    trap
+@done:
+    ret i64 0
+@f1:
+    ret i64 1
+@f2:
+    ret i64 2
+@f3:
+    ret i64 3
+@f4:
+    ret i64 4
+@f5:
+    ret i64 5
+@f6:
+    ret i64 6
+@f7:
+    ret i64 7
+@f8:
+    ret i64 8
+}

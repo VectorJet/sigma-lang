@@ -1,0 +1,17 @@
+// arm64 and amd64 fuse s = b - c with the borrow test b < c into one
+// subs/sub + carry flag. Matched by register after allocation, s < c
+// (s in b's register) looked the same and was fused too: b = 2, c = 63
+// gave s < c true (docs/security/AUDIT.md). Exit 42.
+data @g = { i64 2 }
+
+pub func i32 @main() {
+@entry:
+    %p = addr @g
+    %b = load i64, ptr(i64) %p
+    %c = zext i32 63 to i64
+    %s = sub i64 %b, %c
+    %lt = cult i64 %s, %c
+    %r = zext bool %lt to i32
+    %t = add i32 %r, 42
+    ret i32 %t
+}

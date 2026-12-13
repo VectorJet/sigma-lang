@@ -1,0 +1,1 @@
+../../../tree-sitter-sigma/queries/indents.scm

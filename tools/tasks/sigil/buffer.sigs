@@ -1,0 +1,56 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/buffer.sigs — 8KB buffered emission (book 30.6): the
+ * backend writes through an 8192-byte buffer and records its write() count
+ * in a trailing comment; a 20000-statement function must take a handful of
+ * writes and still run correctly.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing 8KB buffered emission (book 30.6)"];
+mut b = text::builder_new[heap::default_allocator[]];
+b.append["pub func i64 @main(i64 %x) {\n@entry:\n\t%t0 = add i64 %x, 1\n"]?;
+over[i = 1 until 20000] {
+    expr a = script::pad_num[i, 0]?;
+    expr p = script::pad_num[i - 1, 0]?;
+    expr k = script::pad_num[i + 1, 0]?;
+    b.append["\t%t"]?;
+    b.append[a[..]]?;
+    b.append[" = add i64 %t"]?;
+    b.append[p[..]]?;
+    b.append[", "]?;
+    b.append[k[..]]?;
+    b.append["\n"]?;
+};
+
+b.append["\tret i64 %t19999\n}\n"]?;
+expr src = b.to_owned[]?;
+script::write["build/test_buffer.sigil", src[..]]?;
+sigil::emit[["-O0", "-t", "arm64", "build/test_buffer.sigil"], "build/test_buffer.s"]?;
+expr s  = script::read["build/test_buffer.s"]?;
+expr at = strings::find[s[..], "buffered emission: "];
+check::ok[at >= 0, "no buffering stats"]?;
+mut e = at + 19;
+limit[e < strings::len[s[..]] && s[e] >= 48 && s[e] <= 57][e += 1] {};
+expr writes = strings::parse_i64[s[at + 19 until e] as str]?;
+expr bytes  = strings::len[s[..]];
+// glibc hands the cookie one write per full buffer; musl two (what the
+// buffer held, then the new data), so allow twice that
+expr max = 2 * ((bytes + 8191) / 8192) + 2;
+if[writes > max] {
+    io::print[f"FAIL: {writes} writes for {bytes} bytes (8KB buffer -> max {max})\n"];
+    return 1;
+};
+
+io::print[f"OK: 20000 statements emitted in {writes} writes ({bytes} bytes, 8KB buffer, max {max})\n"];
+sigil::link["arm64", ["build/test_buffer.s"], "build/test_buffer", sigil::LIBC]?;
+sigil::expect_exit["arm64", ["build/test_buffer", "a", "b", "c"], 20, "buffered output corrupt"]?;
+io::print["OK: 8KB buffered emission (book 30.6)\n"];

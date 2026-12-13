@@ -1,0 +1,17 @@
+// An explicit phi may not claim ptr(i32) when one incoming SSA value is
+// actually ptr(u32).
+func i1 @main() {
+@entry:
+    %cond = copy i1 1
+    jnz %cond, @left, @right
+@left:
+    %a = alloca i32
+    jmp @join
+@right:
+    %b = alloca u32
+    jmp @join
+@join:
+    %p = phi ptr(i32) @left %a, @right %b
+    %is_null = ceq ptr(i32) %p, null
+    ret i1 %is_null
+}

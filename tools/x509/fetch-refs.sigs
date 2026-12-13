@@ -1,0 +1,44 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/x509/fetch-refs.sigs — download the conformance data std::crypto::x509
+ * and std::text::idna are checked against (all gitignored):
+ *
+ *   build/external/pkits    NIST PKITS certificates and CRLs (public domain)
+ *   build/external/unicode  Unicode 16.0.0 UCD files and IdnaTestV2.txt; also the
+ *                 inputs of tools/unicode/genidna.sigs
+ *
+ * Re-running skips what is already there. Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::collections::text];
+
+const PKITS_URL: str = "https://csrc.nist.gov/CSRC/media/Projects/PKI-Testing/documents/PKITS_data.zip";
+
+if[!script::is_dir["build/external/pkits/certs"]] {
+    script::run[["mkdir", "-p", "build/external/pkits"]]?;
+    script::run[["curl", "-sfL", "-o", "build/external/pkits/PKITS_data.zip", PKITS_URL]]?;
+    script::run[["unzip", "-q", "-o", "build/external/pkits/PKITS_data.zip", "-d", "build/external/pkits"]]?;
+};
+
+script::run[["mkdir", "-p", "build/external/unicode"]]?;
+expr files: array[str, 7] = [
+    "idna/16.0.0/IdnaMappingTable.txt",
+    "idna/16.0.0/IdnaTestV2.txt",
+    "16.0.0/ucd/UnicodeData.txt",
+    "16.0.0/ucd/CompositionExclusions.txt",
+    "16.0.0/ucd/DerivedNormalizationProps.txt",
+    "16.0.0/ucd/extracted/DerivedJoiningType.txt",
+    "16.0.0/ucd/extracted/DerivedBidiClass.txt",
+];
+over[i = 0 until 7] {
+    expr f    = files[i];
+    expr base = text::join[["build/external/unicode/", script::basename[f]], ""]?;
+    if[!script::exists[base[..]]] {
+        expr url = text::join[["https://www.unicode.org/Public/", f], ""]?;
+        script::run[["curl", "-sfL", "-o", base[..], url[..]]]?;
+    };
+};
+
+io::print["build/external/pkits and build/external/unicode ready\n"];

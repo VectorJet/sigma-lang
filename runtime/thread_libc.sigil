@@ -1,0 +1,115 @@
+// Thread start when the C library is linked (book 25.5.8, 26.8): the C
+// library owns the thread pointer and every thread's TLS (ours included),
+// so std's threads must be its threads. platform::linux::thread::start
+// calls __sigma_thread_libc_start instead of cloning.
+//
+// The caller's block keeps the protocol of the clone path: its first word
+// (32 bits) is the exit word, the thread id while the thread runs, cleared
+// with a futex wake when it ends. Words 1-4 hold the code, the environment,
+// the pthread_t and the thread id (kept after the exit word is cleared). The thread runs on the block itself (pthread_attr_
+// setstack: from the 64th byte to the top, where the C library puts its
+// thread descriptor and TLS), so the block is the thread's whole memory, as
+// on the clone path. The thread is joined, not detached: a joiner frees the
+// block only after __sigma_thread_libc_join, once the C library is done
+// with that stack (the exit word turning 0 is earlier than that).
+pub func i64 @__sigma_thread_libc() {
+@entry:
+    ret i64 1
+}
+
+// start code(env); the new thread's id, or -errno
+pub func i64 @__sigma_thread_libc_start(i64 %low, i64 %size, ptr(void) %code, ptr(void) %env) {
+@entry:
+    %attr = alloca [i64 x 16]
+    %w = bitcast i64 %low to ptr(u32)
+    %a8 = add i64 %low, 8
+    %p8 = bitcast i64 %a8 to ptr(ptr(void))
+    store ptr(void) %code, ptr(ptr(void)) %p8
+    %a16 = add i64 %low, 16
+    %p16 = bitcast i64 %a16 to ptr(ptr(void))
+    store ptr(void) %env, ptr(ptr(void)) %p16
+    // 0x7fffffff until the thread stores its id (no Linux tid is that large)
+    store u32 2147483647, ptr(u32) %w
+    barrier memory
+    %a24 = add i64 %low, 24
+    %pt = bitcast i64 %a24 to ptr(i64)
+    %fn = addr @rt_pthread_entry
+    %arg = bitcast i64 %low to ptr(void)
+    %ap = bitcast ptr([i64 x 16]) %attr to ptr(void)
+    %ai = call i32 @pthread_attr_init(ptr(void) %ap)
+    %sa = add i64 %low, 64
+    %ssz = sub i64 %size, 64
+    %sap = bitcast i64 %sa to ptr(void)
+    %ss = call i32 @pthread_attr_setstack(ptr(void) %ap, ptr(void) %sap, i64 %ssz)
+    %rc = call i32 @pthread_create(ptr(i64) %pt, ptr(void) %ap, ptr(u8) %fn, ptr(void) %arg)
+    %ad = call i32 @pthread_attr_destroy(ptr(void) %ap)
+    %ok = ceq i32 %rc, 0
+    jnz %ok, @started, @failed
+@failed:
+    store u32 0, ptr(u32) %w
+    %rc64 = sext i32 %rc to i64
+    %neg = sub i64 0, %rc64
+    ret i64 %neg
+@started:
+    jmp @wait
+@wait:
+    barrier memory
+    %v = load u32, ptr(u32) %w
+    %pending = ceq u32 %v, 2147483647
+    jnz %pending, @sleep, @done
+@sleep:
+    // FUTEX_WAIT_PRIVATE while the word still holds the placeholder
+    %r = syscall futex, ptr(u32) %w, i64 128, i64 2147483647, i64 0, i64 0, i64 0
+    jmp @wait
+@done:
+    // the id the thread published (the exit word may already be 0 again
+    // when the thread was quick to finish)
+    %a32 = add i64 %low, 32
+    %ip = bitcast i64 %a32 to ptr(i64)
+    %tid = load i64, ptr(i64) %ip
+    ret i64 %tid
+}
+
+// the pthread start routine: publish the id, run the entry, then clear the
+// exit word and wake its waiters as CLONE_CHILD_CLEARTID would
+func ptr(void) @rt_pthread_entry(ptr(void) %arg) {
+@entry:
+    %low = bitcast ptr(void) %arg to i64
+    %w = bitcast i64 %low to ptr(u32)
+    %tid = syscall gettid
+    %t32 = trunc i64 %tid to u32
+    %a32 = add i64 %low, 32
+    %ip = bitcast i64 %a32 to ptr(i64)
+    store i64 %tid, ptr(i64) %ip
+    barrier memory
+    store u32 %t32, ptr(u32) %w
+    barrier memory
+    %r1 = syscall futex, ptr(u32) %w, i64 129, i64 2147483647, i64 0, i64 0, i64 0
+    %a8 = add i64 %low, 8
+    %p8 = bitcast i64 %a8 to ptr(ptr(void))
+    %code = load ptr(void), ptr(ptr(void)) %p8
+    %a16 = add i64 %low, 16
+    %p16 = bitcast i64 %a16 to ptr(ptr(void))
+    %env = load ptr(void), ptr(ptr(void)) %p16
+    %cf = bitcast ptr(void) %code to ptr(func)
+    call void ptr(func) %cf(env ptr(void) %env)
+    barrier memory
+    store u32 0, ptr(u32) %w
+    barrier memory
+    // FUTEX_WAKE_PRIVATE: the joiner may free the block once it sees 0, so
+    // nothing here touches it afterwards (a wake on unmapped memory fails
+    // harmlessly)
+    %r2 = syscall futex, ptr(u32) %w, i64 129, i64 2147483647, i64 0, i64 0, i64 0
+    ret ptr(void) 0
+}
+
+// wait until the thread started on the block at low has ended, the C
+// library included: after this the block (its stack) may be freed
+pub func void @__sigma_thread_libc_join(i64 %low) {
+@entry:
+    %a24 = add i64 %low, 24
+    %pt = bitcast i64 %a24 to ptr(i64)
+    %h = load i64, ptr(i64) %pt
+    %r = call i32 @pthread_join(i64 %h, ptr(void) 0)
+    ret void
+}

@@ -1,0 +1,228 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/vatest.sigs — print a variadic-call ABI test (the shape
+ * of test/vararg2.ssa): QBE functions with fixed int/double arguments and a
+ * format, which print their varargs with vaarg (qbeprint) or hand the
+ * va_list to C's vprintf (qbecall), a C driver calling each with random
+ * arguments, and the output expected. Python's random.seed(42) stream.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[tools::lib::pyrandom];
+
+func n[v: i64] return[own str!_] {
+    return Ok[script::pad_num[v, 0]?];
+}
+
+// "%.4g" of v (|v| < 10^4)
+func g4[v: f64] return[own str!_] {
+    if[v == 0.0] {
+        return Ok[text::concat["0", ""]?];
+    };
+    mut neg = v < 0.0;
+    mut a   = v;
+    if[neg] {
+        set a = 0.0 - v;
+    };
+    // the decimal exponent
+    mut e = 0;
+    mut s = a;
+    limit[s >= 10.0][e += 1] {
+        set s = s / 10.0;
+    };
+    limit[s < 1.0][e -= 1] {
+        set s = s * 10.0;
+    };
+    // 4 significant digits: an integer m and dec decimals
+    mut dec   = 3 - e;
+    mut scale = 1.0;
+    over[i = 0 until dec] {
+        set scale = scale * 10.0;
+    };
+    mut m = (a * scale + 0.5) as[truncate, i64];
+    if[m >= 10000 && dec > 0] {
+        set dec -= 1;
+        set m = (m + 5) / 10;
+    };
+    mut ds = script::pad_num[m, dec + 1]?;
+    mut b  = text::builder_new[heap::default_allocator[]];
+    if[neg && m != 0] {
+        b.append["-"]?;
+    };
+    expr l = strings::len[ds[..]];
+    b.append[ds[0 until l - dec] as str]?;
+    // the fraction without its trailing zeros
+    mut fe = l;
+    limit[fe > l - dec && ds[fe - 1] == 48][fe -= 1] {};
+    if[fe > l - dec] {
+        b.append["."]?;
+        b.append[ds[l - dec until fe] as str]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// a random int in -10..10, or a double in -10..10 as %.4g
+func draw[rng: pyrandom::mt, int: bool] return[own str!_] {
+    if[int] {
+        return n[pyrandom::randint[rng, 0 - 10, 10]];
+    };
+    return g4[0.0 - 10.0 + 20.0 * pyrandom::random[rng]];
+}
+
+func mkargs[o: text::builder, k: i64, ty: str, name: str] return[i64!_] {
+    over[i = 0 until k] {
+        o.append[ty]?;
+        o.append[name]?;
+        o.append[n[i]?[..]]?;
+        o.append[", "]?;
+    };
+    return Ok[0];
+}
+
+expr formats = ["d", "g", "dg", "gg", "dddd", "gggg", "dgdg", "ggdd", "ddgg", ""];
+expr gen_i   = [0, 1, 0, 4, 0, 5, 10, 9];
+expr gen_f   = [0, 0, 1, 0, 6, 7, 10, 0];
+expr names   = ["qbeprint", "qbecall"];
+// "%d \0" and "%g \0" as little-endian words
+expr qbeprint = """{
+@start
+	%fmtdbl =l alloc4 4
+	%fmtint =l alloc4 4
+	%emptys =l alloc4 4
+	storew 2122789, %fmtint
+	storew 2123557, %fmtdbl
+	storew 0, %emptys
+	%vp =l alloc8 32
+	%fmt1 =l add 1, %fmt
+	vastart %vp
+@loop
+	%p =l phi @start %fmt1, @casef %p1, @cased %p1
+	%c =w loadsb %p
+	%p1 =l add 3, %p
+	jnz %c, @loop1, @end
+@loop1
+	%isg =w ceqw %c, 103
+	jnz %isg, @casef, @cased
+@casef
+	%dbl =d vaarg %vp
+	%r =w call $printf(l %fmtdbl, ..., d %dbl)
+	jmp @loop
+@cased
+	%int =w vaarg %vp
+	%r =w call $printf(l %fmtint, ..., w %int)
+	jmp @loop
+@end
+	%r =w call $puts(l %emptys)
+	ret
+}
+""";
+expr qbecall = """{
+@start
+	%vp =l alloc8 32
+	vastart %vp
+	%r =w call $print(l %fmt, l %vp)
+	ret
+}
+""";
+mut rng = pyrandom::new[42];
+mut o   = text::builder_new[heap::default_allocator[]];
+// the QBE functions
+over[f = 0 until 8] {
+    mut pb = text::builder_new[heap::default_allocator[]];
+    mkargs[pb, gen_i[f], "w ", "%argw"]?;
+    mkargs[pb, gen_f[f], "d ", "%argd"]?;
+    pb.append["l %fmt, ..."]?;
+    expr params = pb.to_owned[]?;
+    over[k = 0 until 2] {
+        o.append["export function $"]?;
+        o.append[names[k]]?;
+        o.append[n[f]?[..]]?;
+        o.append["("]?;
+        o.append[params[..]]?;
+        o.append[") "]?;
+        o.append[[qbeprint, qbecall][k]]?;
+        o.append["\n"]?;
+    };
+};
+
+// the driver
+o.append["# >>> driver\n# #include <stdarg.h>\n# #include <stdio.h>\n"]?;
+over[f = 0 until 8] {
+    mut pb = text::builder_new[heap::default_allocator[]];
+    mkargs[pb, gen_i[f], "int ", "argw"]?;
+    mkargs[pb, gen_f[f], "double ", "argd"]?;
+    pb.append["char *, ..."]?;
+    expr params = pb.to_owned[]?;
+    over[k = 0 until 2] {
+        o.append["# extern void "]?;
+        o.append[names[k]]?;
+        o.append[n[f]?[..]]?;
+        o.append["("]?;
+        o.append[params[..]]?;
+        o.append[");\n"]?;
+    };
+};
+
+o.append["# int print(char *fmt, va_list *ap) {\n#    return vprintf(fmt, *ap);\n# }\n# int main() {\n"]?;
+mut out = text::builder_new[heap::default_allocator[]];
+over[f = 0 until 8] {
+    expr info = text::join[["# (", n[gen_i[f]]?[..], " int, ", n[gen_f[f]]?[..], " double)"], ""]?;
+    o.append["# \tputs(\""]?;
+    o.append[info[..]]?;
+    o.append["\");\n"]?;
+    out.append["# "]?;
+    out.append[info[..]]?;
+    out.append["\n"]?;
+    over[j = 0 until 10] {
+        expr fmt = formats[j];
+        mut va   = text::builder_new[heap::default_allocator[]];
+        mut ex   = text::builder_new[heap::default_allocator[]];
+        mut fs   = text::builder_new[heap::default_allocator[]];
+        over[c = 0 until strings::len[fmt]] {
+            expr v = draw[rng, fmt[c] == 100]?;
+            if[fmt[c] == 100] {
+                fs.append["%d "]?;
+            } else {
+                fs.append["%g "]?;
+            };
+            va.append[", "]?;
+            va.append[v[..]]?;
+            ex.append[v[..]]?;
+            ex.append[" "]?;
+        };
+        expr vas = va.to_owned[]?;
+        expr exs = ex.to_owned[]?;
+        expr fss = fs.to_owned[]?;
+        mut ab   = text::builder_new[heap::default_allocator[]];
+        over[z = 0 until gen_i[f] + gen_f[f]] {
+            ab.append["0, "]?;
+        };
+        ab.append["\""]?;
+        ab.append[fss[..]]?;
+        ab.append["\\n\""]?;
+        ab.append[vas[..]]?;
+        expr args = ab.to_owned[]?;
+        over[k = 0 until 2] {
+            o.append["# \t"]?;
+            o.append[names[k]]?;
+            o.append[n[f]?[..]]?;
+            o.append["("]?;
+            o.append[args[..]]?;
+            o.append[");\n"]?;
+            out.append["# "]?;
+            out.append[exs[..]]?;
+            out.append["\n"]?;
+        };
+    };
+};
+
+o.append["# }\n# <<<\n\n# >>> output\n"]?;
+expr outs = out.to_owned[]?;
+o.append[outs[..]]?;
+o.append["# <<<\n"]?;
+expr all = o.to_owned[]?;
+io::print[all[..]];

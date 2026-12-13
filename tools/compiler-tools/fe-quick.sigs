@@ -1,0 +1,54 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/fe-quick.sigs [out] — compile the frontend
+ * (sigma/compiler/MODULES) with the current build/sigc, without touching it.
+ * The result (default build/sigc_new) sits beside build/sigil, which a
+ * compiler finds next to itself. The compiler is built for this machine unless
+ * ARCH=amd64|arm64|rv64 names another target: a compiler built for another
+ * machine runs emulated, and that costs far more than it saves. Run from the
+ * repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+mut out: str = "build/sigc_new";
+if[script::arg_count[] > 0] {
+    set out = script::arg[0];
+};
+mut host: str = "amd64";
+expr m = script::output[["uname", "-m"]]?;
+if[strings::starts_with[m[..], "aarch64"] || strings::starts_with[m[..], "arm64"]] {
+    set host = "arm64";
+} elif[strings::starts_with[m[..], "riscv64"]] {
+    set host = "rv64";
+};
+if[strings::len[script::env["ARCH"]] > 0] {
+    set host = script::env["ARCH"];
+};
+// the argv: build/sigc, each module, -L, -t, -O1, -o
+expr mods = script::read["sigma/compiler/MODULES"]?;
+mut argv = text::builder_new[heap::default_allocator[]];
+argv.append["build/sigc\n"]?;
+mut at = 0;
+limit[at < strings::len[mods[..]]] {
+    expr e = script::line_end[mods[..], at];
+    expr name = strings::trim[mods[at until e] as str];
+    if[strings::len[name] > 0] {
+        argv.append[fmt_line["sigma/compiler/", name, ".sig"]?[..]]?;
+    };
+    set at = e + 1;
+};
+argv.append[fmt_line["-L\nsigma/compiler/core\n-t\n", host, "\n-O1\n-o"]?[..]]?;
+argv.append[out]?;
+argv.append["\n"]?;
+expr al = argv.to_owned[]?;
+script::run_lines[al[..]]?;
+io::print[f"built {out}\n"];
+
+func fmt_line[a: str, b: str, c: str] return[own str!_] {
+    return Ok[text::join[[a, b, c, "\n"], ""]?];
+}

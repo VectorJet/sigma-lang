@@ -1,0 +1,90 @@
+// Packed odd-width integers (book 2.2.5.5, decision #4): int<N> takes
+// ceil(N/8) bytes. Neighbouring i24 / u40 / i48 / u56 elements do not
+// clobber each other, data initializers hold, and a { u8, i24, u8 } struct
+// is 5 bytes. Exit 0 = all pass; K = check K.
+type @S = { u8, i24, u8 };
+data @d24 = { i24 -2, i24 8388607 }
+data @d56 = { u56 72057594037927935 }
+pub func i64 @main() {
+@entry:
+    // 1: three adjacent i24 elements
+    %a = alloca i24, i64 3
+    %a8 = bitcast ptr(i24) %a to ptr(u8)
+    %p1 = offset ptr(u8) %a8, i64 3
+    %p2 = offset ptr(u8) %a8, i64 6
+    %p1_i24 = bitcast ptr(u8) %p1 to ptr(i24)
+    %p2_i24 = bitcast ptr(u8) %p2 to ptr(i24)
+    store i24 -1, ptr(i24) %a
+    store i24 1193046, ptr(i24) %p1_i24
+    store i24 -8388608, ptr(i24) %p2_i24
+    %v0 = load i24, ptr(i24) %a
+    %v1 = load i24, ptr(i24) %p1_i24
+    %v2 = load i24, ptr(i24) %p2_i24
+    %c1 = cne i24 %v0, -1
+    jnz %c1, @bad1, @k1
+@k1:
+    %c1b = cne i24 %v1, 1193046
+    jnz %c1b, @bad1, @k1c
+@k1c:
+    %c1c = cne i24 %v2, -8388608
+    jnz %c1c, @bad1, @ok1
+@bad1:
+    ret i64 1
+@ok1:
+    // 2: u40 / i48 / u56 next to each other
+    %b = alloca u8, i64 18
+    %q1 = offset ptr(u8) %b, i64 5
+    %q2 = offset ptr(u8) %b, i64 11
+    %b_u40 = bitcast ptr(u8) %b to ptr(u40)
+    %q1_i48 = bitcast ptr(u8) %q1 to ptr(i48)
+    %q2_u56 = bitcast ptr(u8) %q2 to ptr(u56)
+    store u40 1099511627775, ptr(u40) %b_u40
+    store i48 -140737488355328, ptr(i48) %q1_i48
+    store u56 72057594037927935, ptr(u56) %q2_u56
+    %w0 = load u40, ptr(u40) %b_u40
+    %w1 = load i48, ptr(i48) %q1_i48
+    %w2 = load u56, ptr(u56) %q2_u56
+    %c2 = cne u40 %w0, 1099511627775
+    jnz %c2, @bad2, @k2
+@k2:
+    %c2b = cne i48 %w1, -140737488355328
+    jnz %c2b, @bad2, @k2c
+@k2c:
+    %c2c = cne u56 %w2, 72057594037927935
+    jnz %c2c, @bad2, @ok2
+@bad2:
+    ret i64 2
+@ok2:
+    // 3: data initializers in packed form
+    %dp = addr @d24
+    %e0 = load i24, ptr(i24) %dp
+    %dq = offset ptr(u8) %dp, i64 3
+    %dq_i24 = bitcast ptr(u8) %dq to ptr(i24)
+    %e1 = load i24, ptr(i24) %dq_i24
+    %c3 = cne i24 %e0, -2
+    jnz %c3, @bad3, @k3
+@k3:
+    %c3b = cne i24 %e1, 8388607
+    jnz %c3b, @bad3, @k3c
+@k3c:
+    %d5 = addr @d56
+    %e2 = load u56, ptr(u56) %d5
+    %c3c = cne u56 %e2, 72057594037927935
+    jnz %c3c, @bad3, @ok3
+@bad3:
+    ret i64 3
+@ok3:
+    // 4: struct layout: the last u8 sits at offset 4
+    %s = alloca @S
+    %f2 = field ptr(@S) %s, i32 2
+    store u8 77, ptr(u8) %f2
+    %s8 = bitcast ptr(@S) %s to ptr(u8)
+    %b4 = offset ptr(u8) %s8, i64 4
+    %v4 = load u8, ptr(u8) %b4
+    %c4 = cne u8 %v4, 77
+    jnz %c4, @bad4, @ok4
+@bad4:
+    ret i64 4
+@ok4:
+    ret i64 0
+}

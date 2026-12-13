@@ -1,0 +1,24 @@
+// Phase 1 ARM64 backend: straight-line arithmetic, bitwise ops, and shifts.
+// Negative constants exercise movn materialization and arithmetic shift.
+func i32 @main() {
+@entry:
+    %negative = copy i32 -20
+    %forty = mul i32 %negative, -2
+    %fortytwo = sub i32 %forty, -2
+    %masked = and i32 47, 58
+    %setbit = or i32 %masked, 1
+    %cleared = xor i32 %setbit, 1
+    %shifted = shl i32 %cleared, 2
+    %restored = shr i32 %shifted, 2
+    %signed = copy i32 -84
+    %halved = sar i32 %signed, 1
+    %quotient = div i32 126, 3
+    %remainder = rem i32 127, 85
+    %negated = neg i32 -42
+    %inverted = not i32 -43
+    %pair1 = add i32 %quotient, %remainder
+    %pair2 = add i32 %negated, %inverted
+    %difference = sub i32 %pair1, %pair2
+    %answer = add i32 %difference, 42
+    ret i32 %answer
+}

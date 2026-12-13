@@ -1,0 +1,40 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/panic.sigs — chk -> __panic_* (book 30.3.2): each
+ * program trips one check and exits with the Zork runtime digit (bounds 1,
+ * null 2, align 8). The handlers are runtime/arch/rt_<target>.sigil.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing chk -> __panic_* on all targets (book 30.3.2)"];
+
+// fixture f with t's runtime, linked and run: must exit want
+export func panics[t: str, f: str, name: str, want: i64] return[i64!_] {
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        return Ok[0];
+    };
+    expr src = check::cat[["tests/sigil/", f, ".sigil"]]?;
+    expr s   = check::cat[["build/", name, "_", t, ".s"]]?;
+    expr exe = check::cat[["build/", name, "_", t]]?;
+    sigil::emit[["-t", sigil::tname[t], sigil::rt[t], src[..]], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    expr what = check::cat[[f, " must exit ", script::pad_num[want, 0]?[..], " (", t, ")"]]?;
+    return Ok[sigil::expect_exit[t, [exe[..]], want, what[..]]?];
+}
+
+panics["arm64", "test_arm64_panic_null", "panic_null", 2]?;
+panics["arm64", "test_arm64_panic_bounds", "panic_bounds", 1]?;
+panics["arm64", "test_arm64_panic_align", "panic_align", 8]?;
+panics["amd64", "test_arm64_panic_null", "panic_null", 2]?;
+panics["rv64", "test_arm64_panic_null", "panic_null", 2]?;
+const TS: array[str, 3] = ["arm64", "amd64", "rv64"];
+over[i = 0 until 3] {
+    panics[TS[i], "test_arm64_panic_bounds_wrap", "bw", 1]?;
+};
+
+io::print["OK: chk panics fire on arm64, amd64, rv64 (incl. bounds wrap)\n"];

@@ -1,0 +1,7 @@
+// R013: chk range must trap via __panic_range when the value falls
+// outside the bounds (exit 13).
+pub func i64 @main() {
+@entry:
+    chk range i64 300, i64 0, i64 255
+    ret i64 42
+}

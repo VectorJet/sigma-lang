@@ -1,0 +1,9 @@
+build
+output target: program target (aarch64-linux-gnu, debug)
+run target arm64 7
+# unchanged inputs: nothing recompiles (24.5)
+build
+output target: up to date
+touch kernel.sig
+build
+no-output up to date

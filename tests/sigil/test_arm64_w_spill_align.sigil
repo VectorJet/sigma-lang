@@ -1,0 +1,842 @@
+// C083 must not reject a spilled 32-bit value: here a bool phi sits in a 4-byte-aligned slot
+// and is reloaded with the generic load, which is 4 bytes wide for a w-class temp (it was
+// counted as 8 and the function was refused on arm64). Compile-only: tools/tasks/sigil/errors.sigs.
+type @str = { ptr(u8), i64 };
+type @clo = { ptr(void), ptr(void) };
+type @any = { i64, ptr(void) };
+type @U.7 = { u8, [u64 x 2] };
+type @U.6 = { u8, [u64 x 1] };
+type @U.5 = { u8, [u64 x 1] };
+type @U.4 = { u8, [u64 x 1] };
+type @U.3 = { u8, [u64 x 1] };
+type @U.2 = { u8 };
+type @U.1 = { u8 };
+type @S.std.alloc.allocator.allocator = { i64, ptr(func), ptr(func), ptr(func) };
+type @S.std.alloc.general.general = { @S.std.alloc.allocator.allocator, i64, i64, [i64 x 8] };
+type @S.std.alloc.heap.arena = { i64, i64, i64 };
+type @S.complex = { f64, f64 };
+data @s.1 = { b 46, b 0 }
+data @s.2 = { b 47, b 0 }
+data @s.3 = { b 46, b 0 }
+data @s.4 = { b 46, b 0 }
+data @s.5 = { b 47, b 0 }
+data @s.6 = { b 46, b 46, b 0 }
+data @s.7 = { b 0 }
+data @s.8 = { b 46, b 0 }
+data @s.9 = { b 46, b 0 }
+data @s.10 = { b 0 }
+data @s.11 = { b 0 }
+data @s.12 = { b 0 }
+data @s.13 = { b 47, b 0 }
+data @s.14 = { b 0 }
+data @s.15 = { b 46, b 0 }
+data @s.16 = { b 46, b 46, b 0 }
+data @s.17 = { b 97, b 108, b 112, b 104, b 97, b 0 }
+data @s.18 = { b 100, b 105, b 103, b 105, b 116, b 0 }
+data @s.19 = { b 97, b 108, b 110, b 117, b 109, b 0 }
+data @s.20 = { b 117, b 112, b 112, b 101, b 114, b 0 }
+data @s.21 = { b 108, b 111, b 119, b 101, b 114, b 0 }
+data @s.22 = { b 115, b 112, b 97, b 99, b 101, b 0 }
+data @s.23 = { b 98, b 108, b 97, b 110, b 107, b 0 }
+data @s.24 = { b 112, b 117, b 110, b 99, b 116, b 0 }
+data @s.25 = { b 120, b 100, b 105, b 103, b 105, b 116, b 0 }
+data @s.26 = { b 112, b 114, b 105, b 110, b 116, b 0 }
+data @s.27 = { b 103, b 114, b 97, b 112, b 104, b 0 }
+data @s.28 = { b 99, b 110, b 116, b 114, b 108, b 0 }
+data @g.std.alloc.heap.g_heap = { i64 0 }
+data @g.std.platform.virtual_memory.mapping.g_page_size = { i64 0 }
+data @s.29 = { b 47, b 112, b 114, b 111, b 99, b 47, b 115, b 101, b 108, b 102, b 47, b 97, b 117, b 120, b 118, b 0, b 0 }
+data @s.30 = { b 69, b 80, b 69, b 82, b 77, b 0 }
+data @s.31 = { b 69, b 78, b 79, b 69, b 78, b 84, b 0 }
+data @s.32 = { b 69, b 83, b 82, b 67, b 72, b 0 }
+data @s.33 = { b 69, b 73, b 78, b 84, b 82, b 0 }
+data @s.34 = { b 69, b 73, b 79, b 0 }
+data @s.35 = { b 69, b 78, b 88, b 73, b 79, b 0 }
+data @s.36 = { b 69, b 50, b 66, b 73, b 71, b 0 }
+data @s.37 = { b 69, b 78, b 79, b 69, b 88, b 69, b 67, b 0 }
+data @s.38 = { b 69, b 66, b 65, b 68, b 70, b 0 }
+data @s.39 = { b 69, b 67, b 72, b 73, b 76, b 68, b 0 }
+data @s.40 = { b 69, b 65, b 71, b 65, b 73, b 78, b 0 }
+data @s.41 = { b 69, b 78, b 79, b 77, b 69, b 77, b 0 }
+data @s.42 = { b 69, b 65, b 67, b 67, b 69, b 83, b 0 }
+data @s.43 = { b 69, b 70, b 65, b 85, b 76, b 84, b 0 }
+data @s.44 = { b 69, b 78, b 79, b 84, b 66, b 76, b 75, b 0 }
+data @s.45 = { b 69, b 66, b 85, b 83, b 89, b 0 }
+data @s.46 = { b 69, b 69, b 88, b 73, b 83, b 84, b 0 }
+data @s.47 = { b 69, b 88, b 68, b 69, b 86, b 0 }
+data @s.48 = { b 69, b 78, b 79, b 68, b 69, b 86, b 0 }
+data @s.49 = { b 69, b 78, b 79, b 84, b 68, b 73, b 82, b 0 }
+data @s.50 = { b 69, b 73, b 83, b 68, b 73, b 82, b 0 }
+data @s.51 = { b 69, b 73, b 78, b 86, b 65, b 76, b 0 }
+data @s.52 = { b 69, b 78, b 70, b 73, b 76, b 69, b 0 }
+data @s.53 = { b 69, b 77, b 70, b 73, b 76, b 69, b 0 }
+data @s.54 = { b 69, b 78, b 79, b 84, b 84, b 89, b 0 }
+data @s.55 = { b 69, b 84, b 88, b 84, b 66, b 83, b 89, b 0 }
+data @s.56 = { b 69, b 70, b 66, b 73, b 71, b 0 }
+data @s.57 = { b 69, b 78, b 79, b 83, b 80, b 67, b 0 }
+data @s.58 = { b 69, b 83, b 80, b 73, b 80, b 69, b 0 }
+data @s.59 = { b 69, b 82, b 79, b 70, b 83, b 0 }
+data @s.60 = { b 69, b 77, b 76, b 73, b 78, b 75, b 0 }
+data @s.61 = { b 69, b 80, b 73, b 80, b 69, b 0 }
+data @s.62 = { b 69, b 68, b 79, b 77, b 0 }
+data @s.63 = { b 69, b 82, b 65, b 78, b 71, b 69, b 0 }
+data @s.64 = { b 69, b 68, b 69, b 65, b 68, b 76, b 75, b 0 }
+data @s.65 = { b 69, b 78, b 65, b 77, b 69, b 84, b 79, b 79, b 76, b 79, b 78, b 71, b 0 }
+data @s.66 = { b 69, b 78, b 79, b 76, b 67, b 75, b 0 }
+data @s.67 = { b 69, b 78, b 79, b 83, b 89, b 83, b 0 }
+data @s.68 = { b 69, b 78, b 79, b 84, b 69, b 77, b 80, b 84, b 89, b 0 }
+data @s.69 = { b 69, b 76, b 79, b 79, b 80, b 0 }
+data @s.70 = { b 69, b 78, b 79, b 77, b 83, b 71, b 0 }
+data @s.71 = { b 69, b 73, b 68, b 82, b 77, b 0 }
+data @s.72 = { b 69, b 67, b 72, b 82, b 78, b 71, b 0 }
+data @s.73 = { b 69, b 76, b 50, b 78, b 83, b 89, b 78, b 67, b 0 }
+data @s.74 = { b 69, b 76, b 51, b 72, b 76, b 84, b 0 }
+data @s.75 = { b 69, b 76, b 51, b 82, b 83, b 84, b 0 }
+data @s.76 = { b 69, b 76, b 78, b 82, b 78, b 71, b 0 }
+data @s.77 = { b 69, b 85, b 78, b 65, b 84, b 67, b 72, b 0 }
+data @s.78 = { b 69, b 78, b 79, b 67, b 83, b 73, b 0 }
+data @s.79 = { b 69, b 76, b 50, b 72, b 76, b 84, b 0 }
+data @s.80 = { b 69, b 66, b 65, b 68, b 69, b 0 }
+data @s.81 = { b 69, b 66, b 65, b 68, b 82, b 0 }
+data @s.82 = { b 69, b 88, b 70, b 85, b 76, b 76, b 0 }
+data @s.83 = { b 69, b 78, b 79, b 65, b 78, b 79, b 0 }
+data @s.84 = { b 69, b 66, b 65, b 68, b 82, b 81, b 67, b 0 }
+data @s.85 = { b 69, b 66, b 65, b 68, b 83, b 76, b 84, b 0 }
+data @s.86 = { b 69, b 66, b 70, b 79, b 78, b 84, b 0 }
+data @s.87 = { b 69, b 78, b 79, b 83, b 84, b 82, b 0 }
+data @s.88 = { b 69, b 78, b 79, b 68, b 65, b 84, b 65, b 0 }
+data @s.89 = { b 69, b 84, b 73, b 77, b 69, b 0 }
+data @s.90 = { b 69, b 78, b 79, b 83, b 82, b 0 }
+data @s.91 = { b 69, b 78, b 79, b 78, b 69, b 84, b 0 }
+data @s.92 = { b 69, b 78, b 79, b 80, b 75, b 71, b 0 }
+data @s.93 = { b 69, b 82, b 69, b 77, b 79, b 84, b 69, b 0 }
+data @s.94 = { b 69, b 78, b 79, b 76, b 73, b 78, b 75, b 0 }
+data @s.95 = { b 69, b 65, b 68, b 86, b 0 }
+data @s.96 = { b 69, b 83, b 82, b 77, b 78, b 84, b 0 }
+data @s.97 = { b 69, b 67, b 79, b 77, b 77, b 0 }
+data @s.98 = { b 69, b 80, b 82, b 79, b 84, b 79, b 0 }
+data @s.99 = { b 69, b 77, b 85, b 76, b 84, b 73, b 72, b 79, b 80, b 0 }
+data @s.100 = { b 69, b 68, b 79, b 84, b 68, b 79, b 84, b 0 }
+data @s.101 = { b 69, b 66, b 65, b 68, b 77, b 83, b 71, b 0 }
+data @s.102 = { b 69, b 79, b 86, b 69, b 82, b 70, b 76, b 79, b 87, b 0 }
+data @s.103 = { b 69, b 78, b 79, b 84, b 85, b 78, b 73, b 81, b 0 }
+data @s.104 = { b 69, b 66, b 65, b 68, b 70, b 68, b 0 }
+data @s.105 = { b 69, b 82, b 69, b 77, b 67, b 72, b 71, b 0 }
+data @s.106 = { b 69, b 76, b 73, b 66, b 65, b 67, b 67, b 0 }
+data @s.107 = { b 69, b 76, b 73, b 66, b 66, b 65, b 68, b 0 }
+data @s.108 = { b 69, b 76, b 73, b 66, b 83, b 67, b 78, b 0 }
+data @s.109 = { b 69, b 76, b 73, b 66, b 77, b 65, b 88, b 0 }
+data @s.110 = { b 69, b 76, b 73, b 66, b 69, b 88, b 69, b 67, b 0 }
+data @s.111 = { b 69, b 73, b 76, b 83, b 69, b 81, b 0 }
+data @s.112 = { b 69, b 82, b 69, b 83, b 84, b 65, b 82, b 84, b 0 }
+data @s.113 = { b 69, b 83, b 84, b 82, b 80, b 73, b 80, b 69, b 0 }
+data @s.114 = { b 69, b 85, b 83, b 69, b 82, b 83, b 0 }
+data @s.115 = { b 69, b 78, b 79, b 84, b 83, b 79, b 67, b 75, b 0 }
+data @s.116 = { b 69, b 68, b 69, b 83, b 84, b 65, b 68, b 68, b 82, b 82, b 69, b 81, b 0 }
+data @s.117 = { b 69, b 77, b 83, b 71, b 83, b 73, b 90, b 69, b 0 }
+data @s.118 = { b 69, b 80, b 82, b 79, b 84, b 79, b 84, b 89, b 80, b 69, b 0 }
+data @s.119 = { b 69, b 78, b 79, b 80, b 82, b 79, b 84, b 79, b 79, b 80, b 84, b 0 }
+data @s.120 = { b 69, b 80, b 82, b 79, b 84, b 79, b 78, b 79, b 83, b 85, b 80, b 80, b 79, b 82, b 84, b 0 }
+data @s.121 = { b 69, b 83, b 79, b 67, b 75, b 84, b 78, b 79, b 83, b 85, b 80, b 80, b 79, b 82, b 84, b 0 }
+data @s.122 = { b 69, b 79, b 80, b 78, b 79, b 84, b 83, b 85, b 80, b 80, b 0 }
+data @s.123 = { b 69, b 80, b 70, b 78, b 79, b 83, b 85, b 80, b 80, b 79, b 82, b 84, b 0 }
+data @s.124 = { b 69, b 65, b 70, b 78, b 79, b 83, b 85, b 80, b 80, b 79, b 82, b 84, b 0 }
+data @s.125 = { b 69, b 65, b 68, b 68, b 82, b 73, b 78, b 85, b 83, b 69, b 0 }
+data @s.126 = { b 69, b 65, b 68, b 68, b 82, b 78, b 79, b 84, b 65, b 86, b 65, b 73, b 76, b 0 }
+data @s.127 = { b 69, b 78, b 69, b 84, b 68, b 79, b 87, b 78, b 0 }
+data @s.128 = { b 69, b 78, b 69, b 84, b 85, b 78, b 82, b 69, b 65, b 67, b 72, b 0 }
+data @s.129 = { b 69, b 78, b 69, b 84, b 82, b 69, b 83, b 69, b 84, b 0 }
+data @s.130 = { b 69, b 67, b 79, b 78, b 78, b 65, b 66, b 79, b 82, b 84, b 69, b 68, b 0 }
+data @s.131 = { b 69, b 67, b 79, b 78, b 78, b 82, b 69, b 83, b 69, b 84, b 0 }
+data @s.132 = { b 69, b 78, b 79, b 66, b 85, b 70, b 83, b 0 }
+data @s.133 = { b 69, b 73, b 83, b 67, b 79, b 78, b 78, b 0 }
+data @s.134 = { b 69, b 78, b 79, b 84, b 67, b 79, b 78, b 78, b 0 }
+data @s.135 = { b 69, b 83, b 72, b 85, b 84, b 68, b 79, b 87, b 78, b 0 }
+data @s.136 = { b 69, b 84, b 79, b 79, b 77, b 65, b 78, b 89, b 82, b 69, b 70, b 83, b 0 }
+data @s.137 = { b 69, b 84, b 73, b 77, b 69, b 68, b 79, b 85, b 84, b 0 }
+data @s.138 = { b 69, b 67, b 79, b 78, b 78, b 82, b 69, b 70, b 85, b 83, b 69, b 68, b 0 }
+data @s.139 = { b 69, b 72, b 79, b 83, b 84, b 68, b 79, b 87, b 78, b 0 }
+data @s.140 = { b 69, b 72, b 79, b 83, b 84, b 85, b 78, b 82, b 69, b 65, b 67, b 72, b 0 }
+data @s.141 = { b 69, b 65, b 76, b 82, b 69, b 65, b 68, b 89, b 0 }
+data @s.142 = { b 69, b 73, b 78, b 80, b 82, b 79, b 71, b 82, b 69, b 83, b 83, b 0 }
+data @s.143 = { b 69, b 83, b 84, b 65, b 76, b 69, b 0 }
+data @s.144 = { b 69, b 85, b 67, b 76, b 69, b 65, b 78, b 0 }
+data @s.145 = { b 69, b 78, b 79, b 84, b 78, b 65, b 77, b 0 }
+data @s.146 = { b 69, b 78, b 65, b 86, b 65, b 73, b 76, b 0 }
+data @s.147 = { b 69, b 73, b 83, b 78, b 65, b 77, b 0 }
+data @s.148 = { b 69, b 82, b 69, b 77, b 79, b 84, b 69, b 73, b 79, b 0 }
+data @s.149 = { b 69, b 68, b 81, b 85, b 79, b 84, b 0 }
+data @s.150 = { b 69, b 78, b 79, b 77, b 69, b 68, b 73, b 85, b 77, b 0 }
+data @s.151 = { b 69, b 77, b 69, b 68, b 73, b 85, b 77, b 84, b 89, b 80, b 69, b 0 }
+data @s.152 = { b 69, b 67, b 65, b 78, b 67, b 69, b 76, b 69, b 68, b 0 }
+data @s.153 = { b 69, b 78, b 79, b 75, b 69, b 89, b 0 }
+data @s.154 = { b 69, b 75, b 69, b 89, b 69, b 88, b 80, b 73, b 82, b 69, b 68, b 0 }
+data @s.155 = { b 69, b 75, b 69, b 89, b 82, b 69, b 86, b 79, b 75, b 69, b 68, b 0 }
+data @s.156 = { b 69, b 75, b 69, b 89, b 82, b 69, b 74, b 69, b 67, b 84, b 69, b 68, b 0 }
+data @s.157 = { b 69, b 79, b 87, b 78, b 69, b 82, b 68, b 69, b 65, b 68, b 0 }
+data @s.158 = { b 69, b 78, b 79, b 84, b 82, b 69, b 67, b 79, b 86, b 69, b 82, b 65, b 66, b 76, b 69, b 0 }
+data @s.159 = { b 69, b 82, b 70, b 75, b 73, b 76, b 76, b 0 }
+data @s.160 = { b 69, b 72, b 87, b 80, b 79, b 73, b 83, b 79, b 78, b 0 }
+data @s.161 = { b 69, b 63, b 0 }
+data @s.162 = { b 78, b 111, b 32, b 101, b 114, b 114, b 111, b 114, b 32, b 105, b 110, b 102, b 111, b 114, b 109, b 97, b 116, b 105, b 111, b 110, b 0 }
+data @s.163 = { b 79, b 112, b 101, b 114, b 97, b 116, b 105, b 111, b 110, b 32, b 110, b 111, b 116, b 32, b 112, b 101, b 114, b 109, b 105, b 116, b 116, b 101, b 100, b 0 }
+data @s.164 = { b 78, b 111, b 32, b 115, b 117, b 99, b 104, b 32, b 102, b 105, b 108, b 101, b 32, b 111, b 114, b 32, b 100, b 105, b 114, b 101, b 99, b 116, b 111, b 114, b 121, b 0 }
+data @s.165 = { b 78, b 111, b 32, b 115, b 117, b 99, b 104, b 32, b 112, b 114, b 111, b 99, b 101, b 115, b 115, b 0 }
+data @s.166 = { b 73, b 110, b 116, b 101, b 114, b 114, b 117, b 112, b 116, b 101, b 100, b 32, b 115, b 121, b 115, b 116, b 101, b 109, b 32, b 99, b 97, b 108, b 108, b 0 }
+data @s.167 = { b 73, b 47, b 79, b 32, b 101, b 114, b 114, b 111, b 114, b 0 }
+data @s.168 = { b 78, b 111, b 32, b 115, b 117, b 99, b 104, b 32, b 100, b 101, b 118, b 105, b 99, b 101, b 32, b 111, b 114, b 32, b 97, b 100, b 100, b 114, b 101, b 115, b 115, b 0 }
+data @s.169 = { b 65, b 114, b 103, b 117, b 109, b 101, b 110, b 116, b 32, b 108, b 105, b 115, b 116, b 32, b 116, b 111, b 111, b 32, b 108, b 111, b 110, b 103, b 0 }
+data @s.170 = { b 69, b 120, b 101, b 99, b 32, b 102, b 111, b 114, b 109, b 97, b 116, b 32, b 101, b 114, b 114, b 111, b 114, b 0 }
+data @s.171 = { b 66, b 97, b 100, b 32, b 102, b 105, b 108, b 101, b 32, b 100, b 101, b 115, b 99, b 114, b 105, b 112, b 116, b 111, b 114, b 0 }
+data @s.172 = { b 78, b 111, b 32, b 99, b 104, b 105, b 108, b 100, b 32, b 112, b 114, b 111, b 99, b 101, b 115, b 115, b 0 }
+data @s.173 = { b 82, b 101, b 115, b 111, b 117, b 114, b 99, b 101, b 32, b 116, b 101, b 109, b 112, b 111, b 114, b 97, b 114, b 105, b 108, b 121, b 32, b 117, b 110, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.174 = { b 79, b 117, b 116, b 32, b 111, b 102, b 32, b 109, b 101, b 109, b 111, b 114, b 121, b 0 }
+data @s.175 = { b 80, b 101, b 114, b 109, b 105, b 115, b 115, b 105, b 111, b 110, b 32, b 100, b 101, b 110, b 105, b 101, b 100, b 0 }
+data @s.176 = { b 66, b 97, b 100, b 32, b 97, b 100, b 100, b 114, b 101, b 115, b 115, b 0 }
+data @s.177 = { b 66, b 108, b 111, b 99, b 107, b 32, b 100, b 101, b 118, b 105, b 99, b 101, b 32, b 114, b 101, b 113, b 117, b 105, b 114, b 101, b 100, b 0 }
+data @s.178 = { b 82, b 101, b 115, b 111, b 117, b 114, b 99, b 101, b 32, b 98, b 117, b 115, b 121, b 0 }
+data @s.179 = { b 70, b 105, b 108, b 101, b 32, b 101, b 120, b 105, b 115, b 116, b 115, b 0 }
+data @s.180 = { b 67, b 114, b 111, b 115, b 115, b 45, b 100, b 101, b 118, b 105, b 99, b 101, b 32, b 108, b 105, b 110, b 107, b 0 }
+data @s.181 = { b 78, b 111, b 32, b 115, b 117, b 99, b 104, b 32, b 100, b 101, b 118, b 105, b 99, b 101, b 0 }
+data @s.182 = { b 78, b 111, b 116, b 32, b 97, b 32, b 100, b 105, b 114, b 101, b 99, b 116, b 111, b 114, b 121, b 0 }
+data @s.183 = { b 73, b 115, b 32, b 97, b 32, b 100, b 105, b 114, b 101, b 99, b 116, b 111, b 114, b 121, b 0 }
+data @s.184 = { b 73, b 110, b 118, b 97, b 108, b 105, b 100, b 32, b 97, b 114, b 103, b 117, b 109, b 101, b 110, b 116, b 0 }
+data @s.185 = { b 84, b 111, b 111, b 32, b 109, b 97, b 110, b 121, b 32, b 111, b 112, b 101, b 110, b 32, b 102, b 105, b 108, b 101, b 115, b 32, b 105, b 110, b 32, b 115, b 121, b 115, b 116, b 101, b 109, b 0 }
+data @s.186 = { b 78, b 111, b 32, b 102, b 105, b 108, b 101, b 32, b 100, b 101, b 115, b 99, b 114, b 105, b 112, b 116, b 111, b 114, b 115, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.187 = { b 78, b 111, b 116, b 32, b 97, b 32, b 116, b 116, b 121, b 0 }
+data @s.188 = { b 84, b 101, b 120, b 116, b 32, b 102, b 105, b 108, b 101, b 32, b 98, b 117, b 115, b 121, b 0 }
+data @s.189 = { b 70, b 105, b 108, b 101, b 32, b 116, b 111, b 111, b 32, b 108, b 97, b 114, b 103, b 101, b 0 }
+data @s.190 = { b 78, b 111, b 32, b 115, b 112, b 97, b 99, b 101, b 32, b 108, b 101, b 102, b 116, b 32, b 111, b 110, b 32, b 100, b 101, b 118, b 105, b 99, b 101, b 0 }
+data @s.191 = { b 73, b 110, b 118, b 97, b 108, b 105, b 100, b 32, b 115, b 101, b 101, b 107, b 0 }
+data @s.192 = { b 82, b 101, b 97, b 100, b 45, b 111, b 110, b 108, b 121, b 32, b 102, b 105, b 108, b 101, b 32, b 115, b 121, b 115, b 116, b 101, b 109, b 0 }
+data @s.193 = { b 84, b 111, b 111, b 32, b 109, b 97, b 110, b 121, b 32, b 108, b 105, b 110, b 107, b 115, b 0 }
+data @s.194 = { b 66, b 114, b 111, b 107, b 101, b 110, b 32, b 112, b 105, b 112, b 101, b 0 }
+data @s.195 = { b 68, b 111, b 109, b 97, b 105, b 110, b 32, b 101, b 114, b 114, b 111, b 114, b 0 }
+data @s.196 = { b 82, b 101, b 115, b 117, b 108, b 116, b 32, b 110, b 111, b 116, b 32, b 114, b 101, b 112, b 114, b 101, b 115, b 101, b 110, b 116, b 97, b 98, b 108, b 101, b 0 }
+data @s.197 = { b 82, b 101, b 115, b 111, b 117, b 114, b 99, b 101, b 32, b 100, b 101, b 97, b 100, b 108, b 111, b 99, b 107, b 32, b 119, b 111, b 117, b 108, b 100, b 32, b 111, b 99, b 99, b 117, b 114, b 0 }
+data @s.198 = { b 70, b 105, b 108, b 101, b 110, b 97, b 109, b 101, b 32, b 116, b 111, b 111, b 32, b 108, b 111, b 110, b 103, b 0 }
+data @s.199 = { b 78, b 111, b 32, b 108, b 111, b 99, b 107, b 115, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.200 = { b 70, b 117, b 110, b 99, b 116, b 105, b 111, b 110, b 32, b 110, b 111, b 116, b 32, b 105, b 109, b 112, b 108, b 101, b 109, b 101, b 110, b 116, b 101, b 100, b 0 }
+data @s.201 = { b 68, b 105, b 114, b 101, b 99, b 116, b 111, b 114, b 121, b 32, b 110, b 111, b 116, b 32, b 101, b 109, b 112, b 116, b 121, b 0 }
+data @s.202 = { b 83, b 121, b 109, b 98, b 111, b 108, b 105, b 99, b 32, b 108, b 105, b 110, b 107, b 32, b 108, b 111, b 111, b 112, b 0 }
+data @s.203 = { b 78, b 111, b 32, b 109, b 101, b 115, b 115, b 97, b 103, b 101, b 32, b 111, b 102, b 32, b 100, b 101, b 115, b 105, b 114, b 101, b 100, b 32, b 116, b 121, b 112, b 101, b 0 }
+data @s.204 = { b 73, b 100, b 101, b 110, b 116, b 105, b 102, b 105, b 101, b 114, b 32, b 114, b 101, b 109, b 111, b 118, b 101, b 100, b 0 }
+data @s.205 = { b 68, b 101, b 118, b 105, b 99, b 101, b 32, b 110, b 111, b 116, b 32, b 97, b 32, b 115, b 116, b 114, b 101, b 97, b 109, b 0 }
+data @s.206 = { b 78, b 111, b 32, b 100, b 97, b 116, b 97, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.207 = { b 68, b 101, b 118, b 105, b 99, b 101, b 32, b 116, b 105, b 109, b 101, b 111, b 117, b 116, b 0 }
+data @s.208 = { b 79, b 117, b 116, b 32, b 111, b 102, b 32, b 115, b 116, b 114, b 101, b 97, b 109, b 115, b 32, b 114, b 101, b 115, b 111, b 117, b 114, b 99, b 101, b 115, b 0 }
+data @s.209 = { b 76, b 105, b 110, b 107, b 32, b 104, b 97, b 115, b 32, b 98, b 101, b 101, b 110, b 32, b 115, b 101, b 118, b 101, b 114, b 101, b 100, b 0 }
+data @s.210 = { b 80, b 114, b 111, b 116, b 111, b 99, b 111, b 108, b 32, b 101, b 114, b 114, b 111, b 114, b 0 }
+data @s.211 = { b 77, b 117, b 108, b 116, b 105, b 104, b 111, b 112, b 32, b 97, b 116, b 116, b 101, b 109, b 112, b 116, b 101, b 100, b 0 }
+data @s.212 = { b 66, b 97, b 100, b 32, b 109, b 101, b 115, b 115, b 97, b 103, b 101, b 0 }
+data @s.213 = { b 86, b 97, b 108, b 117, b 101, b 32, b 116, b 111, b 111, b 32, b 108, b 97, b 114, b 103, b 101, b 32, b 102, b 111, b 114, b 32, b 100, b 97, b 116, b 97, b 32, b 116, b 121, b 112, b 101, b 0 }
+data @s.214 = { b 70, b 105, b 108, b 101, b 32, b 100, b 101, b 115, b 99, b 114, b 105, b 112, b 116, b 111, b 114, b 32, b 105, b 110, b 32, b 98, b 97, b 100, b 32, b 115, b 116, b 97, b 116, b 101, b 0 }
+data @s.215 = { b 73, b 108, b 108, b 101, b 103, b 97, b 108, b 32, b 98, b 121, b 116, b 101, b 32, b 115, b 101, b 113, b 117, b 101, b 110, b 99, b 101, b 0 }
+data @s.216 = { b 78, b 111, b 116, b 32, b 97, b 32, b 115, b 111, b 99, b 107, b 101, b 116, b 0 }
+data @s.217 = { b 68, b 101, b 115, b 116, b 105, b 110, b 97, b 116, b 105, b 111, b 110, b 32, b 97, b 100, b 100, b 114, b 101, b 115, b 115, b 32, b 114, b 101, b 113, b 117, b 105, b 114, b 101, b 100, b 0 }
+data @s.218 = { b 77, b 101, b 115, b 115, b 97, b 103, b 101, b 32, b 116, b 111, b 111, b 32, b 108, b 97, b 114, b 103, b 101, b 0 }
+data @s.219 = { b 80, b 114, b 111, b 116, b 111, b 99, b 111, b 108, b 32, b 119, b 114, b 111, b 110, b 103, b 32, b 116, b 121, b 112, b 101, b 32, b 102, b 111, b 114, b 32, b 115, b 111, b 99, b 107, b 101, b 116, b 0 }
+data @s.220 = { b 80, b 114, b 111, b 116, b 111, b 99, b 111, b 108, b 32, b 110, b 111, b 116, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.221 = { b 80, b 114, b 111, b 116, b 111, b 99, b 111, b 108, b 32, b 110, b 111, b 116, b 32, b 115, b 117, b 112, b 112, b 111, b 114, b 116, b 101, b 100, b 0 }
+data @s.222 = { b 83, b 111, b 99, b 107, b 101, b 116, b 32, b 116, b 121, b 112, b 101, b 32, b 110, b 111, b 116, b 32, b 115, b 117, b 112, b 112, b 111, b 114, b 116, b 101, b 100, b 0 }
+data @s.223 = { b 78, b 111, b 116, b 32, b 115, b 117, b 112, b 112, b 111, b 114, b 116, b 101, b 100, b 0 }
+data @s.224 = { b 80, b 114, b 111, b 116, b 111, b 99, b 111, b 108, b 32, b 102, b 97, b 109, b 105, b 108, b 121, b 32, b 110, b 111, b 116, b 32, b 115, b 117, b 112, b 112, b 111, b 114, b 116, b 101, b 100, b 0 }
+data @s.225 = { b 65, b 100, b 100, b 114, b 101, b 115, b 115, b 32, b 102, b 97, b 109, b 105, b 108, b 121, b 32, b 110, b 111, b 116, b 32, b 115, b 117, b 112, b 112, b 111, b 114, b 116, b 101, b 100, b 32, b 98, b 121, b 32, b 112, b 114, b 111, b 116, b 111, b 99, b 111, b 108, b 0 }
+data @s.226 = { b 65, b 100, b 100, b 114, b 101, b 115, b 115, b 32, b 105, b 110, b 32, b 117, b 115, b 101, b 0 }
+data @s.227 = { b 65, b 100, b 100, b 114, b 101, b 115, b 115, b 32, b 110, b 111, b 116, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.228 = { b 78, b 101, b 116, b 119, b 111, b 114, b 107, b 32, b 105, b 115, b 32, b 100, b 111, b 119, b 110, b 0 }
+data @s.229 = { b 78, b 101, b 116, b 119, b 111, b 114, b 107, b 32, b 117, b 110, b 114, b 101, b 97, b 99, b 104, b 97, b 98, b 108, b 101, b 0 }
+data @s.230 = { b 67, b 111, b 110, b 110, b 101, b 99, b 116, b 105, b 111, b 110, b 32, b 114, b 101, b 115, b 101, b 116, b 32, b 98, b 121, b 32, b 110, b 101, b 116, b 119, b 111, b 114, b 107, b 0 }
+data @s.231 = { b 67, b 111, b 110, b 110, b 101, b 99, b 116, b 105, b 111, b 110, b 32, b 97, b 98, b 111, b 114, b 116, b 101, b 100, b 0 }
+data @s.232 = { b 67, b 111, b 110, b 110, b 101, b 99, b 116, b 105, b 111, b 110, b 32, b 114, b 101, b 115, b 101, b 116, b 32, b 98, b 121, b 32, b 112, b 101, b 101, b 114, b 0 }
+data @s.233 = { b 78, b 111, b 32, b 98, b 117, b 102, b 102, b 101, b 114, b 32, b 115, b 112, b 97, b 99, b 101, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.234 = { b 83, b 111, b 99, b 107, b 101, b 116, b 32, b 105, b 115, b 32, b 99, b 111, b 110, b 110, b 101, b 99, b 116, b 101, b 100, b 0 }
+data @s.235 = { b 83, b 111, b 99, b 107, b 101, b 116, b 32, b 110, b 111, b 116, b 32, b 99, b 111, b 110, b 110, b 101, b 99, b 116, b 101, b 100, b 0 }
+data @s.236 = { b 67, b 97, b 110, b 110, b 111, b 116, b 32, b 115, b 101, b 110, b 100, b 32, b 97, b 102, b 116, b 101, b 114, b 32, b 115, b 111, b 99, b 107, b 101, b 116, b 32, b 115, b 104, b 117, b 116, b 100, b 111, b 119, b 110, b 0 }
+data @s.237 = { b 79, b 112, b 101, b 114, b 97, b 116, b 105, b 111, b 110, b 32, b 116, b 105, b 109, b 101, b 100, b 32, b 111, b 117, b 116, b 0 }
+data @s.238 = { b 67, b 111, b 110, b 110, b 101, b 99, b 116, b 105, b 111, b 110, b 32, b 114, b 101, b 102, b 117, b 115, b 101, b 100, b 0 }
+data @s.239 = { b 72, b 111, b 115, b 116, b 32, b 105, b 115, b 32, b 100, b 111, b 119, b 110, b 0 }
+data @s.240 = { b 72, b 111, b 115, b 116, b 32, b 105, b 115, b 32, b 117, b 110, b 114, b 101, b 97, b 99, b 104, b 97, b 98, b 108, b 101, b 0 }
+data @s.241 = { b 79, b 112, b 101, b 114, b 97, b 116, b 105, b 111, b 110, b 32, b 97, b 108, b 114, b 101, b 97, b 100, b 121, b 32, b 105, b 110, b 32, b 112, b 114, b 111, b 103, b 114, b 101, b 115, b 115, b 0 }
+data @s.242 = { b 79, b 112, b 101, b 114, b 97, b 116, b 105, b 111, b 110, b 32, b 105, b 110, b 32, b 112, b 114, b 111, b 103, b 114, b 101, b 115, b 115, b 0 }
+data @s.243 = { b 83, b 116, b 97, b 108, b 101, b 32, b 102, b 105, b 108, b 101, b 32, b 104, b 97, b 110, b 100, b 108, b 101, b 0 }
+data @s.244 = { b 68, b 97, b 116, b 97, b 32, b 99, b 111, b 110, b 115, b 105, b 115, b 116, b 101, b 110, b 99, b 121, b 32, b 101, b 114, b 114, b 111, b 114, b 0 }
+data @s.245 = { b 82, b 101, b 115, b 111, b 117, b 114, b 99, b 101, b 32, b 110, b 111, b 116, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.246 = { b 82, b 101, b 109, b 111, b 116, b 101, b 32, b 73, b 47, b 79, b 32, b 101, b 114, b 114, b 111, b 114, b 0 }
+data @s.247 = { b 81, b 117, b 111, b 116, b 97, b 32, b 101, b 120, b 99, b 101, b 101, b 100, b 101, b 100, b 0 }
+data @s.248 = { b 78, b 111, b 32, b 109, b 101, b 100, b 105, b 117, b 109, b 32, b 102, b 111, b 117, b 110, b 100, b 0 }
+data @s.249 = { b 87, b 114, b 111, b 110, b 103, b 32, b 109, b 101, b 100, b 105, b 117, b 109, b 32, b 116, b 121, b 112, b 101, b 0 }
+data @s.250 = { b 79, b 112, b 101, b 114, b 97, b 116, b 105, b 111, b 110, b 32, b 99, b 97, b 110, b 99, b 101, b 108, b 101, b 100, b 0 }
+data @s.251 = { b 82, b 101, b 113, b 117, b 105, b 114, b 101, b 100, b 32, b 107, b 101, b 121, b 32, b 110, b 111, b 116, b 32, b 97, b 118, b 97, b 105, b 108, b 97, b 98, b 108, b 101, b 0 }
+data @s.252 = { b 75, b 101, b 121, b 32, b 104, b 97, b 115, b 32, b 101, b 120, b 112, b 105, b 114, b 101, b 100, b 0 }
+data @s.253 = { b 75, b 101, b 121, b 32, b 104, b 97, b 115, b 32, b 98, b 101, b 101, b 110, b 32, b 114, b 101, b 118, b 111, b 107, b 101, b 100, b 0 }
+data @s.254 = { b 75, b 101, b 121, b 32, b 119, b 97, b 115, b 32, b 114, b 101, b 106, b 101, b 99, b 116, b 101, b 100, b 32, b 98, b 121, b 32, b 115, b 101, b 114, b 118, b 105, b 99, b 101, b 0 }
+data @s.255 = { b 80, b 114, b 101, b 118, b 105, b 111, b 117, b 115, b 32, b 111, b 119, b 110, b 101, b 114, b 32, b 100, b 105, b 101, b 100, b 0 }
+data @s.256 = { b 83, b 116, b 97, b 116, b 101, b 32, b 110, b 111, b 116, b 32, b 114, b 101, b 99, b 111, b 118, b 101, b 114, b 97, b 98, b 108, b 101, b 0 }
+data @s.257 = { b 78, b 111, b 32, b 101, b 114, b 114, b 111, b 114, b 32, b 105, b 110, b 102, b 111, b 114, b 109, b 97, b 116, b 105, b 111, b 110, b 0 }
+func i1 @fnmatch(@str %p0, @str %p1, i64 %p2) {
+@entry:
+    %v2 = alloca i64
+    %v3 = alloca u64
+    %v4 = alloca u64
+    %v5 = alloca i64
+    %v6 = alloca u64
+    %v7 = alloca i64
+    %v8 = alloca u64
+    %v9 = alloca u8
+    %v10 = alloca i1
+    %t19 = alloca i1
+    %t20 = alloca i1
+    %t21 = alloca i1
+    %t43 = alloca i1
+    %t47 = alloca i1
+    %v11 = alloca u8
+    %v12 = alloca i1
+    %t88 = alloca i1
+    %t90 = alloca i1
+    %v13 = alloca i64
+    %t127 = alloca i1
+    %v14 = alloca u8
+    %v15 = alloca u64
+    %t147 = alloca i1
+    %t148 = alloca i1
+    %t216 = alloca i1
+    %t217 = alloca i1
+    %t226 = alloca i1
+    store i64 %p2, ptr(i64) %v2
+    %t1 = copy u64 0
+    store u64 %t1, ptr(u64) %v3
+    %t2 = copy u64 0
+    store u64 %t2, ptr(u64) %v4
+    %t3 = copy i64 -1
+    store i64 %t3, ptr(i64) %v5
+    %t4 = copy u64 0
+    store u64 %t4, ptr(u64) %v6
+    jmp @L1
+@L1:
+    jmp @L2
+@L2:
+    %t5 = copy i64 2
+    store i64 %t5, ptr(i64) %v7
+    %t6 = copy u64 1
+    store u64 %t6, ptr(u64) %v8
+    %t7 = load u64, ptr(u64) %v3
+    %t8 = field ptr(@str) %p0, i32 1
+    %t9 = load i64, ptr(i64) %t8
+    %t10 = cult u64 %t7, %t9
+    jnz %t10, @L5, @L6
+@L5:
+    %t11 = load u64, ptr(u64) %v3
+    %t12 = field ptr(@str) %p0, i32 1
+    %t13 = load i64, ptr(i64) %t12
+    %t14 = cuge i64 %t11, %t13
+    jnz %t14, @L8, @L9
+@L8:
+    call void @__panic_bounds()
+    halt
+@L9:
+    %t15 = field ptr(@str) %p0, i32 0
+    %t16 = load ptr(void), ptr(ptr(void)) %t15
+    %t17 = offset ptr(u8) %t16, i64 %t11
+    %t18 = load u8, ptr(u8) %t17
+    store u8 %t18, ptr(u8) %v9
+    %t22 = load u64, ptr(u64) %v4
+    %t23 = field ptr(@str) %p1, i32 1
+    %t24 = load i64, ptr(i64) %t23
+    %t25 = cult u64 %t22, %t24
+    store i1 %t25, ptr(i1) %t21
+    jnz %t25, @L10, @L11
+@L10:
+    %t26 = load u64, ptr(u64) %v4
+    %t27 = field ptr(@str) %p1, i32 1
+    %t28 = load i64, ptr(i64) %t27
+    %t29 = cuge i64 %t26, %t28
+    jnz %t29, @L12, @L13
+@L12:
+    call void @__panic_bounds()
+    halt
+@L13:
+    %t30 = field ptr(@str) %p1, i32 0
+    %t31 = load ptr(void), ptr(ptr(void)) %t30
+    %t32 = offset ptr(u8) %t31, i64 %t26
+    %t33 = load u8, ptr(u8) %t32
+    %t34 = copy u8 46
+    %t35 = ceq u8 %t33, %t34
+    store i1 %t35, ptr(i1) %t21
+    jmp @L11
+@L11:
+    %t36 = load i1, ptr(i1) %t21
+    store i1 %t36, ptr(i1) %t20
+    jnz %t36, @L14, @L15
+@L14:
+    %t37 = load i64, ptr(i64) %v2
+    %t38 = copy i64 4
+    %t39 = and i64 %t37, %t38
+    %t40 = copy i64 0
+    %t41 = cne i64 %t39, %t40
+    store i1 %t41, ptr(i1) %t20
+    jmp @L15
+@L15:
+    %t42 = load i1, ptr(i1) %t20
+    store i1 %t42, ptr(i1) %t19
+    jnz %t42, @L16, @L17
+@L16:
+    %t44 = load u64, ptr(u64) %v4
+    %t45 = copy u64 0
+    %t46 = ceq u64 %t44, %t45
+    store i1 %t46, ptr(i1) %t43
+    jnz %t46, @L19, @L18
+@L18:
+    %t48 = load i64, ptr(i64) %v2
+    %t49 = copy i64 1
+    %t50 = and i64 %t48, %t49
+    %t51 = copy i64 0
+    %t52 = cne i64 %t50, %t51
+    store i1 %t52, ptr(i1) %t47
+    jnz %t52, @L20, @L21
+@L20:
+    %t53 = load u64, ptr(u64) %v4
+    %t54 = copy u64 1
+    %t55 = sub u64 %t53, %t54
+    %t56 = cult u64 %t53, %t54
+    jnz %t56, @L22, @L23
+@L22:
+    call void @__sigma_panic_overflow()
+    halt
+@L23:
+    %t57 = field ptr(@str) %p1, i32 1
+    %t58 = load i64, ptr(i64) %t57
+    %t59 = cuge i64 %t55, %t58
+    jnz %t59, @L24, @L25
+@L24:
+    call void @__panic_bounds()
+    halt
+@L25:
+    %t60 = field ptr(@str) %p1, i32 0
+    %t61 = load ptr(void), ptr(ptr(void)) %t60
+    %t62 = offset ptr(u8) %t61, i64 %t55
+    %t63 = load u8, ptr(u8) %t62
+    %t64 = copy u8 47
+    %t65 = ceq u8 %t63, %t64
+    store i1 %t65, ptr(i1) %t47
+    jmp @L21
+@L21:
+    %t66 = load i1, ptr(i1) %t47
+    store i1 %t66, ptr(i1) %t43
+    jmp @L19
+@L19:
+    %t67 = load i1, ptr(i1) %t43
+    store i1 %t67, ptr(i1) %t19
+    jmp @L17
+@L17:
+    %t68 = load i1, ptr(i1) %t19
+    store i1 %t68, ptr(i1) %v10
+    %t69 = load u8, ptr(u8) %v9
+    %t70 = copy u8 42
+    %t71 = ceq u8 %t69, %t70
+    jnz %t71, @L26, @L27
+@L26:
+    %t72 = load i1, ptr(i1) %v10
+    %t73 = copy i1 1
+    %t74 = xor i1 %t72, %t73
+    jnz %t74, @L29, @L30
+@L29:
+    %t75 = copy i64 1
+    store i64 %t75, ptr(i64) %v7
+    jmp @L31
+@L30:
+    jmp @L31
+@L31:
+    jmp @L28
+@L27:
+    %t76 = load u64, ptr(u64) %v4
+    %t77 = field ptr(@str) %p1, i32 1
+    %t78 = load i64, ptr(i64) %t77
+    %t79 = cult u64 %t76, %t78
+    jnz %t79, @L32, @L33
+@L32:
+    %t80 = load u64, ptr(u64) %v4
+    %t81 = field ptr(@str) %p1, i32 1
+    %t82 = load i64, ptr(i64) %t81
+    %t83 = cuge i64 %t80, %t82
+    jnz %t83, @L35, @L36
+@L35:
+    call void @__panic_bounds()
+    halt
+@L36:
+    %t84 = field ptr(@str) %p1, i32 0
+    %t85 = load ptr(void), ptr(ptr(void)) %t84
+    %t86 = offset ptr(u8) %t85, i64 %t80
+    %t87 = load u8, ptr(u8) %t86
+    store u8 %t87, ptr(u8) %v11
+    %t89 = load i1, ptr(i1) %v10
+    store i1 %t89, ptr(i1) %t88
+    jnz %t89, @L38, @L37
+@L37:
+    %t91 = load i64, ptr(i64) %v2
+    %t92 = copy i64 1
+    %t93 = and i64 %t91, %t92
+    %t94 = copy i64 0
+    %t95 = cne i64 %t93, %t94
+    store i1 %t95, ptr(i1) %t90
+    jnz %t95, @L39, @L40
+@L39:
+    %t96 = load u8, ptr(u8) %v11
+    %t97 = copy u8 47
+    %t98 = ceq u8 %t96, %t97
+    store i1 %t98, ptr(i1) %t90
+    jmp @L40
+@L40:
+    %t99 = load i1, ptr(i1) %t90
+    store i1 %t99, ptr(i1) %t88
+    jmp @L38
+@L38:
+    %t100 = load i1, ptr(i1) %t88
+    store i1 %t100, ptr(i1) %v12
+    %t101 = load u8, ptr(u8) %v9
+    %t102 = copy u8 63
+    %t103 = ceq u8 %t101, %t102
+    jnz %t103, @L41, @L42
+@L41:
+    %t104 = load i1, ptr(i1) %v12
+    %t105 = copy i1 1
+    %t106 = xor i1 %t104, %t105
+    jnz %t106, @L44, @L45
+@L44:
+    %t107 = copy i64 0
+    store i64 %t107, ptr(i64) %v7
+    jmp @L46
+@L45:
+    jmp @L46
+@L46:
+    jmp @L43
+@L42:
+    %t108 = load u8, ptr(u8) %v9
+    %t109 = copy u8 91
+    %t110 = ceq u8 %t108, %t109
+    jnz %t110, @L47, @L48
+@L47:
+    %t111 = load u64, ptr(u64) %v3
+    %t112 = copy u64 1
+    %t113 = add u64 %t111, %t112
+    %t114 = cult u64 %t113, %t111
+    jnz %t114, @L50, @L51
+@L50:
+    call void @__sigma_panic_overflow()
+    halt
+@L51:
+    %t115 = load u8, ptr(u8) %v11
+    %t116 = load i64, ptr(i64) %v2
+    %t117 = call i64 @bracket(@str %p0, u64 %t113, u8 %t115, i64 %t116)
+    store i64 %t117, ptr(i64) %v13
+    %t118 = load i64, ptr(i64) %v13
+    %t119 = copy i64 0
+    %t120 = cslt i64 %t118, %t119
+    jnz %t120, @L52, @L53
+@L52:
+    %t121 = load u8, ptr(u8) %v11
+    %t122 = load i64, ptr(i64) %v2
+    %t123 = call u8 @fold(u8 %t121, i64 %t122)
+    %t124 = copy u8 91
+    %t125 = ceq u8 %t123, %t124
+    jnz %t125, @L55, @L56
+@L55:
+    %t126 = copy i64 0
+    store i64 %t126, ptr(i64) %v7
+    jmp @L57
+@L56:
+    jmp @L57
+@L57:
+    jmp @L54
+@L53:
+    %t128 = load i64, ptr(i64) %v13
+    %t129 = copy i64 1
+    %t130 = and i64 %t128, %t129
+    %t131 = copy i64 1
+    %t132 = ceq i64 %t130, %t131
+    store i1 %t132, ptr(i1) %t127
+    jnz %t132, @L58, @L59
+@L58:
+    %t133 = load i1, ptr(i1) %v12
+    %t134 = copy i1 1
+    %t135 = xor i1 %t133, %t134
+    store i1 %t135, ptr(i1) %t127
+    jmp @L59
+@L59:
+    %t136 = load i1, ptr(i1) %t127
+    jnz %t136, @L60, @L61
+@L60:
+    %t137 = copy i64 0
+    store i64 %t137, ptr(i64) %v7
+    %t138 = load i64, ptr(i64) %v13
+    %t139 = copy i64 1
+    %t140 = sar i64 %t138, %t139
+    %t141 = bitcast i64 %t140 to u64
+    %t142 = load u64, ptr(u64) %v3
+    %t143 = sub u64 %t141, %t142
+    %t144 = cult u64 %t141, %t142
+    jnz %t144, @L63, @L64
+@L63:
+    call void @__sigma_panic_overflow()
+    halt
+@L64:
+    store u64 %t143, ptr(u64) %v8
+    jmp @L62
+@L61:
+    jmp @L62
+@L62:
+    jmp @L54
+@L54:
+    jmp @L49
+@L48:
+    %t145 = load u8, ptr(u8) %v9
+    store u8 %t145, ptr(u8) %v14
+    %t146 = copy u64 1
+    store u64 %t146, ptr(u64) %v15
+    %t149 = load u8, ptr(u8) %v9
+    %t150 = copy u8 92
+    %t151 = ceq u8 %t149, %t150
+    store i1 %t151, ptr(i1) %t148
+    jnz %t151, @L65, @L66
+@L65:
+    %t152 = load i64, ptr(i64) %v2
+    %t153 = copy i64 2
+    %t154 = and i64 %t152, %t153
+    %t155 = copy i64 0
+    %t156 = ceq i64 %t154, %t155
+    store i1 %t156, ptr(i1) %t148
+    jmp @L66
+@L66:
+    %t157 = load i1, ptr(i1) %t148
+    store i1 %t157, ptr(i1) %t147
+    jnz %t157, @L67, @L68
+@L67:
+    %t158 = load u64, ptr(u64) %v3
+    %t159 = copy u64 1
+    %t160 = add u64 %t158, %t159
+    %t161 = cult u64 %t160, %t158
+    jnz %t161, @L69, @L70
+@L69:
+    call void @__sigma_panic_overflow()
+    halt
+@L70:
+    %t162 = field ptr(@str) %p0, i32 1
+    %t163 = load i64, ptr(i64) %t162
+    %t164 = cult u64 %t160, %t163
+    store i1 %t164, ptr(i1) %t147
+    jmp @L68
+@L68:
+    %t165 = load i1, ptr(i1) %t147
+    jnz %t165, @L71, @L72
+@L71:
+    %t166 = load u64, ptr(u64) %v3
+    %t167 = copy u64 1
+    %t168 = add u64 %t166, %t167
+    %t169 = cult u64 %t168, %t166
+    jnz %t169, @L74, @L75
+@L74:
+    call void @__sigma_panic_overflow()
+    halt
+@L75:
+    %t170 = field ptr(@str) %p0, i32 1
+    %t171 = load i64, ptr(i64) %t170
+    %t172 = cuge i64 %t168, %t171
+    jnz %t172, @L76, @L77
+@L76:
+    call void @__panic_bounds()
+    halt
+@L77:
+    %t173 = field ptr(@str) %p0, i32 0
+    %t174 = load ptr(void), ptr(ptr(void)) %t173
+    %t175 = offset ptr(u8) %t174, i64 %t168
+    %t176 = load u8, ptr(u8) %t175
+    store u8 %t176, ptr(u8) %v14
+    %t177 = copy u64 2
+    store u64 %t177, ptr(u64) %v15
+    jmp @L73
+@L72:
+    jmp @L73
+@L73:
+    %t178 = load u8, ptr(u8) %v11
+    %t179 = load i64, ptr(i64) %v2
+    %t180 = call u8 @fold(u8 %t178, i64 %t179)
+    %t181 = load u8, ptr(u8) %v14
+    %t182 = load i64, ptr(i64) %v2
+    %t183 = call u8 @fold(u8 %t181, i64 %t182)
+    %t184 = ceq u8 %t180, %t183
+    jnz %t184, @L78, @L79
+@L78:
+    %t185 = copy i64 0
+    store i64 %t185, ptr(i64) %v7
+    %t186 = load u64, ptr(u64) %v15
+    store u64 %t186, ptr(u64) %v8
+    jmp @L80
+@L79:
+    jmp @L80
+@L80:
+    jmp @L49
+@L49:
+    jmp @L43
+@L43:
+    jmp @L34
+@L33:
+    jmp @L34
+@L34:
+    jmp @L28
+@L28:
+    jmp @L7
+@L6:
+    %t187 = load u64, ptr(u64) %v4
+    %t188 = field ptr(@str) %p1, i32 1
+    %t189 = load i64, ptr(i64) %t188
+    %t190 = ceq u64 %t187, %t189
+    jnz %t190, @L81, @L82
+@L81:
+    %t191 = copy i1 1
+    ret i1 %t191
+@L82:
+    jmp @L83
+@L83:
+    jmp @L7
+@L7:
+    %t192 = load i64, ptr(i64) %v7
+    %t193 = copy i64 0
+    %t194 = ceq i64 %t192, %t193
+    jnz %t194, @L84, @L85
+@L84:
+    %t195 = load u64, ptr(u64) %v8
+    %t196 = load u64, ptr(u64) %v3
+    %t197 = add u64 %t196, %t195
+    %t198 = cult u64 %t197, %t196
+    jnz %t198, @L87, @L88
+@L87:
+    call void @__sigma_panic_overflow()
+    halt
+@L88:
+    store u64 %t197, ptr(u64) %v3
+    %t199 = copy u64 1
+    %t200 = load u64, ptr(u64) %v4
+    %t201 = add u64 %t200, %t199
+    %t202 = cult u64 %t201, %t200
+    jnz %t202, @L89, @L90
+@L89:
+    call void @__sigma_panic_overflow()
+    halt
+@L90:
+    store u64 %t201, ptr(u64) %v4
+    jmp @L86
+@L85:
+    %t203 = load i64, ptr(i64) %v7
+    %t204 = copy i64 1
+    %t205 = ceq i64 %t203, %t204
+    jnz %t205, @L91, @L92
+@L91:
+    %t206 = load u64, ptr(u64) %v3
+    %t207 = copy u64 1
+    %t208 = add u64 %t206, %t207
+    %t209 = cult u64 %t208, %t206
+    jnz %t209, @L94, @L95
+@L94:
+    call void @__sigma_panic_overflow()
+    halt
+@L95:
+    %t210 = bitcast u64 %t208 to i64
+    store i64 %t210, ptr(i64) %v5
+    %t211 = load u64, ptr(u64) %v4
+    store u64 %t211, ptr(u64) %v6
+    %t212 = copy u64 1
+    %t213 = load u64, ptr(u64) %v3
+    %t214 = add u64 %t213, %t212
+    %t215 = cult u64 %t214, %t213
+    jnz %t215, @L96, @L97
+@L96:
+    call void @__sigma_panic_overflow()
+    halt
+@L97:
+    store u64 %t214, ptr(u64) %v3
+    jmp @L93
+@L92:
+    %t218 = load i64, ptr(i64) %v5
+    %t219 = copy i64 0
+    %t220 = csge i64 %t218, %t219
+    store i1 %t220, ptr(i1) %t217
+    jnz %t220, @L98, @L99
+@L98:
+    %t221 = load u64, ptr(u64) %v6
+    %t222 = field ptr(@str) %p1, i32 1
+    %t223 = load i64, ptr(i64) %t222
+    %t224 = cult u64 %t221, %t223
+    store i1 %t224, ptr(i1) %t217
+    jmp @L99
+@L99:
+    %t225 = load i1, ptr(i1) %t217
+    store i1 %t225, ptr(i1) %t216
+    jnz %t225, @L100, @L101
+@L100:
+    %t227 = load i64, ptr(i64) %v2
+    %t228 = copy i64 1
+    %t229 = and i64 %t227, %t228
+    %t230 = copy i64 0
+    %t231 = cne i64 %t229, %t230
+    store i1 %t231, ptr(i1) %t226
+    jnz %t231, @L102, @L103
+@L102:
+    %t232 = load u64, ptr(u64) %v6
+    %t233 = field ptr(@str) %p1, i32 1
+    %t234 = load i64, ptr(i64) %t233
+    %t235 = cuge i64 %t232, %t234
+    jnz %t235, @L104, @L105
+@L104:
+    call void @__panic_bounds()
+    halt
+@L105:
+    %t236 = field ptr(@str) %p1, i32 0
+    %t237 = load ptr(void), ptr(ptr(void)) %t236
+    %t238 = offset ptr(u8) %t237, i64 %t232
+    %t239 = load u8, ptr(u8) %t238
+    %t240 = copy u8 47
+    %t241 = ceq u8 %t239, %t240
+    store i1 %t241, ptr(i1) %t226
+    jmp @L103
+@L103:
+    %t242 = load i1, ptr(i1) %t226
+    %t243 = copy i1 1
+    %t244 = xor i1 %t242, %t243
+    store i1 %t244, ptr(i1) %t216
+    jmp @L101
+@L101:
+    %t245 = load i1, ptr(i1) %t216
+    jnz %t245, @L106, @L107
+@L106:
+    %t246 = copy u64 1
+    %t247 = load u64, ptr(u64) %v6
+    %t248 = add u64 %t247, %t246
+    %t249 = cult u64 %t248, %t247
+    jnz %t249, @L109, @L110
+@L109:
+    call void @__sigma_panic_overflow()
+    halt
+@L110:
+    store u64 %t248, ptr(u64) %v6
+    %t250 = load u64, ptr(u64) %v6
+    store u64 %t250, ptr(u64) %v4
+    %t251 = load i64, ptr(i64) %v5
+    %t252 = bitcast i64 %t251 to u64
+    store u64 %t252, ptr(u64) %v3
+    jmp @L108
+@L107:
+    %t253 = copy i1 0
+    ret i1 %t253
+@L108:
+    jmp @L93
+@L93:
+    jmp @L86
+@L86:
+    jmp @L3
+@L3:
+    jmp @L1
+@L4:
+    %t254 = copy i1 0
+    ret i1 %t254
+}
+

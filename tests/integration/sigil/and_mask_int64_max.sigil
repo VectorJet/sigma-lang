@@ -1,0 +1,7 @@
+// INT64_MAX is a valid AND mask; optimizer arithmetic must not overflow.
+pub func i64 @main() {
+@entry:
+    %x = copy i64 5
+    %y = and i64 %x, 9223372036854775807
+    ret i64 %y
+}

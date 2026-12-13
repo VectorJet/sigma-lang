@@ -1,0 +1,7 @@
+// `skip N` reserves N zero bytes (book 29.6): the object must really have
+// that size.
+data @buf = { skip 4096 }
+pub func i64 @main() {
+@entry:
+    ret i64 0
+}

@@ -1,0 +1,8 @@
+// A fixed-frame alloca followed by an i64 store/load round trip.
+func i64 @main() {
+@entry:
+    %slot = alloca i64, i64 1
+    store i64 37, ptr(i64) %slot
+    %value = load i64, ptr(i64) %slot
+    ret i64 %value
+}

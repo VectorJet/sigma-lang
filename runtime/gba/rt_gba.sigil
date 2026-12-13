@@ -1,0 +1,432 @@
+// Freestanding runtime for the Game Boy Advance (arm32, no OS). Replaces
+// runtime/sigma_rt.sigil: there are no syscalls here. A runtime failure turns
+// the whole screen one colour (mode 3) and stops, one colour per kind:
+//   red bounds, green null, blue align, yellow union, magenta range,
+//   cyan overflow, white contract, orange explicit panic.
+
+// Fill the mode-3 framebuffer (240x160 BGR555) with one colour using DMA3,
+// then hang. The stack word is the fixed DMA source; the immediate transfer
+// completes before execution continues. This avoids tens of thousands of CPU
+// stores in the panic path and keeps the debugger-visible halt deterministic.
+func void @gba_fail(u16 %colour) {
+@entry:
+    %io = bitcast u32 67108864 to ptr(u16)
+    store volatile u16 1027, ptr(u16) %io
+
+    %fill = alloca u32
+    %lo = zext u16 %colour to u32
+    %hi = shl u32 %lo, 16
+    %word = or u32 %hi, %lo
+    store u32 %word, ptr(u32) %fill
+    %source = bitcast ptr(u32) %fill to u32
+
+    %sad = bitcast u32 67109076 to ptr(u32)
+    %dad = bitcast u32 67109080 to ptr(u32)
+    %cnt = bitcast u32 67109084 to ptr(u32)
+    store volatile u32 %source, ptr(u32) %sad
+    store volatile u32 100663296, ptr(u32) %dad
+    // 19200 32-bit words = 240 * 160 BGR555 pixels; 0x8500 enables
+    // an immediate 32-bit transfer with fixed source and incrementing dest.
+    store volatile u32 2231388928, ptr(u32) %cnt
+    call void @__gba_hang()
+    halt
+}
+
+// where a failed program stops (a debugger breaks here)
+pub func void @__gba_hang() {
+@entry:
+    jmp @spin
+@spin:
+    jmp @spin
+}
+
+// the generic panic hook std/core/errors calls (no text console on the GBA:
+// one colour and stop, like the other failures)
+pub func void @__sigma_panic(ptr(u8) %msg, i64 %len, i64 %code) {
+@entry:
+    call void @gba_fail(u16 413)
+    halt
+}
+
+pub func void @__sigma_panic_at(i64 %code, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos) {
+@entry:
+    %is1 = ceq i64 %code, 1
+    jnz %is1, @bounds, @next2
+@bounds:
+    call void @gba_fail(u16 31)
+    halt
+@next2:
+    %is2 = ceq i64 %code, 2
+    jnz %is2, @null, @next3
+@null:
+    call void @gba_fail(u16 992)
+    halt
+@next3:
+    %is3 = ceq i64 %code, 3
+    jnz %is3, @union, @next8
+@union:
+    call void @gba_fail(u16 1023)
+    halt
+@next8:
+    %is8 = ceq i64 %code, 8
+    jnz %is8, @align, @next10
+@align:
+    call void @gba_fail(u16 31744)
+    halt
+@next10:
+    %is10 = ceq i64 %code, 10
+    jnz %is10, @overflow, @next11
+@overflow:
+    call void @gba_fail(u16 32736)
+    halt
+@next11:
+    %is11 = ceq i64 %code, 11
+    jnz %is11, @contract, @next13
+@contract:
+    call void @gba_fail(u16 32767)
+    halt
+@next13:
+    %is13 = ceq i64 %code, 13
+    jnz %is13, @range, @other
+@range:
+    call void @gba_fail(u16 31775)
+    halt
+@other:
+    call void @gba_fail(u16 413)
+    halt
+}
+
+pub func void @__panic_bounds() {
+@entry:
+    call void @gba_fail(u16 31)
+    halt
+}
+
+pub func void @__panic_null() {
+@entry:
+    call void @gba_fail(u16 992)
+    halt
+}
+
+pub func void @__panic_align() {
+@entry:
+    call void @gba_fail(u16 31744)
+    halt
+}
+
+pub func void @__panic_union() {
+@entry:
+    call void @gba_fail(u16 1023)
+    halt
+}
+
+pub func void @__panic_range() {
+@entry:
+    call void @gba_fail(u16 31775)
+    halt
+}
+
+pub func void @__sigma_panic_overflow() {
+@entry:
+    call void @gba_fail(u16 32736)
+    halt
+}
+
+pub func void @__sigma_panic_contract() {
+@entry:
+    call void @gba_fail(u16 32767)
+    halt
+}
+
+pub func void @__sigma_panic_explicit() {
+@entry:
+    call void @gba_fail(u16 413)
+    halt
+}
+
+pub func void @__sigma_halt() {
+@entry:
+    jmp @spin
+@spin:
+    jmp @spin
+}
+
+// the program has no command line
+pub func void @__sigma_args_set(i64 %argc, ptr(ptr(u8)) %argv) {
+@entry:
+    ret void
+}
+
+pub func void @__sigma_memcpy(ptr(u8) %d, ptr(u8) %s, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @body %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @done
+@body:
+    %sp = offset ptr(u8) %s, i64 %i
+    %dp = offset ptr(u8) %d, i64 %i
+    %c = load u8, ptr(u8) %sp
+    store u8 %c, ptr(u8) %dp
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    ret void
+}
+
+pub func void @__sigma_memzero(ptr(u8) %d, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @body %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @done
+@body:
+    %dp = offset ptr(u8) %d, i64 %i
+    store u8 0, ptr(u8) %dp
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    ret void
+}
+
+// __sigma_alloc(n): n zeroed bytes from the runtime region of the shared EWRAM
+// ownership map (runtime/gba/ewram.json), 4-byte aligned. The window is
+// generated from that map, so it can never enter the asset, audio, actor or
+// gba::alloc regions. Out of memory is a null-dereference panic colour.
+// The request is validated in i64 before it is narrowed to u32, so a
+// negative, overflowing or oversized size cannot wrap into a small block.
+//
+// Blocks come in power-of-two size classes (class c holds 8 << c bytes, c <
+// 13, up to 32 KiB) behind a 4-byte header holding c; __sigma_free pushes a
+// block on its class's free list (linked through the block's first word) and
+// __sigma_alloc takes from that list before it bumps the region, so closure
+// environments and io::tasks frames are reused rather than leaked. A larger
+// request gets exactly its (4-aligned) size, class 14, and is never reused:
+// the whole region minus the header is one such block.
+data @rt_heap_cur = { u32 0 }
+data @rt_free_lists = { skip 56 }
+
+// the free-list head of class c
+func ptr(u32) @rt_free_head(u32 %c) {
+@entry:
+    %off = shl u32 %c, 2
+    %off64 = zext u32 %off to i64
+    %base = bitcast ptr(u8) @rt_free_lists to ptr(u8)
+    %h = offset ptr(u8) %base, i64 %off64
+    %r = bitcast ptr(u8) %h to ptr(u32)
+    ret ptr(u32) %r
+}
+
+// __sigma_free(p): back on its class's free list (null is ignored)
+pub func void @__sigma_free(ptr(void) %p) {
+@entry:
+    %pa = bitcast ptr(void) %p to u32
+    %null = ceq u32 %pa, 0
+    jnz %null, @done, @push
+@push:
+    %ha = sub u32 %pa, 4
+    %hp = bitcast u32 %ha to ptr(u32)
+    %c = load u32, ptr(u32) %hp
+    %big = cuge u32 %c, 13
+    jnz %big, @done, @list
+@list:
+    %head = call ptr(u32) @rt_free_head(u32 %c)
+    %old = load u32, ptr(u32) %head
+    %link = bitcast u32 %pa to ptr(u32)
+    store u32 %old, ptr(u32) %link
+    store u32 %pa, ptr(u32) %head
+    jmp @done
+@done:
+    ret void
+}
+
+pub func ptr(void) @__sigma_alloc(i64 %n) {
+@entry:
+    %neg = cslt i64 %n, 0
+    jnz %neg, @oom, @limit
+@limit:
+    %huge = cugt i64 %n, 65536
+    jnz %huge, @oom, @sized
+@sized:
+    %large = cugt i64 %n, 32768
+    jnz %large, @exact, @class
+@exact:
+    %n3 = add i64 %n, 3
+    %r4 = and i64 %n3, -4
+    jmp @bounds
+@class:
+    jmp @cl
+@cl:
+    %c = phi u32 @class 0, @clnext %c1
+    %csz = shl u32 8, %c
+    %csz64 = zext u32 %csz to i64
+    %fits = cule i64 %n, %csz64
+    jnz %fits, @reuse, @clnext
+@clnext:
+    %c1 = add u32 %c, 1
+    jmp @cl
+@reuse:
+    %head = call ptr(u32) @rt_free_head(u32 %c)
+    %blk = load u32, ptr(u32) %head
+    %none = ceq u32 %blk, 0
+    jnz %none, @bounds, @pop
+@pop:
+    %lp = bitcast u32 %blk to ptr(u32)
+    %nx = load u32, ptr(u32) %lp
+    store u32 %nx, ptr(u32) %head
+    %rp = bitcast u32 %blk to ptr(u8)
+    call void @__sigma_memzero(ptr(u8) %rp, i64 %n)
+    %rr = bitcast ptr(u8) %rp to ptr(void)
+    ret ptr(void) %rr
+@bounds:
+    %body = phi i64 @reuse %csz64, @exact %r4
+    %cls = phi u32 @reuse %c, @exact 14
+    %sz64 = add i64 %body, 4
+    %start32 = load u32, ptr(u32) @__gba_ewram_runtime_start
+    %end32 = load u32, ptr(u32) @__gba_ewram_runtime_end
+    %end64 = zext u32 %end32 to i64
+    %cur = load u32, ptr(u32) @rt_heap_cur
+    %fresh = ceq u32 %cur, 0
+    jnz %fresh, @init, @have
+@init:
+    jmp @have
+@have:
+    %base = phi u32 @bounds %cur, @init %start32
+    %base64 = zext u32 %base to i64
+    %next = add i64 %base64, %sz64
+    %over = cugt i64 %next, %end64
+    jnz %over, @oom, @ok
+@oom:
+    call void @gba_fail(u16 992)
+    halt
+@ok:
+    %end = trunc i64 %next to u32
+    store u32 %end, ptr(u32) @rt_heap_cur
+    %hp = bitcast u32 %base to ptr(u32)
+    store u32 %cls, ptr(u32) %hp
+    %pa = add u32 %base, 4
+    %p = bitcast u32 %pa to ptr(u8)
+    call void @__sigma_memzero(ptr(u8) %p, i64 %n)
+    %r = bitcast ptr(u8) %p to ptr(void)
+    ret ptr(void) %r
+}
+
+// The thread hooks std::platform::linux::thread asks the runtime for: the GBA
+// has no threads and no thread-local storage (interface::freestanding[] keeps
+// library code off these paths; they answer as a target without them).
+pub func i64 @__sigma_thread_libc() {
+@entry:
+    ret i64 0
+}
+
+pub func i64 @__sigma_thread_libc_start(i64 %low, i64 %size, ptr(void) %code, ptr(void) %env) {
+@entry:
+    ret i64 -38
+}
+
+pub func i64 @__sigma_tls_size() {
+@entry:
+    ret i64 0
+}
+
+pub func i64 @__sigma_tls_place(i64 %a) {
+@entry:
+    ret i64 0
+}
+
+// __gba_clock_ticks(): the free-running clock for std::platform's now_ns, in
+// ticks of 1/16384 s: timer 3 (16.78 MHz / 1024; gba::timer::start
+// sets it up the same way, and it is started here when nothing has), its
+// 16-bit wrap extended by a count kept here. Read it at least every 4 s
+// (the task scheduler reads it continuously while it waits).
+data @rt_clock_hi = { u32 0 }
+data @rt_clock_last = { u32 0 }
+
+pub func i64 @__gba_clock_ticks() {
+@entry:
+    %cnt = bitcast u32 67109132 to ptr(u16)
+    %ctl = bitcast u32 67109134 to ptr(u16)
+    %c = load volatile u16, ptr(u16) %ctl
+    %c32 = zext u16 %c to u32
+    %en = and u32 %c32, 128
+    %off = ceq u32 %en, 0
+    jnz %off, @start, @read
+@start:
+    store volatile u16 0, ptr(u16) %cnt
+    store volatile u16 131, ptr(u16) %ctl
+    jmp @read
+@read:
+    %t = load volatile u16, ptr(u16) %cnt
+    %t32 = zext u16 %t to u32
+    %last = load u32, ptr(u32) @rt_clock_last
+    %hi = load u32, ptr(u32) @rt_clock_hi
+    %wrap = cult u32 %t32, %last
+    jnz %wrap, @bump, @same
+@bump:
+    %hi1 = add u32 %hi, 1
+    store u32 %hi1, ptr(u32) @rt_clock_hi
+    jmp @done
+@same:
+    jmp @done
+@done:
+    %h = phi u32 @bump %hi1, @same %hi
+    store u32 %t32, ptr(u32) @rt_clock_last
+    %h64 = zext u32 %h to i64
+    %hs = shl i64 %h64, 16
+    %t64 = zext u32 %t32 to i64
+    %r = or i64 %hs, %t64
+    ret i64 %r
+}
+
+// Zork's per-thread error state (trace, onerror rows, caller site) is not
+// kept by this runtime, so a task has none of its own to swap in or out
+pub func i64 @__sigma_zork_state_size() {
+@entry:
+    ret i64 0
+}
+
+pub func void @__sigma_zork_state_swap(ptr(u8) %area) {
+@entry:
+    ret void
+}
+
+// never called without the C library (threads are raw clones then)
+pub func void @__sigma_thread_libc_join(i64 %low) {
+@entry:
+    ret void
+}
+
+// A GBA program has no command line: no arguments, no environment, no
+// auxiliary vector (std/process/args and std/platform/linux/auxv see 0).
+pub func i64 @__sigma_argc() {
+@entry:
+    ret i64 0
+}
+
+// one thread only: the heap never locks (std/alloc/heap, linux::thread)
+pub func i64 @__sigma_mt() {
+@entry:
+    ret i64 0
+}
+
+data @rt_heap_ctx = { i64 0 }
+
+pub func ptr(i64) @__sigma_heap_cell() {
+@entry:
+    %p = addr @rt_heap_ctx
+    %q = bitcast ptr(void) %p to ptr(i64)
+    ret ptr(i64) %q
+}
+
+pub func void @__sigma_mt_on() {
+@entry:
+    ret void
+}
+
+pub func ptr(ptr(u8)) @__sigma_argv() {
+@entry:
+    %z = bitcast i64 0 to ptr(ptr(u8))
+    ret ptr(ptr(u8)) %z
+}

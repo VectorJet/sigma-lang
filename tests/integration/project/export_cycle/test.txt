@@ -1,0 +1,12 @@
+# an `export use` re-export that points back into the same import cycle
+# (2026-11-27-phase2-followups): ra <-> rb re-export each other's function,
+# and the package rp (one unit with rc) re-exports rc's rc_val.
+sigc main.sig -o app
+run app host 40
+# the second build takes every name from the unit interfaces
+sigc main.sig -o app -v
+output sigc: ra hit
+output sigc: rc hit
+# one process: no interfaces, the same names
+sigc --whole main.sig -o app_whole
+run app_whole host 40

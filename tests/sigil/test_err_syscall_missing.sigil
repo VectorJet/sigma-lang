@@ -1,0 +1,8 @@
+// pipe exists on amd64 only (arm64 and rv64 have pipe2): naming it for
+// another target is an error, not a wrong number.
+pub func i64 @main() {
+@entry:
+    %p = alloca i32, i64 2
+    %r = syscall pipe, ptr(i32) %p
+    ret i64 %r
+}

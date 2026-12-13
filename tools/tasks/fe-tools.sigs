@@ -1,0 +1,18 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/fe-tools.sigs — the tools: interpreter, REPL, sigc fmt (+ fmt --check), sigc nit (+ the tree's lint), file size, toolchain context, CLI, syscall-table drift
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigs["tools/tasks/interp.sigs", ""]?;
+task::harness["fmt"]?;
+task::sigs["tools/tasks/fmt.sigs", "--check"]?;
+task::harness["nit"]?;
+task::sigs["tools/tasks/nit.sigs", ""]?;
+task::sigs["tools/tasks/file-size.sigs", ""]?;
+task::harness["toolchain"]?;
+task::harness["cli"]?;
+task::sigs["tools/platform/gen_syscalls.sigs", "--check"]?;

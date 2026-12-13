@@ -1,0 +1,7 @@
+// backtrace() for a C library without one (musl): no frames, so a -g panic
+// prints its message and no trace. Linked by the test harnesses only when
+// the target's libc lacks it (glibc's execinfo has the real one).
+pub func i32 @backtrace(ptr(i64) %buf, i32 %n) {
+@entry:
+    ret i32 0
+}

@@ -1,0 +1,7 @@
+// Importing a std module whose capability caps[...] leaves out is S115.
+// expect-error: S115
+caps[fs];
+use[std::io];
+use[std::process::cmd];
+
+io::print["x\n"];

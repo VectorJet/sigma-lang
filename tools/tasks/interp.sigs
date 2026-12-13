@@ -1,0 +1,12 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/interp.sigs — the interpreter against the compiled program (tests/interp/LIST) and the REPL
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigs["tools/compiler-tools/gen_sigil_kw.sigs", "--check"]?;
+task::sigs["tools/compiler-tools/check-interp.sigs", ""]?;
+task::sigs["tools/compiler-tools/check-repl.sigs", ""]?;

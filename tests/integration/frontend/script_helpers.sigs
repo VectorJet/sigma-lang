@@ -1,0 +1,14 @@
+// std::script's helpers: env, temp_dir, paths, remove_tree.
+// expect-out: tmp true
+// expect-out: removed true
+// expect-out: base f.txt
+use[std::io];
+use[std::script];
+use[std::fs::stat];
+
+expr tmp = script::temp_dir["sigs-"]?;
+io::print[f"tmp {stat::exists[tmp[..]]}\n"];
+expr p = script::join[tmp[..], "f.txt"]?;
+script::remove_tree[tmp[..]]?;
+io::print[f"removed {!stat::exists[tmp[..]]}\n"];
+io::print[f"base {script::basename[p[..]]}\n"];

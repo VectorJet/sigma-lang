@@ -1,0 +1,57 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/fuzz.sigs — differential fuzzing of int<N, s> (native
+ * and limb band) against exact arithmetic on every target; fixed seeds, so
+ * deterministic (tools/compiler-tools/fuzz_sigil_ints.sigs).
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::raise_obj[]?;
+expr F = "tools/compiler-tools/fuzz_sigil_ints.sigs";
+script::run[[
+    "build/sigc",
+    "run",
+    F,
+    "--seed",
+    "7",
+    "--rounds",
+    "2",
+    "--checks",
+    "150",
+    "--targets",
+    "amd64,arm64,rv64",
+]]?;
+script::run[[
+    "build/sigc",
+    "run",
+    F,
+    "--seed",
+    "7",
+    "--rounds",
+    "3",
+    "--checks",
+    "300",
+    "--targets",
+    "arm32",
+    "--max-width",
+    "64",
+]]?;
+script::run[[
+    "build/sigc",
+    "run",
+    F,
+    "--seed",
+    "11",
+    "--rounds",
+    "2",
+    "--checks",
+    "300",
+    "--targets",
+    "arm32",
+    "--max-width",
+    "64",
+    "--opt=-O0",
+]]?;

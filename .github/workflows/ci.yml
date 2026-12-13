@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sigma-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (amd64 + arm64 + rv64 + arm32)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install compiler and emulator toolchains
+        run: |
+          make install-deps ubuntu
+          sudo apt-get install --no-install-recommends -y llvm python3
+
+      - name: Run the complete test suite
+        run: make ci

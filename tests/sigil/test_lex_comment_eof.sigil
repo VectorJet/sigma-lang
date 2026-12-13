@@ -1,0 +1,6 @@
+// test: file ends with // at EOF, no trailing newline
+// The hardening guard (pos+1 < sz) prevents OOB deref when
+// the source buffer's last two bytes are: //
+
+type @Safe = { i32, i32 }
+//

@@ -1,0 +1,12 @@
+// comments are kept where they are
+/* a block
+   comment */
+func f[a: i64] return[i64] {
+    // own line
+    expr x = a; // trailing
+    expr y = f[/* inline */ a];
+    // misindented
+    return x + y; /* trailing block */
+}
+
+// the end

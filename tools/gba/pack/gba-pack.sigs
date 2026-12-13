@@ -1,0 +1,902 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/gba/pack/gba-pack.sigs — gba-pack: images, sprite sheets, maps and
+ * audio -> ROM-ready GBA resources (tools/gba/PACK.md).
+ *
+ *     build/sigc run tools/gba/pack/gba-pack.sigs assets.toml [-o DIR] [-n NAME] [-q]
+ *
+ * (tools/gba/gba-pack runs it.) Loads the manifest's resources, solves the
+ * palettes, allocates video memory, then writes NAME.bin (every resource,
+ * word aligned, palettes first), NAME.s (its .incbin), NAME.sig (the Sigma
+ * module that loads them) and NAME.json (the report).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::fs::dir];
+use[std::fs::path];
+use[std::core::strings];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::compress];
+use[tools::gba::pack::ctx];
+use[tools::gba::pack::json];
+use[tools::gba::pack::sprite];
+use[tools::gba::pack::bg];
+use[tools::gba::pack::tmap];
+use[tools::gba::pack::audio];
+
+// resource kinds, in the order the manifest's lists are read
+const K_SPRITE: i64        = 0;
+const K_BACKGROUND: i64    = 1;
+const K_PANEL: i64         = 2;
+const K_PATCH: i64         = 3;
+const K_MAP: i64           = 4;
+const K_SOUNDBANK: i64     = 5;
+const K_MUSIC: i64         = 6;
+const K_AUDIO: i64         = 7;
+const K_DATA: i64          = 8;
+const KINDS: array[str, 9] = ["sprite", "background", "panel", "patch", "map", "soundbank", "music", "audio", "data"];
+
+// every resource of the run: kind and index in that kind's list
+store Run {
+    mut kinds:   vector::vector[i64];
+    mut at:      vector::vector[i64];
+    mut sprites: vector::vector[sprite::Sprite];
+    mut bgs:     vector::vector[bg::Background];
+    mut panels:  vector::vector[bg::Panel];
+    mut maps:    vector::vector[tmap::TileMap];
+    mut auds:    vector::vector[audio::Sound];
+}
+
+func res_of[run: Run, i: i64] return[ctx::Res] {
+    expr k = run.kinds.get[i];
+    expr a = run.at.get[i];
+    if[k == K_SPRITE] {
+        return run.sprites.get[a].r;
+    };
+    if[k == K_BACKGROUND] {
+        return run.bgs.get[a].r;
+    };
+    if[k == K_PANEL || k == K_PATCH] {
+        return run.panels.get[a].r;
+    };
+    if[k == K_MAP] {
+        return run.maps.get[a].r;
+    };
+    return run.auds.get[a].r;
+}
+
+func analyse[c: ctx::Ctx, run: Run, i: i64] return[i64!_] {
+    expr k = run.kinds.get[i];
+    expr a = run.at.get[i];
+    if[k == K_SPRITE] {
+        mut s = run.sprites.get[a];
+        sprite::analyse[c, s]?;
+        run.sprites.put[a, s];
+    } elif[k == K_BACKGROUND] {
+        mut s = run.bgs.get[a];
+        bg::background_analyse[c, s]?;
+        run.bgs.put[a, s];
+    } elif[k == K_PANEL || k == K_PATCH] {
+        mut s = run.panels.get[a];
+        bg::panel_analyse[c, s]?;
+        run.panels.put[a, s];
+    } elif[k == K_MAP] {
+        mut s = run.maps.get[a];
+        tmap::analyse[c, s]?;
+        run.maps.put[a, s];
+    } else {
+        mut s = run.auds.get[a];
+        audio::analyse[c, s]?;
+        run.auds.put[a, s];
+    };
+    return Ok[0];
+}
+
+func build[c: ctx::Ctx, run: Run, i: i64] return[i64!_] {
+    expr k = run.kinds.get[i];
+    expr a = run.at.get[i];
+    if[k == K_SPRITE] {
+        mut s = run.sprites.get[a];
+        sprite::build[c, s]?;
+        run.sprites.put[a, s];
+    } elif[k == K_BACKGROUND] {
+        mut s = run.bgs.get[a];
+        bg::background_build[c, s]?;
+        run.bgs.put[a, s];
+    } elif[k == K_PANEL || k == K_PATCH] {
+        mut s = run.panels.get[a];
+        bg::panel_build[c, s]?;
+        run.panels.put[a, s];
+    } elif[k == K_MAP] {
+        mut s = run.maps.get[a];
+        tmap::build[c, s]?;
+        run.maps.put[a, s];
+    } else {
+        mut s = run.auds.get[a];
+        audio::build[c, s]?;
+        run.auds.put[a, s];
+    };
+    return Ok[0];
+}
+
+func sigma[c: ctx::Ctx, run: Run, i: i64, L: text::builder] return[i64!_] {
+    expr k = run.kinds.get[i];
+    expr a = run.at.get[i];
+    if[k == K_SPRITE] {
+        return sprite::sigma[c, run.sprites.get[a], L];
+    };
+    if[k == K_BACKGROUND] {
+        return bg::background_sigma[c, run.bgs.get[a], L];
+    };
+    if[k == K_PANEL || k == K_PATCH] {
+        return bg::panel_sigma[c, run.panels.get[a], L];
+    };
+    if[k == K_MAP] {
+        return tmap::sigma[c, run.maps.get[a], L];
+    };
+    return audio::sigma[c, run.auds.get[a], L];
+}
+
+func info[c: ctx::Ctx, run: Run, i: i64, d: document::document, o: i64] return[i64!_] {
+    expr k = run.kinds.get[i];
+    expr a = run.at.get[i];
+    if[k == K_SPRITE] {
+        return sprite::info[c, run.sprites.get[a], d, o];
+    };
+    if[k == K_BACKGROUND] {
+        return bg::background_info[c, run.bgs.get[a], d, o];
+    };
+    if[k == K_PANEL || k == K_PATCH] {
+        return bg::panel_info[c, run.panels.get[a], d, o];
+    };
+    if[k == K_MAP] {
+        return tmap::info[c, run.maps.get[a], d, o];
+    };
+    return audio::info[c, run.auds.get[a], d, o];
+}
+
+// a late blob's final bytes
+func fill[c: ctx::Ctx, run: Run, b: ctx::Blob] return[own str!_] {
+    mut ri = 0 - 1;
+    over[i = 0 until run.kinds.count[]] {
+        if[res_of[run, i].idx == b.res] {
+            set ri = i;
+        };
+    };
+    expr k = run.kinds.get[ri];
+    expr a = run.at.get[ri];
+    if[k == K_SPRITE] {
+        return sprite::fill[c, run.sprites.get[a]];
+    };
+    return audio::fill[c, run.auds.get[a]];
+}
+
+// is the resource placed or given palettes at run time (its _load[] is the game's to call)?
+func is_dynamic[run: Run, i: i64] return[bool] {
+    expr k      = run.kinds.get[i];
+    expr a      = run.at.get[i];
+    expr r      = res_of[run, i];
+    mut dyn     = false;
+    mut managed = false;
+    if[k == K_SPRITE] {
+        set dyn     = run.sprites.get[a].dynamic;
+        set managed = run.sprites.get[a].managed;
+    } elif[k == K_BACKGROUND] {
+        set dyn = run.bgs.get[a].dynamic;
+    } elif[k == K_MAP] {
+        set dyn = run.maps.get[a].dynamic;
+    };
+    return dyn || managed || (r.dpal && (k == K_BACKGROUND || k == K_PANEL || r.bpp == 8));
+}
+
+// ---- the palettes: raw blobs (one per run of used banks) and the Sigma that loads them ----
+
+func palette_blobs[c: ctx::Ctx, lines: text::builder] return[vector::vector[i64]!_] {
+    mut out = core::ivec[];
+    over[cls = 0 until 2] {
+        mut entries = core::ivec_n[256, 0 - 1];
+        mut banks   = c.banks_bg;
+        mut pal8    = c.pal8_bg;
+        mut free    = c.bp_bg.free;
+        mut base    = "regs::PALRAM";
+        mut name    = "bg";
+        if[cls == 1] {
+            set banks = c.banks_obj;
+            set pal8  = c.pal8_obj;
+            set free  = c.bp_obj.free;
+            set base  = "regs::PALRAM + 512";
+            set name  = "obj";
+        };
+        over[i = 0 until banks.nums.count[]] {
+            expr cols = banks.cols.get[i];
+            over[k = 0 until cols.count[]] {
+                entries.put[banks.nums.get[i] * 16 + 1 + k, cols.get[k]];
+            };
+        };
+        mut j = 0;
+        limit[j < pal8.count[]][j += 2] {
+            entries.put[pal8.get[j], pal8.get[j + 1]];
+        };
+        mut used = core::ivec_n[16, 0];
+        over[e = 0 until 256] {
+            if[entries.get[e] >= 0] {
+                used.put[e / 16, 1];
+            };
+        };
+        // in use: these, and the banks that are not free (reserved)
+        mut inuse = core::ivec[];
+        over[bk = 0 until 16] {
+            mut isfree = false;
+            over[i = 0 until free.count[]] {
+                if[free.get[i] == bk] {
+                    set isfree = true;
+                };
+            };
+            if[used.get[bk] == 1 || !isfree] {
+                inuse.push[bk];
+            };
+        };
+        if[cls == 0] {
+            set c.used_bg = inuse;
+        } else {
+            set c.used_obj = inuse;
+        };
+        mut bk = 0;
+        limit[bk < 16] {
+            if[used.get[bk] == 0] {
+                set bk += 1;
+                continue;
+            };
+            mut e = bk;
+            limit[e + 1 < 16 && used.get[e + 1] == 1][e += 1] {};
+            mut data = core::builder[];
+            over[b = bk to e] {
+                over[i = 0 until 16] {
+                    expr v = entries.get[b * 16 + i];
+                    core::put16[data, core::imax[v, 0]]?;
+                };
+            };
+            expr label = core::cat[[name, "_palette_", bk]]?;
+            expr id    = ctx::blob_mode[c, 0 - 1, label[..], data.as_str[], "none"]?;
+            out.push[id];
+            // blob, then "dst<TAB>what" lines, resolved once offsets are known
+            core::line[lines, [id, "\t", base, " + ", bk * 32, "\t", name, " palette banks ", bk, "..", e]]?;
+            set bk = e + 1;
+        };
+    };
+    return Ok[out];
+}
+
+// ---- the generated module ----
+
+func module[c: ctx::Ctx, run: Run, name: str, manifest: str, pal_lines: str] return[own str!_] {
+    mut L        = core::builder[];
+    mut has      = core::ivec_n[9, 0];
+    mut managed  = false;
+    mut streamed = false;
+    over[i = 0 until run.kinds.count[]] {
+        expr k = run.kinds.get[i];
+        has.put[k, 1];
+        if[k == K_SPRITE && run.sprites.get[run.at.get[i]].managed] {
+            set managed = true;
+        };
+        if[k == K_AUDIO && run.auds.get[run.at.get[i]].stream] {
+            set streamed = true;
+        };
+    };
+    core::line[L, [f"// Generated by tools/gba/gba-pack from {path::basename[manifest]}. Do not edit."]]?;
+    core::line[L, ["//"]]?;
+    core::line[L, [f"// Link {name}.s into the ROM (GBA_ASSETS={name}.s tools/gba/build_rom.sh game.sig game.gba)"]]?;
+    core::line[L, ["// and call load_palettes[] (or load_all[]) once at start-up."]]?;
+    core::line[L, [""]]?;
+    core::line[L, ["use[gba::packed];"]]?;
+    core::line[L, ["use[gba::regs];"]]?;
+    core::line[L, ["use[gba::vram];"]]?;
+    if[has.get[K_SPRITE] == 1 || has.get[K_PATCH] == 1] {
+        core::line[L, ["use[gba::sprite];"]]?;
+    };
+    if[has.get[K_PATCH] == 1] {
+        core::line[L, ["use[gba::patch];"]]?;
+    };
+    if[managed] {
+        core::line[L, ["use[gba::actor];"]]?;
+    };
+    if[has.get[K_BACKGROUND] == 1 || has.get[K_MAP] == 1 || has.get[K_PANEL] == 1] {
+        core::line[L, ["use[gba::tile];"]]?;
+    };
+    if[has.get[K_MAP] == 1] {
+        core::line[L, ["use[gba::tileset];"]]?;
+        core::line[L, ["use[gba::map];"]]?;
+    };
+    if[has.get[K_AUDIO] == 1] {
+        core::line[L, ["use[gba::sound];"]]?;
+    };
+    if[streamed] {
+        core::line[L, ["use[gba::stream];"]]?;
+    };
+    if[c.adpcm_steps >= 0] {
+        core::line[L, [""]]?;
+        core::line[
+            L,
+            [f"const ADPCM_STEPS: u32 = {c.blobs.get[c.adpcm_steps].off};     // the step table adpcm_run[] reads"],
+        ]?;
+    };
+    core::line[L, [""]]?;
+    core::line[L, ["// palettes"]]?;
+    core::line[L, ["func load_palettes[] {"]]?;
+    mut at = 0;
+    limit[at < core::slen[pal_lines]] {
+        expr e    = script::line_end[pal_lines, at];
+        expr ln   = pal_lines[at until e] as str;
+        set at    = e + 1;
+        expr t1   = strings::find_byte[ln, 9];
+        expr rest = ln[t1 + 1 until core::slen[ln]] as str;
+        expr t2   = strings::find_byte[rest, 9];
+        expr id   = core::slen[ln[0 until t1] as str];
+        expr b    = c.blobs.get[blob_id[ln[0 until t1] as str]];
+        core::line[
+            L,
+            [f"    packed::copy[{b.off}, {core::slen[b.raw]}, {rest[0 until t2] as str}];   // {rest[t2 + 1 until core::slen[rest]] as str}"],
+        ]?;
+    };
+    if[core::slen[pal_lines] == 0] {
+        core::line[L, ["    // (no palettes)"]]?;
+    };
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    over[i = 0 until run.kinds.count[]] {
+        sigma[c, run, i, L]?;
+    };
+    core::line[L, ["// tell gba::vram which video memory the statically placed resources use, so that"]]?;
+    core::line[L, ["// run-time allocations (resources marked dynamic) go elsewhere. Resets the allocator."]]?;
+    core::line[L, ["func claim_static[] {"]]?;
+    core::line[L, ["    vram::reset[];"]]?;
+    expr bo = c.bgmem.owners[];
+    mut k   = 0;
+    limit[k < bo.count[]][k += 3] {
+        core::line[L, [f"    vram::reserve_bg[{bo.get[k]}, {bo.get[k + 1]}];   // {c.bgmem.name[bo.get[k + 2]]}"]]?;
+    };
+    expr oo = c.objmem.owners[];
+    set k   = 0;
+    limit[k < oo.count[]][k += 3] {
+        core::line[L, [f"    vram::reserve_obj[{oo.get[k]}, {oo.get[k + 1]}];   // {c.objmem.name[oo.get[k + 2]]}"]]?;
+    };
+    over[i = 0 until c.used_bg.count[]] {
+        core::line[L, [f"    vram::reserve_pal_bg[{c.used_bg.get[i]}];   // palette bank in use"]]?;
+    };
+    over[i = 0 until c.used_obj.count[]] {
+        core::line[L, [f"    vram::reserve_pal_obj[{c.used_obj.get[i]}];   // palette bank in use"]]?;
+    };
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    core::line[L, ["// claim_static[], the palettes, then every statically placed sprite and background"]]?;
+    core::line[L, ["// (dynamic ones are loaded by calling their <name>_load[]; maps by <map>_open[])"]]?;
+    core::line[L, ["func load_all[] {"]]?;
+    core::line[L, ["    claim_static[];"]]?;
+    core::line[L, ["    load_palettes[];"]]?;
+    over[i = 0 until run.kinds.count[]] {
+        expr kk = run.kinds.get[i];
+        if[(kk == K_SPRITE || kk == K_BACKGROUND || kk == K_PANEL || kk == K_PATCH) && !is_dynamic[run, i]] {
+            core::line[L, [f"    {res_of[run, i].name}_load[];"]]?;
+        };
+    };
+    core::line[L, ["}"]]?;
+    // "\n".join(L) with a last empty item: the text ends in one newline
+    return L.to_owned[];
+}
+
+func blob_id[s: str] return[i64] {
+    mut v = 0;
+    over[i = 0 until core::slen[s]] {
+        set v = v * 10 + ((s[i] as i64) - 48);
+    };
+    return v;
+}
+
+func blob_info[c: ctx::Ctx, d: document::document, o: i64, id: i64] return[i64!_] {
+    expr b = c.blobs.get[id];
+    expr x = json::put_obj[d, o, b.label]?;
+    json::put_int[d, x, "offset", b.off]?;
+    json::put_int[d, x, "raw", core::slen[b.raw]]?;
+    json::put_int[d, x, "stored", core::slen[b.stored]]?;
+    json::put_str[d, x, "method", compress::method_name[b.method]]?;
+    return Ok[0];
+}
+
+func report[c: ctx::Ctx, run: Run, name: str, total: i64] return[own str!_] {
+    mut d  = script::document[];
+    expr o = json::obj[d]?;
+    json::put_str[d, o, "name", name]?;
+    json::put_int[d, o, "blob_bytes", total]?;
+    expr pals = json::put_obj[d, o, "palettes"]?;
+    over[cls = 0 until 2] {
+        mut banks = c.banks_bg;
+        mut n8    = c.pal8_bg.count[] / 2;
+        mut nm    = "bg";
+        if[cls == 1] {
+            set banks = c.banks_obj;
+            set n8    = c.pal8_obj.count[] / 2;
+            set nm    = "obj";
+        };
+        expr p  = json::put_obj[d, pals, nm]?;
+        expr bk = json::put_obj[d, p, "banks"]?;
+        over[i = 0 until banks.nums.count[]] {
+            expr a    = json::put_arr[d, bk, core::cat[[banks.nums.get[i]]]?[..]]?;
+            expr cols = banks.cols.get[i];
+            over[k = 0 until cols.count[]] {
+                json::push_str[d, a, core::hex[cols.get[k], 4]?[..]]?;
+            };
+        };
+        json::put_int[d, p, "colours_8bit", n8]?;
+    };
+    expr bv = json::put_arr[d, o, "bg_vram"]?;
+    expr bo = c.bgmem.owners[];
+    mut k   = 0;
+    limit[k < bo.count[]][k += 3] {
+        expr x = json::push_obj[d, bv]?;
+        json::put_str[d, x, "owner", c.bgmem.name[bo.get[k + 2]]]?;
+        json::put_int[d, x, "byte_offset", bo.get[k] * 32]?;
+        json::put_int[d, x, "bytes", bo.get[k + 1] * 32]?;
+    };
+    json::put_int[d, o, "bg_vram_free_bytes", c.bgmem.free_units[] * 32]?;
+    expr ot = json::put_arr[d, o, "obj_tiles"]?;
+    expr oo = c.objmem.owners[];
+    set k   = 0;
+    limit[k < oo.count[]][k += 3] {
+        expr x = json::push_obj[d, ot]?;
+        json::put_str[d, x, "owner", c.objmem.name[oo.get[k + 2]]]?;
+        json::put_int[d, x, "first_tile", oo.get[k]]?;
+        json::put_int[d, x, "tiles", oo.get[k + 1]]?;
+    };
+    json::put_int[d, o, "obj_tiles_free", c.objmem.free_units[]]?;
+    expr ew = json::put_obj[d, o, "ewram_window"]?;
+    json::put_int[d, ew, "start", c.ewram_start]?;
+    json::put_int[d, ew, "bytes", c.ewram_size]?;
+    expr eg = json::put_arr[d, o, "ewram_grids"]?;
+    expr eo = c.ewram.owners[];
+    set k   = 0;
+    limit[k < eo.count[]][k += 3] {
+        expr x = json::push_obj[d, eg]?;
+        json::put_str[d, x, "owner", c.ewram.name[eo.get[k + 2]]]?;
+        json::put_int[d, x, "address", c.ewram_start + eo.get[k] * 4]?;
+        json::put_int[d, x, "bytes", eo.get[k + 1] * 4]?;
+    };
+    expr rs = json::put_obj[d, o, "resources"]?;
+    over[i = 0 until run.kinds.count[]] {
+        expr r = res_of[run, i];
+        expr x = json::put_obj[d, rs, r.name]?;
+        info[c, run, i, d, x]?;
+        json::put_str[d, x, "kind", r.kind]?;
+        mut raw    = 0;
+        mut stored = 0;
+        over[j = 0 until r.blobs.count[]] {
+            expr b = c.blobs.get[r.blobs.get[j]];
+            set raw += core::slen[b.raw];
+            set stored += core::slen[b.stored];
+        };
+        json::put_int[d, x, "raw_bytes", raw]?;
+        json::put_int[d, x, "stored_bytes", stored]?;
+        expr bl = json::put_obj[d, x, "blobs"]?;
+        over[j = 0 until r.blobs.count[]] {
+            blob_info[c, d, bl, r.blobs.get[j]]?;
+        };
+    };
+    expr wa = json::put_arr[d, o, "warnings"]?;
+    over[i = 0 until c.warnings.count[]] {
+        json::push_str[d, wa, c.warnings.get[i]]?;
+    };
+    mut b = core::builder[];
+    json::dump[d, o, b, 0]?;
+    b.append["\n"]?;
+    return b.to_owned[];
+}
+
+func abspath[p: str] return[own str!_] {
+    if[path::is_absolute[p]] {
+        return path::normalize[p];
+    };
+    expr cwd = dir::current_dir[]?;
+    expr j   = path::join[cwd[..], p]?;
+    return path::normalize[j[..]];
+}
+
+func load_manifest[d: document::document, p: str] return[i64!_] {
+    if[!script::exists[p]] {
+        core::fail[core::cat[["cannot read ", p, ": [Errno 2] No such file or directory: ", core::repr[p]?[..]]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[strings::ends_with[p, ".json"]] {
+        match script::load_json[d, p] {
+            Ok[r] => { return Ok[r]; },
+            Err[e] => {},
+        };
+    } else {
+        match script::load_toml[d, p] {
+            Ok[r] => { return Ok[r]; },
+            Err[e] => {},
+        };
+    };
+    core::fail[core::cat[[p, ": ", document::describe[d.err_code], " (at byte ", d.err_offset, ")"]]?[..]];
+    return Err[core::failed[]];
+}
+
+store Done {
+    mut name: str;
+    mut out:  str;
+    mut rep:  str;
+}
+
+func pack[manifest: str, out_arg: str, name_arg: str, root: str] return[Done!_] {
+    mut d     = script::document[];
+    expr top  = load_manifest[d, manifest]?;
+    expr absm = abspath[manifest]?;
+    expr base = path::dirname[absm[..]];
+    mut c     = ctx::ctx_new[d, top, root]?;
+    expr opts = c.opts;
+    mut name  = name_arg;
+    if[core::slen[name] == 0] {
+        set name = ctx::sstr[d, opts, "name", ""];
+    };
+    if[core::slen[name] == 0] {
+        set name = "assets";
+    };
+    mut out     = out_arg;
+    mut out_own = text::concat["", ""]?;
+    if[core::slen[out] == 0] {
+        set out_own = path::join[base, ctx::sstr[d, opts, "out", "."]]?;
+        set out     = out_own[..];
+    };
+    mut run = Run[
+        kinds = core::ivec[],
+        at = core::ivec[],
+        sprites = vector::vector_new[sprite::Sprite][heap::default_allocator[]],
+        bgs = vector::vector_new[bg::Background][heap::default_allocator[]],
+        panels = vector::vector_new[bg::Panel][heap::default_allocator[]],
+        maps = vector::vector_new[tmap::TileMap][heap::default_allocator[]],
+        auds = vector::vector_new[audio::Sound][heap::default_allocator[]],
+    ];
+    mut seen = core::smap_new[];
+    over[k = 0 until 9] {
+        expr lst = ctx::sget[d, top, KINDS[k]];
+        if[lst < 0] {
+            continue;
+        };
+        mut rs = d.first[lst];
+        limit[rs >= 0][rs = d.next[rs]] {
+            expr idx       = run.kinds.count[];
+            mut rname: str = "";
+            if[k == K_SPRITE] {
+                expr s    = sprite::new[c, idx, rs, base]?;
+                set rname = s.r.name;
+                run.at.push[run.sprites.count[]];
+                run.sprites.push[s];
+            } elif[k == K_BACKGROUND] {
+                expr s    = bg::background_new[c, idx, rs, base]?;
+                set rname = s.r.name;
+                run.at.push[run.bgs.count[]];
+                run.bgs.push[s];
+            } elif[k == K_PANEL || k == K_PATCH] {
+                expr s    = bg::panel_new[c, idx, rs, base, k == K_PATCH]?;
+                set rname = s.r.name;
+                run.at.push[run.panels.count[]];
+                run.panels.push[s];
+            } elif[k == K_MAP] {
+                expr s    = tmap::new[c, idx, rs, base]?;
+                set rname = s.r.name;
+                run.at.push[run.maps.count[]];
+                run.maps.push[s];
+            } else {
+                expr s    = audio::new[c, idx, KINDS[k], rs, base]?;
+                set rname = s.r.name;
+                run.at.push[run.auds.count[]];
+                run.auds.push[s];
+            };
+            run.kinds.push[k];
+            if[seen.has[rname]] {
+                core::fail[core::cat[["resource name ", core::repr[rname]?[..], " is used twice"]]?[..]];
+                return Err[core::failed[]];
+            };
+            seen.put[rname, 1]?;
+        };
+    };
+    if[run.kinds.count[] == 0] {
+        core::fail[core::cat[[manifest, " lists no resources"]]?[..]];
+        return Err[core::failed[]];
+    };
+    over[i = 0 until run.kinds.count[]] {
+        analyse[c, run, i]?;
+    };
+    ctx::solve_palettes[c]?;
+    over[i = 0 until run.kinds.count[]] {
+        build[c, run, i]?;
+    };
+    mut pal_lines = core::builder[];
+    expr pal_ids  = palette_blobs[c, pal_lines]?;
+    // lay everything out: palettes first, each blob word aligned
+    mut order = core::ivec[];
+    over[i = 0 until pal_ids.count[]] {
+        order.push[pal_ids.get[i]];
+    };
+    over[i = 0 until c.blobs.count[]] {
+        mut is_pal = false;
+        over[j = 0 until pal_ids.count[]] {
+            if[pal_ids.get[j] == i] {
+                set is_pal = true;
+            };
+        };
+        if[!is_pal] {
+            order.push[i];
+        };
+    };
+    mut off = 0;
+    over[i = 0 until order.count[]] {
+        mut b     = c.blobs.get[order.get[i]];
+        set b.off = off;
+        set off += (core::slen[b.stored] + 3) & (0 - 4);
+        c.blobs.put[order.get[i], b];
+    };
+    mut blob = core::builder[];
+    over[i = 0 until order.count[]] {
+        mut b = c.blobs.get[order.get[i]];
+        if[b.late != ctx::LATE_NONE] {
+            expr data    = fill[c, run, b]?;
+            set b.stored = text::concat[data[..], ""]?;
+            set b.raw    = data;
+            c.blobs.put[order.get[i], b];
+        };
+        blob.append[b.stored]?;
+        core::zeros[blob, ((core::slen[b.stored] + 3) & (0 - 4)) - core::slen[b.stored]]?;
+        // self-check: what the BIOS will unpack is what we packed
+        if[b.method != compress::NONE] {
+            expr back = compress::decompress[b.stored]?;
+            if[!strings::equal[back[..], b.raw]] {
+                core::fail[core::cat[["internal: ", b.label, " does not round-trip through its compressor"]]?[..]];
+                return Err[core::failed[]];
+            };
+        };
+    };
+    expr sig = module[c, run, name, manifest, pal_lines.as_str[]]?;
+    script::run[["mkdir", "-p", out]]?;
+    expr binp = core::cat[[out, "/", name, ".bin"]]?;
+    script::write[binp[..], blob.as_str[]]?;
+    expr sp = core::cat[[out, "/", name, ".s"]]?;
+    script::write[
+        sp[..],
+        core::cat[[
+            "@ generated by gba-pack: the resource blob, linked into ROM\n",
+            "\t.section .rodata.assets, \"a\", %progbits\n\t.balign 4\n\t.global __gba_assets\n",
+            "__gba_assets:\n\t.incbin \"",
+            name,
+            ".bin\"\n",
+        ]]?[..],
+    ]?;
+    expr sigp = core::cat[[out, "/", name, ".sig"]]?;
+    script::write[sigp[..], sig[..]]?;
+    expr rep = report[c, run, name, blob.count[]]?;
+    expr jp  = core::cat[[out, "/", name, ".json"]]?;
+    script::write[jp[..], rep[..]]?;
+    return Ok[Done[name = text::concat[name, ""]?, out = text::concat[out, ""]?, rep = rep]];
+}
+
+// ---- main ----
+
+script::set_echo[false];
+mut manifest: str = "";
+mut out: str      = "";
+mut name: str     = "";
+mut quiet         = false;
+mut ai            = 0;
+limit[ai < script::arg_count[]][ai += 1] {
+    expr a = script::arg[ai];
+    expr v = ai + 1 < script::arg_count[];
+    if[(core::eq[a, "-o"] || core::eq[a, "--out"]) && v] {
+        set ai += 1;
+        set out = script::arg[ai];
+    } elif[(core::eq[a, "-n"] || core::eq[a, "--name"]) && v] {
+        set ai += 1;
+        set name = script::arg[ai];
+    } elif[core::eq[a, "-q"] || core::eq[a, "--quiet"]] {
+        set quiet = true;
+    } elif[core::slen[a] > 0 && a[0] != 45 && core::slen[manifest] == 0] {
+        set manifest = a;
+    } else {
+        io::eprint[["usage: gba-pack [-h] [-o OUT] [-n NAME] [-q] manifest\n"]];
+        return 2;
+    };
+};
+
+if[core::slen[manifest] == 0] {
+    io::eprint[[
+        "usage: gba-pack [-h] [-o OUT] [-n NAME] [-q] manifest\n",
+        "gba-pack: error: the following arguments are required: manifest\n",
+    ]];
+    return 2;
+};
+
+// the repository root: three directories above this script
+expr me   = abspath[script::program[]]?;
+expr root = path::dirname[path::dirname[path::dirname[path::dirname[me[..]]]]];
+match pack[manifest, out, name, root] {
+    Ok[done] => {
+        if[!quiet] {
+            io::print[f"gba-pack: wrote {done.out}/{done.name}.{{bin,s,sig,json}}\n"];
+            summary[done.rep]?;
+        };
+    },
+    Err[e] => {
+        io::eprint[["gba-pack: error: ", core::error_text[], "\n"]];
+        return 1;
+    },
+};
+
+// the report as a few lines per resource
+func summary[rep: str] return[i64!_] {
+    mut d   = script::document[];
+    expr o  = script::load_json_text[d, rep]?;
+    expr rs = d.get[o, "resources"];
+    mut r   = d.first[rs];
+    limit[r >= 0][r = d.next[r]] {
+        expr kind = d.text_of[d.get[r, "kind"]];
+        mut extra = core::builder[];
+        expr n    = d.key_of[r];
+        if[core::eq[kind, "sprite"]] {
+            core::put[
+                extra,
+                [
+                    d.as_int[d.get[r, "width"]],
+                    "x",
+                    d.as_int[d.get[r, "height"]],
+                    ", ",
+                    d.as_int[d.get[r, "frames"]],
+                    " frames (",
+                    d.as_int[d.get[r, "unique_frames"]],
+                    " unique)",
+                ],
+            ]?;
+        } elif[core::eq[kind, "background"]] {
+            mut tip = d.get[r, "tiles_in_picture"];
+            if[tip < 0] {
+                set tip = d.get[r, "unique_tiles"];
+            };
+            core::put[
+                extra,
+                [
+                    d.as_int[d.get[r, "width"]],
+                    "x",
+                    d.as_int[d.get[r, "height"]],
+                    ", ",
+                    d.as_int[d.get[r, "unique_tiles"]],
+                    " tiles (from ",
+                    d.as_int[tip],
+                    ")",
+                ],
+            ]?;
+        } elif[core::eq[kind, "music"]] {
+            core::put[
+                extra,
+                [
+                    d.as_int[d.get[r, "channels"]],
+                    " channels, ",
+                    d.as_int[d.get[r, "orders"]],
+                    " orders, ",
+                    d.as_int[d.get[r, "samples"]],
+                    " samples",
+                ],
+            ]?;
+        } elif[core::eq[kind, "soundbank"]] {
+            core::put[extra, [d.len[d.get[r, "samples"]], " samples"]]?;
+        } elif[core::eq[kind, "patch"]] {
+            expr g = d.get[r, "grid"];
+            core::put[
+                extra,
+                [
+                    d.as_int[d.at[g, 0]],
+                    "x",
+                    d.as_int[d.at[g, 1]],
+                    " tile sprite nine-patch, ",
+                    d.as_int[d.get[r, "tiles"]],
+                    " OBJ tiles",
+                ],
+            ]?;
+        } elif[core::eq[kind, "panel"]] {
+            expr g = d.get[r, "grid"];
+            core::put[
+                extra,
+                [
+                    d.as_int[d.at[g, 0]],
+                    "x",
+                    d.as_int[d.at[g, 1]],
+                    " tiles nine-patch, ",
+                    d.as_int[d.get[r, "tiles"]],
+                    " tiles",
+                ],
+            ]?;
+        } elif[core::eq[kind, "map"]] {
+            core::put[
+                extra,
+                [
+                    d.as_int[d.get[r, "width_metatiles"]],
+                    "x",
+                    d.as_int[d.get[r, "height_metatiles"]],
+                    " metatiles, ",
+                    d.len[d.get[r, "layers"]],
+                    " layers, ",
+                    d.as_int[d.get[r, "metatiles"]],
+                    " metatiles, ",
+                    d.as_int[d.get[r, "tiles"]],
+                    " tiles",
+                ],
+            ]?;
+        } elif[core::eq[kind, "audio"]] {
+            core::put[
+                extra,
+                [
+                    d.as_int[d.get[r, "rate"]],
+                    " Hz, ",
+                    d.as_int[d.get[r, "samples"]],
+                    " samples, ",
+                    d.text_of[d.get[r, "codec"]],
+                ],
+            ]?;
+            if[d.as_bool[d.get[r, "loop"]]] {
+                extra.append[", loop"]?;
+            };
+            if[d.as_bool[d.get[r, "stream"]]] {
+                extra.append[", streamed"]?;
+            };
+        };
+        expr k1 = script::pad_right[kind, 10]?;
+        expr n1 = script::pad_right[n, 14]?;
+        expr a1 = script::pad_left[core::cat[[d.as_int[d.get[r, "raw_bytes"]]]]?[..], 6]?;
+        expr a2 = script::pad_left[core::cat[[d.as_int[d.get[r, "stored_bytes"]]]]?[..], 6]?;
+        io::print["  ", k1[..], " ", n1[..], " ", a1[..], " -> ", a2[..], " bytes  ", extra.as_str[], "\n"];
+    };
+    expr pals = d.get[o, "palettes"];
+    over[cls = 0 until 2] {
+        mut nm = "bg";
+        if[cls == 1] {
+            set nm = "obj";
+        };
+        expr p  = d.get[pals, nm];
+        expr bk = d.get[p, "banks"];
+        if[d.len[bk] > 0] {
+            // the bank numbers, numerically
+            mut nums = core::ivec[];
+            mut x    = d.first[bk];
+            limit[x >= 0][x = d.next[x]] {
+                nums.push[blob_id[d.key_of[x]]];
+            };
+            core::ivec_sort[nums];
+            mut list = core::builder[];
+            over[i = 0 until nums.count[]] {
+                if[i > 0] {
+                    list.append[", "]?;
+                };
+                core::put[list, [nums.get[i]]]?;
+            };
+            io::print["  ", nm, " palette banks used: ", list.as_str[], "\n"];
+        } elif[d.as_int[d.get[p, "colours_8bit"]] > 0] {
+            io::print["  ", nm, " palette: ", d.as_int[d.get[p, "colours_8bit"]], " colours (8-bit)\n"];
+        };
+    };
+    io::print[
+        "  background VRAM free: ",
+        d.as_int[d.get[o, "bg_vram_free_bytes"]],
+        " bytes; OBJ tiles free: ",
+        d.as_int[d.get[o, "obj_tiles_free"]],
+        "\n",
+    ];
+    io::print["  ROM resource blob: ", d.as_int[d.get[o, "blob_bytes"]], " bytes\n"];
+    expr ws = d.get[o, "warnings"];
+    mut w   = d.first[ws];
+    limit[w >= 0][w = d.next[w]] {
+        io::print["  warning: ", d.text_of[w], "\n"];
+    };
+    return Ok[0];
+}

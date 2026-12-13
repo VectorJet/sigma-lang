@@ -1,0 +1,5 @@
+# a functional module cannot define main (S051)
+sigc-fail S051 main.sig -t amd64
+# a file's own mode[...] overrides the global one
+sigc own.sig -t amd64
+run own amd64 4

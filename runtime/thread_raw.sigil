@@ -1,0 +1,20 @@
+// Thread start without the C library (book 25.5.8): the driver links this
+// or thread_libc.sigil next to sigma_rt.sigil. Here std's
+// platform::linux::thread::start clones the thread itself, giving it a
+// thread-local block from __sigma_tls_place.
+pub func i64 @__sigma_thread_libc() {
+@entry:
+    ret i64 0
+}
+
+// never called without the C library
+pub func i64 @__sigma_thread_libc_start(i64 %low, i64 %size, ptr(void) %code, ptr(void) %env) {
+@entry:
+    ret i64 -38
+}
+
+// never called without the C library (threads are raw clones then)
+pub func void @__sigma_thread_libc_join(i64 %low) {
+@entry:
+    ret void
+}

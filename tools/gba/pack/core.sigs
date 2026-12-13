@@ -1,0 +1,658 @@
+/*
+ * tools/gba/pack/core.sigs — gba-pack's shared pieces: errors, byte buffers,
+ * decoded images, colour counts, and the bits of Python the output depends
+ * on (banker's rounding, repr of a string, identifiers).
+ *
+ * Errors: a failing function calls core::fail[msg] and returns
+ * Err[core::failed[]]; the driver prints core::error_text[]. Byte data is
+ * a str (immutable, from a file or a builder's to_owned) and is built with
+ * a text::builder and put8/put16/put32.
+ */
+use[std::core::strings];
+use[std::core::math];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::collections::hashmap];
+use[std::alloc::heap];
+use[std::fmt::buffer];
+use[tools::gba::pack::state];
+
+// ---- errors ----
+
+export func fail[msg: noescape str] {
+    state::set_error[msg];
+}
+
+export func failed[] return[state::PackError] {
+    return state::PackError.Failed;
+}
+
+export func error_text[] return[str] {
+    return state::error_text[];
+}
+
+// ---- text ----
+
+// the items formatted into one owned string
+export func cat[items: noescape slice[any]] return[own str!_] {
+    return buffer::cat[items];
+}
+
+// append the items and a newline
+export func line[b: text::builder, items: noescape slice[any]] return[i64!_] {
+    b.append[buffer::cat[items]?[..]]?;
+    b.append["\n"]?;
+    return Ok[0];
+}
+
+export func put[b: text::builder, items: noescape slice[any]] return[i64!_] {
+    b.append[buffer::cat[items]?[..]]?;
+    return Ok[0];
+}
+
+export func builder[] return[text::builder] {
+    return text::builder_new[heap::default_allocator[]];
+}
+
+export func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+export func eq[a: str, b: str] return[bool] {
+    return strings::equal[a, b];
+}
+
+// "0x%08x" / "0x%04x"
+export func hex[v: i64, digits: i64] return[own str!_] {
+    expr d = "0123456789abcdef";
+    mut b  = builder[];
+    b.append["0x"]?;
+    mut k = digits - 1;
+    limit[k >= 0][k -= 1] {
+        expr c = (v >> (k * 4)) & 15;
+        b.append[d[c until c + 1] as str]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// re.sub(r"[^0-9a-zA-Z_]", "_", s).lower(), "_" in front of a digit or nothing
+export func ident[s: str] return[own str!_] {
+    mut b = builder[];
+    mut i = 0;
+    limit[i < slen[s]] {
+        expr c = s[i];
+        if[strings::is_alnum[c] || c == 95] {
+            b.append[state::byte_str[strings::to_lower[c] as i64]]?;
+            set i += 1;
+            continue;
+        };
+        b.append["_"]?;
+        // one "_" per code point
+        set i += 1;
+        limit[i < slen[s] && (s[i] & 192) == 128][i += 1] {};
+    };
+    expr r = b.as_str[];
+    if[slen[r] == 0 || strings::is_digit[r[0]]] {
+        return text::join[["_", r], ""];
+    };
+    return b.to_owned[];
+}
+
+// ident(s).upper()
+export func upper_ident[s: str] return[own str!_] {
+    expr i = ident[s]?;
+    return upper[i[..]];
+}
+
+export func upper[s: str] return[own str!_] {
+    mut b = builder[];
+    over[i = 0 until slen[s]] {
+        b.append[state::byte_str[strings::to_upper[s[i]] as i64]]?;
+    };
+    return b.to_owned[];
+}
+
+// Python's repr() of a str
+export func repr[s: str] return[own str!_] {
+    mut q = "'";
+    if[strings::find_byte[s, 39] >= 0 && strings::find_byte[s, 34] < 0] {
+        set q = "\"";
+    };
+    mut b = builder[];
+    b.append[q]?;
+    over[i = 0 until slen[s]] {
+        expr c = s[i];
+        if[c == 92] {
+            b.append["\\\\"]?;
+        } elif[c == q[0]] {
+            b.append["\\"]?;
+            b.append[q]?;
+        } elif[c == 10] {
+            b.append["\\n"]?;
+        } elif[c == 13] {
+            b.append["\\r"]?;
+        } elif[c == 9] {
+            b.append["\\t"]?;
+        } elif[c < 32 || c == 127] {
+            expr h = hex[c as i64, 2]?;
+            b.append["\\x"]?;
+            b.append[h[2 until 4] as str]?;
+        } else {
+            b.append[state::byte_str[c as i64]]?;
+        };
+    };
+    b.append[q]?;
+    return b.to_owned[];
+}
+
+// a JSON string literal as Python's json.dumps writes it (ensure_ascii)
+export func json_str[b: text::builder, s: str] return[i64!_] {
+    b.append["\""]?;
+    mut i = 0;
+    limit[i < slen[s]] {
+        expr c = s[i];
+        if[c == 34] {
+            b.append["\\\""]?;
+        } elif[c == 92] {
+            b.append["\\\\"]?;
+        } elif[c == 10] {
+            b.append["\\n"]?;
+        } elif[c == 13] {
+            b.append["\\r"]?;
+        } elif[c == 9] {
+            b.append["\\t"]?;
+        } elif[c == 8] {
+            b.append["\\b"]?;
+        } elif[c == 12] {
+            b.append["\\f"]?;
+        } elif[c < 32 || c == 127] {
+            json_u[b, c as i64]?;
+        } elif[c < 128] {
+            b.append[state::byte_str[c as i64]]?;
+        } else {
+            // a UTF-8 sequence: \uXXXX (a surrogate pair above U+FFFF)
+            mut cp = 0;
+            mut n  = 1;
+            if[(c & 224) == 192] {
+                set cp = (c & 31) as i64;
+                set n  = 2;
+            } elif[(c & 240) == 224] {
+                set cp = (c & 15) as i64;
+                set n  = 3;
+            } else {
+                set cp = (c & 7) as i64;
+                set n  = 4;
+            };
+            over[k = 1 until n] {
+                if[i + k < slen[s]] {
+                    set cp = (cp << 6) | ((s[i + k] & 63) as i64);
+                };
+            };
+            if[cp >= 65536] {
+                expr v = cp - 65536;
+                json_u[b, 55296 + (v >> 10)]?;
+                json_u[b, 56320 + (v & 1023)]?;
+            } else {
+                json_u[b, cp]?;
+            };
+            set i += n;
+            continue;
+        };
+        set i += 1;
+    };
+    b.append["\""]?;
+    return Ok[0];
+}
+
+func json_u[b: text::builder, v: i64] return[i64!_] {
+    expr h = hex[v, 4]?;
+    b.append["\\u"]?;
+    b.append[h[2 until 6] as str]?;
+    return Ok[0];
+}
+
+// ---- numbers ----
+
+// Python's round() of a float: halves to even
+export func pyround[x: f64] return[i64] {
+    expr f = math::floor[x];
+    expr d = x - f;
+    mut r  = f as[truncate, i64];
+    if[d > 0.5] {
+        set r += 1;
+    } elif[d == 0.5 && (r & 1) != 0] {
+        set r += 1;
+    };
+    return r;
+}
+
+// int(round(ms * 60 / 1000.0)), at least 1: animation frame lengths in ticks
+export func ticks_of_ms[ms: i64] return[i64] {
+    expr t = pyround[((ms * 60) as f64) / 1000.0];
+    if[t < 1] {
+        return 1;
+    };
+    return t;
+}
+
+export func imin[a: i64, b: i64] return[i64] {
+    if[a < b] {
+        return a;
+    };
+    return b;
+}
+
+export func imax[a: i64, b: i64] return[i64] {
+    if[a > b] {
+        return a;
+    };
+    return b;
+}
+
+// Python's a % b for b > 0 (never negative)
+export func pmod[a: i64, b: i64] return[i64] {
+    expr r = a % b;
+    if[r < 0] {
+        return r + b;
+    };
+    return r;
+}
+
+// Python's a // b for b > 0 (rounds down)
+export func pdiv[a: i64, b: i64] return[i64] {
+    expr q = a / b;
+    if[(a % b) != 0 && a < 0] {
+        return q - 1;
+    };
+    return q;
+}
+
+// ---- bytes ----
+
+export func put8[b: text::builder, v: i64] return[i64!_] {
+    b.append[state::byte_str[v]]?;
+    return Ok[0];
+}
+
+export func put16[b: text::builder, v: i64] return[i64!_] {
+    b.append[state::byte_str[v]]?;
+    b.append[state::byte_str[v >> 8]]?;
+    return Ok[0];
+}
+
+export func put32[b: text::builder, v: i64] return[i64!_] {
+    b.append[state::byte_str[v]]?;
+    b.append[state::byte_str[v >> 8]]?;
+    b.append[state::byte_str[v >> 16]]?;
+    b.append[state::byte_str[v >> 24]]?;
+    return Ok[0];
+}
+
+// n zero bytes
+export func zeros[b: text::builder, n: i64] return[i64!_] {
+    over[i = 0 until n] {
+        b.append[state::byte_str[0]]?;
+    };
+    return Ok[0];
+}
+
+export func byte_str[v: i64] return[str] {
+    return state::byte_str[v];
+}
+
+export func u8at[s: str, i: i64] return[i64] {
+    return s[i] as i64;
+}
+
+export func le16[s: str, i: i64] return[i64] {
+    return (s[i] as i64) | ((s[i + 1] as i64) << 8);
+}
+
+export func le32[s: str, i: i64] return[i64] {
+    return le16[s, i] | (le16[s, i + 2] << 16);
+}
+
+export func sle16[s: str, i: i64] return[i64] {
+    expr v = le16[s, i];
+    if[v >= 32768] {
+        return v - 65536;
+    };
+    return v;
+}
+
+export func sle32[s: str, i: i64] return[i64] {
+    expr v = le32[s, i];
+    if[v >= 2147483648] {
+        return v - 4294967296;
+    };
+    return v;
+}
+
+export func be16[s: str, i: i64] return[i64] {
+    return ((s[i] as i64) << 8) | (s[i + 1] as i64);
+}
+
+export func be32[s: str, i: i64] return[i64] {
+    return (be16[s, i] << 16) | be16[s, i + 2];
+}
+
+// ---- vectors of i64 ----
+
+export func ivec[] return[vector::vector[i64]] {
+    return vector::vector_new[i64][heap::default_allocator[]];
+}
+
+export func ivec_n[n: i64, v: i64] return[vector::vector[i64]] {
+    mut x = ivec[];
+    over[i = 0 until n] {
+        x.push[v];
+    };
+    return x;
+}
+
+export func ivec_copy[a: vector::vector[i64]] return[vector::vector[i64]] {
+    mut x = ivec[];
+    over[i = 0 until a.count[]] {
+        x.push[a.get[i]];
+    };
+    return x;
+}
+
+export func ivec_eq[a: vector::vector[i64], b: vector::vector[i64]] return[bool] {
+    if[a.count[] != b.count[]] {
+        return false;
+    };
+    over[i = 0 until a.count[]] {
+        if[a.get[i] != b.get[i]] {
+            return false;
+        };
+    };
+    return true;
+}
+
+// insertion sort, ascending (the vectors here are short) — stable
+export func ivec_sort[a: vector::vector[i64]] {
+    over[i = 1 until a.count[]] {
+        expr v = a.get[i];
+        mut j  = i - 1;
+        limit[j >= 0 && a.get[j] > v][j -= 1] {
+            a.put[j + 1, a.get[j]];
+        };
+        a.put[j + 1, v];
+    };
+}
+
+// heap sort for long vectors (not stable: for distinct keys)
+export func ivec_sort_big[a: vector::vector[i64]] {
+    expr n    = a.count[];
+    mut start = n / 2 - 1;
+    limit[start >= 0][start -= 1] {
+        sift[a, start, n];
+    };
+    mut end = n - 1;
+    limit[end > 0][end -= 1] {
+        expr t = a.get[0];
+        a.put[0, a.get[end]];
+        a.put[end, t];
+        sift[a, 0, end];
+    };
+}
+
+func sift[a: vector::vector[i64], root0: i64, n: i64] {
+    mut root = root0;
+    limit[root * 2 + 1 < n] {
+        mut child = root * 2 + 1;
+        if[child + 1 < n && a.get[child] < a.get[child + 1]] {
+            set child += 1;
+        };
+        if[a.get[root] >= a.get[child]] {
+            return;
+        };
+        expr t = a.get[root];
+        a.put[root, a.get[child]];
+        a.put[child, t];
+        set root = child;
+    };
+}
+
+// ---- decoded images: 15-bit BGR colours, -1 for transparent ----
+
+export func rgb555[r: i64, g: i64, b: i64] return[i64] {
+    return ((r * 31 + 127) / 255) | (((g * 31 + 127) / 255) << 5) | (((b * 31 + 127) / 255) << 10);
+}
+
+export func chan[c: i64, ch: i64] return[i64] {
+    return (c >> (ch * 5)) & 31;
+}
+
+store Img {
+    mut w:  i64;
+    mut h:  i64;
+    mut px: vector::vector[i64];
+
+    op get[self: Img, x: i64, y: i64] return[i64] {
+        return self.px.get[y * self.w + x];
+    }
+
+    op crop[self: Img, x: i64, y: i64, w: i64, h: i64] return[Img] {
+        mut out = img_new[w, h];
+        over[yy = 0 until h] {
+            expr sy = y + yy;
+            if[sy >= 0 && sy < self.h] {
+                over[xx = 0 until w] {
+                    expr sx = x + xx;
+                    if[sx >= 0 && sx < self.w] {
+                        out.px.put[yy * w + xx, self.px.get[sy * self.w + sx]];
+                    };
+                };
+            };
+        };
+        return out;
+    }
+
+    // draw src over self at (dx, dy); transparent source pixels keep the destination
+    op blit[self: Img, src: Img, dx: i64, dy: i64] {
+        over[yy = 0 until src.h] {
+            expr ty = dy + yy;
+            if[ty < 0 || ty >= self.h] {
+                continue;
+            };
+            over[xx = 0 until src.w] {
+                expr tx = dx + xx;
+                if[tx >= 0 && tx < self.w] {
+                    expr c = src.px.get[yy * src.w + xx];
+                    if[c >= 0] {
+                        self.px.put[ty * self.w + tx, c];
+                    };
+                };
+            };
+        };
+    }
+
+    op transposed[self: Img] return[Img] {
+        mut out = img_new[self.h, self.w];
+        over[y = 0 until self.h] {
+            over[x = 0 until self.w] {
+                out.px.put[x * self.h + y, self.px.get[y * self.w + x]];
+            };
+        };
+        return out;
+    }
+
+    op hflipped[self: Img] return[Img] {
+        mut out = img_new[self.w, self.h];
+        over[y = 0 until self.h] {
+            over[x = 0 until self.w] {
+                out.px.put[y * self.w + (self.w - 1 - x), self.px.get[y * self.w + x]];
+            };
+        };
+        return out;
+    }
+
+    op vflipped[self: Img] return[Img] {
+        mut out = img_new[self.w, self.h];
+        over[y = 0 until self.h] {
+            over[x = 0 until self.w] {
+                out.px.put[(self.h - 1 - y) * self.w + x, self.px.get[y * self.w + x]];
+            };
+        };
+        return out;
+    }
+
+    op is_blank[self: Img] return[bool] {
+        over[i = 0 until self.px.count[]] {
+            if[self.px.get[i] >= 0] {
+                return false;
+            };
+        };
+        return true;
+    }
+
+    // {colour: pixel count}, in first-seen order
+    op colours[self: Img] return[Counts] {
+        mut c = counts_new[];
+        c.add_all[self.px];
+        return c;
+    }
+}
+
+export func img_new[w: i64, h: i64] return[Img] {
+    return Img[w = w, h = h, px = ivec_n[w * h, 0 - 1]];
+}
+
+export func img_of[w: i64, h: i64, px: vector::vector[i64]] return[Img] {
+    return Img[w = w, h = h, px = px];
+}
+
+// rgba: 4 bytes per pixel; alpha below alpha_cut is transparent
+export func img_from_rgba[w: i64, h: i64, rgba: str, alpha_cut: i64] return[Img] {
+    mut out = img_new[w, h];
+    over[i = 0 until w * h] {
+        if[(rgba[i * 4 + 3] as i64) >= alpha_cut] {
+            out.px.put[i, rgb555[rgba[i * 4] as i64, rgba[i * 4 + 1] as i64, rgba[i * 4 + 2] as i64]];
+        };
+    };
+    return out;
+}
+
+// ---- colour counts: {colour: weight} in insertion order ----
+
+store Counts {
+    mut keys: vector::vector[i64];
+    mut vals: vector::vector[i64];
+    mut at:   hashmap::hashmap[i64, i64];
+
+    op count[self: Counts] return[i64] {
+        return self.keys.count[];
+    }
+
+    op key[self: Counts, i: i64] return[i64] {
+        return self.keys.get[i];
+    }
+
+    op val[self: Counts, i: i64] return[i64] {
+        return self.vals.get[i];
+    }
+
+    op has[self: Counts, c: i64] return[bool] {
+        return self.at.contains[c];
+    }
+
+    op get[self: Counts, c: i64] return[i64] {
+        expr i = self.at.get_or[c, 0 - 1];
+        if[i < 0] {
+            return 0;
+        };
+        return self.vals.get[i];
+    }
+
+    op add[self: Counts, c: i64, n: i64] {
+        expr i = self.at.get_or[c, 0 - 1];
+        if[i >= 0] {
+            self.vals.put[i, self.vals.get[i] + n];
+            return;
+        };
+        self.at.put[c, self.keys.count[]];
+        self.keys.push[c];
+        self.vals.push[n];
+    }
+
+    // every colour >= 0 of px, one each
+    op add_all[self: Counts, px: vector::vector[i64]] {
+        over[i = 0 until px.count[]] {
+            expr c = px.get[i];
+            if[c >= 0] {
+                self.add[c, 1];
+            };
+        };
+    }
+
+    op merge[self: Counts, o: Counts] {
+        over[i = 0 until o.count[]] {
+            self.add[o.key[i], o.val[i]];
+        };
+    }
+
+    // the colours, ascending
+    op sorted[self: Counts] return[vector::vector[i64]] {
+        mut v = ivec_copy[self.keys];
+        ivec_sort_big[v];
+        return v;
+    }
+}
+
+export func counts_new[] return[Counts] {
+    return Counts[keys = ivec[], vals = ivec[], at = hashmap::hashmap_i64[i64][heap::default_allocator[]]];
+}
+
+// a colour -> value map (slots, remaps)
+store Map {
+    mut at: hashmap::hashmap[i64, i64];
+
+    op get[self: Map, k: i64] return[i64] {
+        return self.at.get_or[k, 0];
+    }
+
+    op get_or[self: Map, k: i64, d: i64] return[i64] {
+        return self.at.get_or[k, d];
+    }
+
+    op has[self: Map, k: i64] return[bool] {
+        return self.at.contains[k];
+    }
+
+    op put[self: Map, k: i64, v: i64] {
+        self.at.put[k, v];
+    }
+}
+
+export func map_new[] return[Map] {
+    return Map[at = hashmap::hashmap_i64[i64][heap::default_allocator[]]];
+}
+
+// a string -> i64 map; the keys are copied and kept
+store SMap {
+    mut at: hashmap::hashmap[str, i64];
+
+    op get_or[self: SMap, k: str, d: i64] return[i64] {
+        return self.at.get_or[k, d];
+    }
+
+    op has[self: SMap, k: str] return[bool] {
+        return self.at.contains[k];
+    }
+
+    op put[self: SMap, k: str, v: i64] return[i64!_] {
+        if[self.at.contains[k]] {
+            self.at.put[k, v]?;
+            return Ok[0];
+        };
+        expr kept = text::concat[k, ""]?;
+        self.at.put[kept, v]?;
+        return Ok[0];
+    }
+}
+
+export func smap_new[] return[SMap] {
+    return SMap[at = hashmap::hashmap_str[i64][heap::default_allocator[]]];
+}

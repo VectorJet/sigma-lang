@@ -1,0 +1,12 @@
+# Repository-wide Sigma policy. Keep project-specific SIGMA.toml files only
+# in test fixtures that intentionally exercise nested project roots.
+
+[project]
+name = "sigma-lang"
+edition = "PRE-1-0"
+
+[fmt]
+rules = "fmt.rules"
+
+[nit]
+rules = "nit.rules"

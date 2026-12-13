@@ -1,0 +1,85 @@
+// sigil loop vectorizer (loopvec.c, -O2 on amd64/arm64): @step's loop is
+// vectorized with a runtime overlap test. Called with dst one element past
+// src, each iteration reads what the previous one wrote, so the test must
+// send it to the scalar loop: buf[k] = k, sum 0..9 = 45. With disjoint
+// buffers the vector loop runs: 11 elements (a remainder of 1 for 2 lanes),
+// each src + 1. Exit 0 = both right; 1 / 2 = which one failed.
+func void @step(ptr([i64 x 16]) %src, ptr([i64 x 16]) %dst, i64 %n) {
+@entry:
+    jmp @head
+@head:
+    %i = phi i64 @entry 0, @body %i1
+    %c = cslt i64 %i, %n
+    jnz %c, @body, @done
+@body:
+    %ps = elem ptr([i64 x 16]) %src, i64 %i
+    %v = load i64, ptr(i64) %ps
+    %w = add i64 %v, 1
+    %pd = elem ptr([i64 x 16]) %dst, i64 %i
+    store i64 %w, ptr(i64) %pd
+    %i1 = add i64 %i, 1
+    jmp @head
+@done:
+    ret void
+}
+
+func i64 @sum(ptr([i64 x 16]) %a, i64 %n) {
+@entry:
+    jmp @head
+@head:
+    %i = phi i64 @entry 0, @body %i1
+    %s = phi i64 @entry 0, @body %s1
+    %c = cslt i64 %i, %n
+    jnz %c, @body, @done
+@body:
+    %p = elem ptr([i64 x 16]) %a, i64 %i
+    %v = load i64, ptr(i64) %p
+    %s1 = add i64 %s, %v
+    %i1 = add i64 %i, 1
+    jmp @head
+@done:
+    ret i64 %s
+}
+
+func void @zero(ptr([i64 x 16]) %a) {
+@entry:
+    jmp @head
+@head:
+    %i = phi i64 @entry 0, @body %i1
+    %c = cslt i64 %i, 16
+    jnz %c, @body, @done
+@body:
+    %p = elem ptr([i64 x 16]) %a, i64 %i
+    store i64 0, ptr(i64) %p
+    %i1 = add i64 %i, 1
+    jmp @head
+@done:
+    ret void
+}
+
+pub func i64 @main() {
+@entry:
+    %buf = alloca [i64 x 16]
+    call void @zero(ptr([i64 x 16]) %buf)
+    %p1 = elem ptr([i64 x 16]) %buf, i64 1
+    %shifted = bitcast ptr(i64) %p1 to ptr([i64 x 16])
+    call void @step(ptr([i64 x 16]) %buf, ptr([i64 x 16]) %shifted, i64 9)
+    %s = call i64 @sum(ptr([i64 x 16]) %buf, i64 10)
+    %bad1 = cne i64 %s, 45
+    jnz %bad1, @fail1, @two
+@two:
+    %a = alloca [i64 x 16]
+    %b = alloca [i64 x 16]
+    call void @zero(ptr([i64 x 16]) %a)
+    call void @zero(ptr([i64 x 16]) %b)
+    call void @step(ptr([i64 x 16]) %a, ptr([i64 x 16]) %b, i64 11)
+    %t = call i64 @sum(ptr([i64 x 16]) %b, i64 16)
+    %bad2 = cne i64 %t, 11
+    jnz %bad2, @fail2, @ok
+@ok:
+    ret i64 0
+@fail1:
+    ret i64 1
+@fail2:
+    ret i64 2
+}

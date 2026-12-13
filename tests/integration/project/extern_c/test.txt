@@ -1,0 +1,3 @@
+needs-cc amd64
+build
+run application amd64 21

@@ -1,0 +1,1027 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/platform/gen_arch.sigs [build/external/musl] — generate the per-architecture
+ * constant tables of std/platform/linux from musl. Run from the repository
+ * root.
+ *
+ * For each of amd64 / arm64 / rv64 this collects every numeric #define of
+ * musl's architecture headers (arch/<arch>/bits/ headers, falling back to
+ * arch/generic/bits/ ones exactly as musl's build does) and of the public
+ * headers (include/ and include/sys/) evaluated for that architecture,
+ * and writes consts.sig (what all three share), <arch>/abi.sig (the rest),
+ * and select.sig: for every constant whose value differs between the three
+ * architectures (the O_* flags arm64 overrides, SA_RESTORER, MINSIGSTKSZ,
+ * MAP_32BIT, FE_* ...), a `NAME[]` function with one @asm body per target,
+ * which is how a portable program asks for "this target's value" (the
+ * language has no conditional constants).
+ *
+ * The preprocessor is the subset musl's headers use: #if / #ifdef / #ifndef
+ * / #elif / #else / #endif over defined and integer expressions, and a
+ * define's value is an integer constant expression of earlier defines.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::text::regex];
+use[std::alloc::heap];
+
+const BASE: str = "sigma/lib/std/platform/linux/";
+const SKIP_BITS: str = " alltypes.h.in errno.h syscall.h.in float.h stdint.h ioctl_fix.h ";
+const PUBLIC: str = "fcntl.h signal.h poll.h sched.h time.h unistd.h termios.h wait.h limits.h stdio.h dirent.h mqueue.h semaphore.h elf.h link.h sys/mman.h sys/socket.h sys/epoll.h sys/eventfd.h sys/timerfd.h sys/signalfd.h sys/inotify.h sys/stat.h sys/wait.h sys/resource.h sys/time.h sys/random.h sys/prctl.h sys/auxv.h sys/mount.h sys/reboot.h sys/sysinfo.h sys/uio.h sys/ioctl.h sys/file.h sys/un.h sys/poll.h sys/select.h sys/personality.h sys/membarrier.h sys/swap.h sys/xattr.h sys/statfs.h sys/fsuid.h sys/syslog.h sys/klog.h sys/ptrace.h sys/timex.h sys/utsname.h sys/vfs.h sys/statvfs.h sys/termios.h sys/fanotify.h sys/sem.h sys/shm.h sys/msg.h sys/ipc.h sys/quota.h netinet/in.h netinet/tcp.h netinet/udp.h netinet/ip.h net/if.h netpacket/packet.h sys/user.h sys/procfs.h";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func num_text[v: i64] return[own str!_] {
+    if[v < 0] {
+        // the most negative i64 has no positive counterpart: build its digits
+        if[v == 0 - 9223372036854775807 - 1] {
+            return Ok[text::concat["-9223372036854775808", ""]?];
+        };
+        expr p = script::pad_num[0 - v, 0]?;
+        return Ok[text::concat["-", p[..]]?];
+    };
+    return Ok[script::pad_num[v, 0]?];
+}
+
+func parse_num[s: str] return[i64] {
+    match strings::parse_i64[s] {
+        Ok[v] => { return v; },
+        Err[e] => {
+            if[strings::equal[s, "-9223372036854775808"]] {
+                return 0 - 9223372036854775807 - 1;
+            };
+            return 0;
+        },
+    };
+}
+
+// ---- expressions ------------------------------------------------------------
+//
+// Tokens: a number (its value), an operator, a parenthesis. The grammar is
+// Python's for this subset (the generator this replaces handed the text to
+// eval), on 64-bit wrapping integers: or / and / not, chained comparisons,
+// | ^ &, << >>, + -, * / // %, unary + - ~.
+
+const K_NUM: i64 = 1;
+const K_OP: i64  = 2;
+const K_END: i64 = 3;
+
+store toks {
+    mut kind: vector::vector[i64];
+    mut val:  vector::vector[i64]; // the number, or the operator's code
+    mut at:   i64;
+    mut bad:  bool;
+}
+
+// operator codes
+const O_LP: i64   = 1;
+const O_RP: i64   = 2;
+const O_OR: i64   = 3;  // or ||
+const O_AND: i64  = 4;  // and &&
+const O_NOT: i64  = 5;  // not !
+const O_LT: i64   = 6;
+const O_GT: i64   = 7;
+const O_LE: i64   = 8;
+const O_GE: i64   = 9;
+const O_EQ: i64   = 10;
+const O_NE: i64   = 11;
+const O_BOR: i64  = 12;
+const O_BXOR: i64 = 13;
+const O_BAND: i64 = 14;
+const O_SHL: i64  = 15;
+const O_SHR: i64  = 16;
+const O_ADD: i64  = 17;
+const O_SUB: i64  = 18;
+const O_MUL: i64  = 19;
+const O_DIV: i64  = 20; // / and //: floor division
+const O_MOD: i64  = 21;
+const O_INV: i64  = 22;
+
+func is_word[c: u8] return[bool] {
+    return strings::is_alnum[c] || c == 95;
+}
+
+func hexv[c: u8] return[i64] {
+    if[strings::is_digit[c]] {
+        return (c as i64) - 48;
+    };
+    return ((strings::to_lower[c] as i64) - 97) + 10;
+}
+
+// tokenize e; names are looked up in env (cond: a missing name is 0 and
+// defined X / defined(X) test macros; else a missing name fails)
+func tokenize[e: str, env: script::table, cond: bool, macros: script::table] return[toks] {
+    mut t = toks[
+        kind = vector::vector_new[i64][heap::default_allocator[]],
+        val = vector::vector_new[i64][heap::default_allocator[]],
+        at = 0,
+        bad = false,
+    ];
+    mut i = 0;
+    expr n     = slen[e];
+    limit[i < n && !t.bad] {
+        expr c = e[i];
+        if[strings::is_space[c]] {
+            set i += 1;
+            continue;
+        };
+        if[strings::is_digit[c]] {
+            mut v = 0;
+            mut j = i;
+            if[c == 48 && i + 1 < n && (e[i + 1] == 120 || e[i + 1] == 88)] {
+                set j = i + 2;
+                limit[j < n && (strings::is_digit[e[j]] || (strings::to_lower[e[j]] >= 97 && strings::to_lower[e[j]] <= 102))][j += 1] {
+                    set v = (v << 4) | hexv[e[j]];
+                };
+            } elif[c == 48] {
+                set j = i + 1;
+                limit[j < n && e[j] >= 48 && e[j] <= 55][j += 1] {
+                    set v = v * 8 + ((e[j] as i64) - 48);
+                };
+            } else {
+                limit[j < n && strings::is_digit[e[j]]][j += 1] {
+                    set v = v *% 10 +% ((e[j] as i64) - 48);
+                };
+            };
+            // the suffix, then no word character may follow
+            limit[j < n && (e[j] == 117 || e[j] == 85 || e[j] == 108 || e[j] == 76)][j += 1] {};
+            if[j < n && is_word[e[j]]] {
+                set t.bad = true;
+                break;
+            };
+            t.kind.push[K_NUM];
+            t.val.push[v];
+            set i = j;
+            continue;
+        };
+        if[strings::is_alpha[c] || c == 95] {
+            mut j = i;
+            limit[j < n && is_word[e[j]]][j += 1] {};
+            expr w = e[i until j] as str;
+            set i  = j;
+            if[cond && strings::equal[w, "defined"]] {
+                // defined X or defined ( X )
+                limit[i < n && strings::is_space[e[i]]][i += 1] {};
+                mut paren = false;
+                if[i < n && e[i] == 40] {
+                    set paren = true;
+                    set i += 1;
+                    limit[i < n && strings::is_space[e[i]]][i += 1] {};
+                };
+                mut k = i;
+                limit[k < n && is_word[e[k]]][k += 1] {};
+                expr nm = e[i until k] as str;
+                set i   = k;
+                if[paren] {
+                    limit[i < n && strings::is_space[e[i]]][i += 1] {};
+                    if[i < n && e[i] == 41] {
+                        set i += 1;
+                    };
+                };
+                t.kind.push[K_NUM];
+                if[macros.has[nm]] {
+                    t.val.push[1];
+                } else {
+                    t.val.push[0];
+                };
+                continue;
+            };
+            t.kind.push[K_NUM];
+            if[env.has[w]] {
+                t.val.push[parse_num[env.get[w]]];
+            } elif[cond] {
+                t.val.push[0];
+            } else {
+                set t.bad = true;
+            };
+            continue;
+        };
+        // operators
+        mut code = 0;
+        mut len  = 1;
+        expr c2       = e[i until if_lt[i + 2, n]] as str;
+        if[strings::equal[c2, "<<"]] { set code = O_SHL; set len = 2; }
+        elif[strings::equal[c2, ">>"]] { set code = O_SHR; set len = 2; }
+        elif[strings::equal[c2, "<="]] { set code = O_LE; set len = 2; }
+        elif[strings::equal[c2, ">="]] { set code = O_GE; set len = 2; }
+        elif[strings::equal[c2, "=="]] { set code = O_EQ; set len = 2; }
+        elif[strings::equal[c2, "!="]] { set code = O_NE; set len = 2; }
+        elif[strings::equal[c2, "&&"]] { set code = O_AND; set len = 2; }
+        elif[strings::equal[c2, "||"]] { set code = O_OR; set len = 2; }
+        elif[strings::equal[c2, "//"]] { set code = O_DIV; set len = 2; }
+        elif[c == 40] { set code = O_LP; }
+        elif[c == 41] { set code = O_RP; }
+        elif[c == 60] { set code = O_LT; }
+        elif[c == 62] { set code = O_GT; }
+        elif[c == 124] { set code = O_BOR; }
+        elif[c == 94] { set code = O_BXOR; }
+        elif[c == 38] { set code = O_BAND; }
+        elif[c == 43] { set code = O_ADD; }
+        elif[c == 45] { set code = O_SUB; }
+        elif[c == 42] { set code = O_MUL; }
+        elif[c == 47] { set code = O_DIV; }
+        elif[c == 37] { set code = O_MOD; }
+        elif[c == 126] { set code = O_INV; }
+        elif[c == 33] { set code = O_NOT; };
+        // a comparison or a logical operator needs the #if form
+        if[code == 0 || (!cond && (code == O_LE || code == O_GE || code == O_EQ || code == O_NE || code == O_AND || code == O_OR || code == O_NOT))] {
+            set t.bad = true;
+            break;
+        };
+        t.kind.push[K_OP];
+        t.val.push[code];
+        set i += len;
+    };
+    t.kind.push[K_END];
+    t.val.push[0];
+    return t;
+}
+
+func if_lt[a: i64, b: i64] return[i64] {
+    if[a < b] {
+        return a;
+    };
+    return b;
+}
+
+func peek_op[t: toks] return[i64] {
+    if[t.kind.get[t.at] != K_OP] {
+        return 0;
+    };
+    return t.val.get[t.at];
+}
+
+func p_or[t: toks] return[i64] {
+    mut v = p_and[t];
+    limit[peek_op[t] == O_OR] {
+        set t.at += 1;
+        expr r = p_and[t];
+        if[v == 0] {
+            set v = r;
+        };
+    };
+    return v;
+}
+
+func p_and[t: toks] return[i64] {
+    mut v = p_not[t];
+    limit[peek_op[t] == O_AND] {
+        set t.at += 1;
+        expr r = p_not[t];
+        if[v != 0] {
+            set v = r;
+        };
+    };
+    return v;
+}
+
+func p_not[t: toks] return[i64] {
+    if[peek_op[t] == O_NOT] {
+        set t.at += 1;
+        if[p_not[t] == 0] {
+            return 1;
+        };
+        return 0;
+    };
+    return p_cmp[t];
+}
+
+// chained: a < b < c is (a < b) and (b < c)
+func p_cmp[t: toks] return[i64] {
+    mut left = p_bor[t];
+    mut res  = 0 - 1; // -1: no comparison yet
+    limit {
+        expr o = peek_op[t];
+        if[o < O_LT || o > O_NE] {
+            break;
+        };
+        set t.at += 1;
+        expr right = p_bor[t];
+        mut ok = false;
+        if[o == O_LT] { set ok = left < right; };
+        if[o == O_GT] { set ok = left > right; };
+        if[o == O_LE] { set ok = left <= right; };
+        if[o == O_GE] { set ok = left >= right; };
+        if[o == O_EQ] { set ok = left == right; };
+        if[o == O_NE] { set ok = left != right; };
+        if[res != 0] {
+            if[ok] {
+                set res = 1;
+            } else {
+                set res = 0;
+            };
+        };
+        set left = right;
+    };
+    if[res < 0] {
+        return left;
+    };
+    return res;
+}
+
+func p_bor[t: toks] return[i64] {
+    mut v = p_bxor[t];
+    limit[peek_op[t] == O_BOR] {
+        set t.at += 1;
+        set v = v | p_bxor[t];
+    };
+    return v;
+}
+
+func p_bxor[t: toks] return[i64] {
+    mut v = p_band[t];
+    limit[peek_op[t] == O_BXOR] {
+        set t.at += 1;
+        set v = v ^^ p_band[t];
+    };
+    return v;
+}
+
+func p_band[t: toks] return[i64] {
+    mut v = p_shift[t];
+    limit[peek_op[t] == O_BAND] {
+        set t.at += 1;
+        set v = v & p_shift[t];
+    };
+    return v;
+}
+
+func p_shift[t: toks] return[i64] {
+    mut v = p_arith[t];
+    limit[peek_op[t] == O_SHL || peek_op[t] == O_SHR] {
+        expr o = peek_op[t];
+        set t.at += 1;
+        expr n = p_arith[t];
+        if[n < 0] {
+            set t.bad = true;
+            return 0;
+        };
+        if[o == O_SHL] {
+            if[n >= 64] {
+                set v = 0;
+            } else {
+                set v = v << n;
+            };
+        } else {
+            if[n >= 64] {
+                if[v < 0] {
+                    set v = 0 - 1;
+                } else {
+                    set v = 0;
+                };
+            } else {
+                set v = v >> n;
+            };
+        };
+    };
+    return v;
+}
+
+func p_arith[t: toks] return[i64] {
+    mut v = p_term[t];
+    limit[peek_op[t] == O_ADD || peek_op[t] == O_SUB] {
+        expr o = peek_op[t];
+        set t.at += 1;
+        expr r = p_term[t];
+        if[o == O_ADD] {
+            set v = v +% r;
+        } else {
+            set v = v -% r;
+        };
+    };
+    return v;
+}
+
+func p_term[t: toks] return[i64] {
+    mut v = p_unary[t];
+    limit[peek_op[t] == O_MUL || peek_op[t] == O_DIV || peek_op[t] == O_MOD] {
+        expr o = peek_op[t];
+        set t.at += 1;
+        expr r = p_unary[t];
+        if[o == O_MUL] {
+            set v = v *% r;
+            continue;
+        };
+        if[r == 0] {
+            set t.bad = true;
+            return 0;
+        };
+        // floor division and its remainder, as Python has them
+        mut q = v / r;
+        if[v % r != 0 && ((v < 0) != (r < 0))] {
+            set q -= 1;
+        };
+        if[o == O_DIV] {
+            set v = q;
+        } else {
+            set v = v -% q *% r;
+        };
+    };
+    return v;
+}
+
+func p_unary[t: toks] return[i64] {
+    expr o = peek_op[t];
+    if[o == O_ADD] {
+        set t.at += 1;
+        return p_unary[t];
+    };
+    if[o == O_SUB] {
+        set t.at += 1;
+        return 0 -% p_unary[t];
+    };
+    if[o == O_INV] {
+        set t.at += 1;
+        return ~p_unary[t];
+    };
+    return p_atom[t];
+}
+
+func p_atom[t: toks] return[i64] {
+    if[t.kind.get[t.at] == K_NUM] {
+        expr v = t.val.get[t.at];
+        set t.at += 1;
+        return v;
+    };
+    if[peek_op[t] == O_LP] {
+        set t.at += 1;
+        expr v = p_or[t];
+        if[peek_op[t] != O_RP] {
+            set t.bad = true;
+            return 0;
+        };
+        set t.at += 1;
+        return v;
+    };
+    set t.bad = true;
+    return 0;
+}
+
+// a C integer constant expression's value; false in ok when it is not one
+store ev {
+    mut ok:  bool;
+    mut val: i64;
+}
+
+func evaluate[e0: str, env: script::table, r: ev, rc: regex::regex, rcast: regex::regex, m: regex::captures] {
+    set r.ok = false;
+    expr e = strings::trim[e0];
+    if[slen[e] == 0 || e[0] == 34 || strings::find_byte[e, 39] >= 0] {
+        return;
+    };
+    // a function call (sizeof (...), __builtin_...) or a cast such as (int)
+    if[(strings::find_byte[e, 40] >= 0 && rc.search[e, 0, m]) || rcast.search[e, 0, m]] {
+        return;
+    };
+    mut t = tokenize[e, env, false, env];
+    if[!t.bad] {
+        expr v = p_or[t];
+        if[!t.bad && t.kind.get[t.at] == K_END] {
+            set r.ok  = true;
+            set r.val = v;
+        };
+    };
+    t.kind.deinit[];
+    t.val.deinit[];
+}
+
+// an #if condition, with macros' values
+func cond_value[e: str, macros: script::table] return[bool] {
+    mut t = tokenize[e, macros, true, macros];
+    mut v = 0;
+    mut ok = !t.bad;
+    if[ok] {
+        set v  = p_or[t];
+        set ok = !t.bad && t.kind.get[t.at] == K_END;
+    };
+    t.kind.deinit[];
+    t.val.deinit[];
+    return ok && v != 0;
+}
+
+// ---- headers ----------------------------------------------------------------
+
+// t without /* */ and // comments, and with \<newline> joined
+func clean[t: str] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    mut i = 0;
+    expr n     = slen[t];
+    limit[i < n] {
+        if[i + 1 < n && t[i] == 47 && t[i + 1] == 42] {
+            expr k = strings::find[t[i + 2 until n] as str, "*/"];
+            if[k < 0] {
+                // no end: Python's /\*.*?\*/ leaves it, // may still apply
+                b.append[t[i until i + 1] as str]?;
+                set i += 1;
+                continue;
+            };
+            b.append[" "]?;
+            set i += 2 + k + 2;
+            continue;
+        };
+        b.append[t[i until i + 1] as str]?;
+        set i += 1;
+    };
+    expr s1 = b.to_owned[]?;
+    mut b2 = text::builder_new[heap::default_allocator[]];
+    expr s      = s1[..];
+    set i       = 0;
+    limit[i < slen[s]] {
+        if[i + 1 < slen[s] && s[i] == 47 && s[i + 1] == 47] {
+            b2.append[" "]?;
+            limit[i < slen[s] && s[i] != 10][i += 1] {};
+            continue;
+        };
+        b2.append[s[i until i + 1] as str]?;
+        set i += 1;
+    };
+    expr s2 = b2.to_owned[]?;
+    return Ok[script::replace[s2[..], "\\\n", " "]?];
+}
+
+// the (name, value) #defines in the live branches of a header, appended to
+// names / exprs (US-separated: name \x1f value per line); macros grows
+func active_defines[t: str, macros: script::table, out: text::builder] return[i64!_] {
+    // the #if stack: per level, "outer live" and "a branch taken"
+    mut outer = vector::vector_new[i64][heap::default_allocator[]];
+    mut taken = vector::vector_new[i64][heap::default_allocator[]];
+    mut live  = true;
+    mut dre   = regex::compile["^([A-Z][A-Z0-9_]*)[ \\t]+(\\S.*?)\\s*$", 0]?;
+    mut m     = regex::captures_new[];
+    mut at    = 0;
+    limit[at <= slen[t]] {
+        expr e    = script::line_end[t, at];
+        expr line = t[at until e] as str;
+        set at    = e + 1;
+        // \s*#\s*(\w+)\s*(.*)
+        mut i = 0;
+        limit[i < slen[line] && strings::is_space[line[i]]][i += 1] {};
+        if[i >= slen[line] || line[i] != 35] {
+            continue;
+        };
+        set i += 1;
+        limit[i < slen[line] && strings::is_space[line[i]]][i += 1] {};
+        mut j = i;
+        limit[j < slen[line] && is_word[line[j]]][j += 1] {};
+        if[j == i] {
+            continue;
+        };
+        expr d = line[i until j] as str;
+        limit[j < slen[line] && strings::is_space[line[j]]][j += 1] {};
+        expr rest = line[j until slen[line]] as str;
+        if[strings::equal[d, "if"] || strings::equal[d, "ifdef"] || strings::equal[d, "ifndef"]] {
+            if[!live] {
+                outer.push[0];
+                taken.push[1];
+                continue;
+            };
+            mut c = false;
+            expr w0    = script::ws_field[rest, 0];
+            if[strings::equal[d, "ifdef"]] {
+                set c = slen[w0] > 0 && macros.has[w0];
+            } elif[strings::equal[d, "ifndef"]] {
+                set c = slen[w0] > 0 && !macros.has[w0];
+            } else {
+                set c = cond_value[rest, macros];
+            };
+            outer.push[1];
+            if[c] {
+                taken.push[1];
+            } else {
+                taken.push[0];
+            };
+            set live = c;
+        } elif[strings::equal[d, "elif"]] {
+            expr k = outer.count[] - 1;
+            if[outer.get[k] == 0 || taken.get[k] == 1] {
+                set live = false;
+            } else {
+                expr c = cond_value[rest, macros];
+                set live = c;
+                if[c] {
+                    taken.put[k, 1];
+                } else {
+                    taken.put[k, 0];
+                };
+            };
+        } elif[strings::equal[d, "else"]] {
+            expr k = outer.count[] - 1;
+            set live = outer.get[k] == 1 && taken.get[k] == 0;
+            taken.put[k, 1];
+        } elif[strings::equal[d, "endif"]] {
+            expr k = outer.count[] - 1;
+            set live = outer.get[k] == 1;
+            outer.pop[];
+            taken.pop[];
+        } elif[strings::equal[d, "define"] && live] {
+            if[dre.full[rest, m]] {
+                expr nm = dre.group[rest, m, 1];
+                out.append[nm]?;
+                out.append["\x1f"]?;
+                out.append[dre.group[rest, m, 2]]?;
+                out.append["\n"]?;
+                if[!macros.has[nm]] {
+                    macros.put[nm, "1"]?;
+                };
+            } else {
+                mut k = 0;
+                limit[k < slen[rest] && is_word[rest[k]]][k += 1] {};
+                if[k > 0] {
+                    expr nm = rest[0 until k] as str;
+                    if[!macros.has[nm]] {
+                        macros.put[nm, "1"]?;
+                    };
+                };
+            };
+        };
+    };
+    outer.deinit[];
+    taken.deinit[];
+    return Ok[0];
+}
+
+func features[macros: script::table] return[i64!_] {
+    expr f = "_GNU_SOURCE 1 _BSD_SOURCE 1 _DEFAULT_SOURCE 1 _LARGEFILE64_SOURCE 1 _POSIX_SOURCE 1 _POSIX_C_SOURCE 200809 _XOPEN_SOURCE 700 __LONG_MAX 9223372036854775807 __BYTE_ORDER 1234 __LITTLE_ENDIAN 1234 __BIG_ENDIAN 4321 __GNUC__ 1 __STDC_VERSION__ 201112 _REDIR_TIME64 0 UINTPTR_MAX 1 UINT64_MAX 1";
+    over[i = 0 until script::ws_count[f] / 2] {
+        macros.put[script::ws_field[f, 2 * i], script::ws_field[f, 2 * i + 1]]?;
+    };
+    return Ok[0];
+}
+
+// evaluate the defines of these files (one per line) in order: a define sees
+// earlier ones; into got
+func collect[paths: str, env: script::table, got: script::table, rc: regex::regex, rcast: regex::regex, m: regex::captures] return[i64!_] {
+    mut macros = script::table_new[];
+    features[macros]?;
+    over[i = 0 until env.count[]] {
+        macros.put[env.key_at[i], env.value_at[i]]?;
+    };
+    mut pending = text::builder_new[heap::default_allocator[]];
+    mut at      = 0;
+    limit[at < slen[paths]] {
+        expr e = script::line_end[paths, at];
+        expr p = paths[at until e] as str;
+        set at = e + 1;
+        expr src = script::read[p]?;
+        expr t   = clean[src[..]]?;
+        active_defines[t[..], macros, pending]?;
+    };
+    expr pt = pending.to_owned[]?;
+    expr ps = pt[..];
+    // env and got together: got wins
+    mut both = script::table_new[];
+    over[i = 0 until env.count[]] {
+        both.put[env.key_at[i], env.value_at[i]]?;
+    };
+    mut r = ev[ok = false, val = 0];
+    over[pass = 0 until 4] {
+        // a few passes resolve forward references
+        set at = 0;
+        limit[at < slen[ps]] {
+            expr e  = script::line_end[ps, at];
+            expr l  = ps[at until e] as str;
+            set at  = e + 1;
+            expr us = strings::find_byte[l, 31];
+            expr n  = l[0 until us] as str;
+            expr ex = l[us + 1 until slen[l]] as str;
+            if[got.has[n] || strings::starts_with[n, "_"] || strings::equal[n, "NULL"]] {
+                continue;
+            };
+            evaluate[ex, both, r, rc, rcast, m];
+            if[r.ok] {
+                expr vs = num_text[r.val]?;
+                got.put[n, vs[..]]?;
+                both.put[n, vs[..]]?;
+            };
+        };
+    };
+    return Ok[0];
+}
+
+func arch_name[i: i64] return[str] {
+    return ["amd64", "arm64", "rv64"][i];
+}
+
+func musl_name[i: i64] return[str] {
+    return ["x86_64", "aarch64", "riscv64"][i];
+}
+
+// the struct layouts musl keeps as code, transcribed from arch/<arch>/kstat.h,
+// src/internal/ksigaction.h, bits/signal.h, bits/setjmp.h and pthread_arch.h
+// (offsets in bytes): NAME VALUE pairs into t (later pairs win)
+func pairs_into[t: script::table, s: str] return[i64!_] {
+    over[i = 0 until script::ws_count[s] / 2] {
+        t.put[script::ws_field[s, 2 * i], script::ws_field[s, 2 * i + 1]]?;
+    };
+    return Ok[0];
+}
+
+func layout_into[a: i64, t: script::table] return[i64!_] {
+    expr kx  = "KSTAT_ST_DEV 0 KSTAT_ST_INO 8 KSTAT_ST_NLINK 16 KSTAT_ST_NLINK_BYTES 8 KSTAT_ST_MODE 24 KSTAT_ST_UID 28 KSTAT_ST_GID 32 KSTAT_ST_RDEV 40 KSTAT_ST_SIZE 48 KSTAT_ST_BLKSIZE 56 KSTAT_ST_BLKSIZE_BYTES 8 KSTAT_ST_BLOCKS 64 KSTAT_ST_ATIME 72 KSTAT_ST_ATIME_NSEC 80 KSTAT_ST_MTIME 88 KSTAT_ST_MTIME_NSEC 96 KSTAT_ST_CTIME 104 KSTAT_ST_CTIME_NSEC 112 KSTAT_BYTES 144";
+    expr kg  = "KSTAT_ST_DEV 0 KSTAT_ST_INO 8 KSTAT_ST_MODE 16 KSTAT_ST_NLINK 20 KSTAT_ST_NLINK_BYTES 4 KSTAT_ST_UID 24 KSTAT_ST_GID 28 KSTAT_ST_RDEV 32 KSTAT_ST_SIZE 48 KSTAT_ST_BLKSIZE 56 KSTAT_ST_BLKSIZE_BYTES 4 KSTAT_ST_BLOCKS 64 KSTAT_ST_ATIME 72 KSTAT_ST_ATIME_NSEC 80 KSTAT_ST_MTIME 88 KSTAT_ST_MTIME_NSEC 96 KSTAT_ST_CTIME 104 KSTAT_ST_CTIME_NSEC 112 KSTAT_BYTES 128";
+    expr ksr = "KSIGACTION_HANDLER 0 KSIGACTION_FLAGS 8 KSIGACTION_RESTORER 16 KSIGACTION_MASK 24 KSIGACTION_BYTES 32 KSIGACTION_NEEDS_RESTORER 1";
+    expr ksn = "KSIGACTION_HANDLER 0 KSIGACTION_FLAGS 8 KSIGACTION_RESTORER 0 KSIGACTION_MASK 16 KSIGACTION_BYTES 32 KSIGACTION_NEEDS_RESTORER 0";
+    if[a == 0] {
+        pairs_into[t, kx]?;
+        pairs_into[t, ksr]?;
+        pairs_into[t, "UCONTEXT_STACK 16 UCONTEXT_SIGMASK 296 UCONTEXT_MCONTEXT 40 MCONTEXT_PC 168 MCONTEXT_SP 160 JMPBUF_WORDS 8 TLS_ABOVE_TP 0 GAP_ABOVE_TP 0 STACK_ALIGN 16 CACHE_LINE 64 PAGE_SHIFT_DEFAULT 12 CLONE_TLS_BEFORE_CTID 0"]?;
+    } elif[a == 1] {
+        pairs_into[t, kg]?;
+        pairs_into[t, ksr]?;
+        pairs_into[t, "UCONTEXT_STACK 16 UCONTEXT_SIGMASK 40 UCONTEXT_MCONTEXT 176 MCONTEXT_PC 440 MCONTEXT_SP 432 JMPBUF_WORDS 22 TLS_ABOVE_TP 1 GAP_ABOVE_TP 16 STACK_ALIGN 16 CACHE_LINE 64 PAGE_SHIFT_DEFAULT 12 CLONE_TLS_BEFORE_CTID 1"]?;
+    } else {
+        pairs_into[t, kg]?;
+        pairs_into[t, ksn]?;
+        pairs_into[t, "UCONTEXT_STACK 16 UCONTEXT_SIGMASK 40 UCONTEXT_MCONTEXT 176 MCONTEXT_PC 176 MCONTEXT_SP 192 JMPBUF_WORDS 26 TLS_ABOVE_TP 1 GAP_ABOVE_TP 0 STACK_ALIGN 16 CACHE_LINE 64 PAGE_SHIFT_DEFAULT 12 CLONE_TLS_BEFORE_CTID 1"]?;
+    };
+    return Ok[0];
+}
+
+// "V" or "0 - V" (Sigma has no negative literals)
+func fmt_val[v: str] return[own str!_] {
+    if[strings::starts_with[v, "-"]] {
+        return Ok[text::concat["0 - ", v[1 until slen[v]] as str]?];
+    };
+    return Ok[text::concat[v, ""]?];
+}
+
+// the selected names: O_, SA_RESTORER, MINSIGSTKSZ, SIGSTKSZ, MAP_, PROT_,
+// FE_, the layout prefixes, and a few exact names
+func relevant[n: str] return[bool] {
+    expr pre = " O_ MAP_ PROT_ FE_ KSTAT_ KSIGACTION_ UCONTEXT_ MCONTEXT_ JMPBUF_ ";
+    over[i = 0 until script::ws_count[pre]] {
+        if[strings::starts_with[n, script::ws_field[pre, i]]] {
+            return true;
+        };
+    };
+    expr exact = " SA_RESTORER MINSIGSTKSZ SIGSTKSZ TLS_ABOVE_TP GAP_ABOVE_TP STACK_ALIGN CACHE_LINE PAGE_SHIFT_DEFAULT CLONE_TLS_BEFORE_CTID ";
+    over[i = 0 until script::ws_count[exact]] {
+        if[strings::equal[n, script::ws_field[exact, i]]] {
+            return true;
+        };
+    };
+    return false;
+}
+
+// v (decimal text) as a register move for the target
+func asm_const[a: i64, vs: str] return[own str!_] {
+    if[a == 0] {
+        return Ok[cat[["    mov rax, ", vs]]?];
+    };
+    if[a == 2] {
+        return Ok[cat[["    li a0, ", vs]]?];
+    };
+    expr v      = parse_num[vs];
+    mut b  = text::builder_new[heap::default_allocator[]];
+    expr lo     = script::pad_num[v & 65535, 0]?;
+    expr first  = cat[["    movz x0, #", lo[..]]]?;
+    b.append[first[..]]?;
+    over[k = 1 until 4] {
+        expr sh   = 16 * k;
+        expr part = (v >> sh) & 65535;
+        if[part != 0] {
+            expr ps  = script::pad_num[part, 0]?;
+            expr shs = script::pad_num[sh, 0]?;
+            expr l   = cat[["\n    movk x0, #", ps[..], ", lsl #", shs[..]]]?;
+            b.append[l[..]]?;
+        };
+    };
+    return Ok[b.to_owned[]?];
+}
+
+mut musl: str = "build/external/musl";
+if[script::arg_count[] > 0] {
+    set musl = script::arg[0];
+};
+mut rc    = regex::compile["\\b[a-z_]\\w*\\s*\\(", 0]?;
+mut rcast = regex::compile["\\([a-z ]+\\)", 0]?;
+mut m     = regex::captures_new[];
+// every arch's names: "<arch index>\t<name>" -> value
+mut tt = script::table_new[];
+over[a = 0 until 3] {
+    // the bits headers: generic, then the architecture's own (which win)
+    mut bits = script::table_new[];
+    expr gp  = cat[[musl, "/arch/generic/bits"]]?;
+    expr ap  = cat[[musl, "/arch/", musl_name[a], "/bits"]]?;
+    over[d = 0 until 2] {
+        mut dir: str = gp[..];
+        if[d == 1] {
+            set dir = ap[..];
+        };
+        expr names = script::list_dir[dir]?;
+        expr ns    = names[..];
+        mut p = 0;
+        limit[p < slen[ns]] {
+            expr e  = script::line_end[ns, p];
+            expr nm = ns[p until e] as str;
+            set p   = e + 1;
+            expr full = cat[[dir, "/", nm]]?;
+            bits.put[nm, full[..]]?;
+        };
+    };
+    expr keys  = script::sort_lines[keys_of[bits]?[..]]?;
+    mut fl = text::builder_new[heap::default_allocator[]];
+    mut p  = 0;
+    limit[p < slen[keys[..]]] {
+        expr e = script::line_end[keys[..], p];
+        expr k = keys[p until e] as str;
+        set p  = e + 1;
+        expr padded = cat[[" ", k, " "]]?;
+        if[strings::contains[SKIP_BITS, padded[..]] || !(strings::ends_with[k, ".h"] || strings::ends_with[k, ".h.in"])] {
+            continue;
+        };
+        fl.append[bits.get[k]]?;
+        fl.append["\n"]?;
+    };
+    expr files = fl.to_owned[]?;
+    mut none = script::table_new[];
+    mut env  = script::table_new[];
+    collect[files[..], none, env, rc, rcast, m]?;
+    mut pb = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until script::ws_count[PUBLIC]] {
+        expr h = cat[[musl, "/include/", script::ws_field[PUBLIC, i]]]?;
+        if[script::exists[h[..]]] {
+            pb.append[h[..]]?;
+            pb.append["\n"]?;
+        };
+    };
+    expr pubs = pb.to_owned[]?;
+    mut env_all = script::table_new[];
+    collect[pubs[..], env, env_all, rc, rcast, m]?;
+    // env_all, then env over it (bits first: they define the arch), then the layouts
+    mut lt = script::table_new[];
+    layout_into[a, lt]?;
+    over[i = 0 until env_all.count[]] {
+        expr k = akey[a, env_all.key_at[i]]?;
+        tt.put[k[..], env_all.value_at[i]]?;
+    };
+    over[i = 0 until env.count[]] {
+        expr k = akey[a, env.key_at[i]]?;
+        tt.put[k[..], env.value_at[i]]?;
+    };
+    over[i = 0 until lt.count[]] {
+        expr k = akey[a, lt.key_at[i]]?;
+        tt.put[k[..], lt.value_at[i]]?;
+    };
+};
+
+func akey[a: i64, n: str] return[own str!_] {
+    return Ok[text::join[[["0", "1", "2"][a], "\t", n], ""]?];
+}
+
+func keys_of[t: script::table] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until t.count[]] {
+        b.append[t.key_at[i]]?;
+        b.append["\n"]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// every name, sorted
+mut allb = text::builder_new[heap::default_allocator[]];
+mut seen = script::table_new[];
+over[i = 0 until tt.count[]] {
+    expr k = tt.key_at[i];
+    expr n = k[2 until slen[k]] as str;
+    if[!seen.has[n]] {
+        seen.put[n, ""]?;
+        allb.append[n]?;
+        allb.append["\n"]?;
+    };
+};
+expr allt  = allb.to_owned[]?;
+expr names = script::sort_lines[allt[..]]?;
+expr ns    = names[..];
+// the layout names (selectable everywhere)
+mut lay = script::table_new[];
+layout_into[0, lay]?;
+layout_into[1, lay]?;
+layout_into[2, lay]?;
+
+mut common = text::builder_new[heap::default_allocator[]];
+mut only0  = text::builder_new[heap::default_allocator[]];
+mut only1  = text::builder_new[heap::default_allocator[]];
+mut only2  = text::builder_new[heap::default_allocator[]];
+mut sel    = text::builder_new[heap::default_allocator[]];
+mut ncommon = 0;
+mut nonly: array[i64, 3];
+set nonly[0] = 0;
+set nonly[1] = 0;
+set nonly[2] = 0;
+mut nsel = 0;
+mut p = 0;
+limit[p < slen[ns]] {
+    expr e = script::line_end[ns, p];
+    expr n = ns[p until e] as str;
+    set p  = e + 1;
+    expr k0   = akey[0, n]?;
+    expr k1   = akey[1, n]?;
+    expr k2   = akey[2, n]?;
+    expr same = tt.has[k0[..]] && tt.has[k1[..]] && tt.has[k2[..]] && strings::equal[tt.get[k0[..]], tt.get[k1[..]]] && strings::equal[tt.get[k0[..]], tt.get[k2[..]]];
+    if[same] {
+        expr v = fmt_val[tt.get[k0[..]]]?;
+        expr l = cat[["const ", n, ": i64 = ", v[..], ";\n"]]?;
+        common.append[l[..]]?;
+        set ncommon += 1;
+    } else {
+        over[a = 0 until 3] {
+            expr ka = akey[a, n]?;
+            if[tt.has[ka[..]]] {
+                expr v = fmt_val[tt.get[ka[..]]]?;
+                expr l = cat[["const ", n, ": i64 = ", v[..], ";\n"]]?;
+                if[a == 0] { only0.append[l[..]]?; };
+                if[a == 1] { only1.append[l[..]]?; };
+                if[a == 2] { only2.append[l[..]]?; };
+                set nonly[a] = nonly[a] + 1;
+            };
+        };
+    };
+    // every layout name is selectable (even where the targets agree, so code
+    // reads the same everywhere); of the rest only those that differ
+    if[(same && !lay.has[n]) || !relevant[n]] {
+        continue;
+    };
+    set nsel += 1;
+    over[a = 0 until 3] {
+        expr ka         = akey[a, n]?;
+        mut v: str = "0";
+        if[tt.has[ka[..]]] {
+            set v = tt.get[ka[..]];
+        };
+        expr body = asm_const[a, v]?;
+        expr f    = cat[["isolated func ", n, "[] return[i64] = @asm ", musl_name[a], " {\n", body[..], "\n};\n\n"]]?;
+        sel.append[f[..]]?;
+    };
+    // arm32 (the GBA, no Linux): not defined, so 0 (an explicit body, not a
+    // fallback: the stage-0 compiler compiles this module too)
+    expr z = cat[["isolated func ", n, "[] return[i64] = @asm arm32 {\n    mov r0, #0\n    mov r1, #0\n};\n\n"]]?;
+    sel.append[z[..]]?;
+};
+
+expr nc = script::pad_num[ncommon, 0]?;
+expr ch = cat[[
+    "// std/platform/linux/consts — Linux constants that are the same on amd64,\n",
+    "// arm64 and rv64 (", nc[..], " of them: errno aside, the O_*, AT_*, F_*, SIG*, SA_*, MAP_*,\n",
+    "// PROT_*, socket, epoll, poll, mount, prctl ... values), from musl.\n",
+    "// Generated by tools/platform/gen_arch.sigs; do not edit. Values that differ per\n",
+    "// target are in <arch>/abi.sig and selected by std/platform/linux/select.\n\n",
+    "mode[functional];\n\n",
+]]?;
+expr cb = common.to_owned[]?;
+expr cfile = cat[[ch[..], cb[..]]]?;
+expr cpath = cat[[BASE, "consts.sig"]]?;
+script::write[cpath[..], cfile[..]]?;
+over[a = 0 until 3] {
+    expr d = cat[[BASE, arch_name[a]]]?;
+    script::run[["mkdir", "-p", d[..]]]?;
+    expr cnt = script::pad_num[nonly[a], 0]?;
+    expr h   = cat[[
+        "// std/platform/linux/", arch_name[a], "/abi — what is specific to ", musl_name[a], " (libsig platform).\n",
+        "// Generated by tools/platform/gen_arch.sigs from musl's arch/", musl_name[a], "/bits/ over\n",
+        "// arch/generic/bits/ (", cnt[..], " constants that differ from the other targets or exist\n",
+        "// only here: flag values, register indices, hwcaps, and the layouts of struct\n",
+        "// stat / k_sigaction / ucontext / jmp_buf as byte offsets). Everything shared\n",
+        "// is in std/platform/linux/consts. Do not edit.\n\n",
+        "mode[functional];\n\n",
+    ]]?;
+    mut body = text::concat["", ""]?;
+    if[a == 0] { set body = only0.to_owned[]?; };
+    if[a == 1] { set body = only1.to_owned[]?; };
+    if[a == 2] { set body = only2.to_owned[]?; };
+    expr all = cat[[h[..], body[..]]]?;
+    expr fp  = cat[[d[..], "/abi.sig"]]?;
+    script::write[fp[..], all[..]]?;
+};
+expr sh = """// std/platform/linux/select — the value of an architecture-dependent constant
+// for the target being compiled (libsig platform). Generated by
+// tools/platform/gen_arch.sigs; do not edit.
+//
+// The language has no conditional constants, so each is a function with one
+// @asm body per target, as std/thread does for its clone shim:
+//
+//   select::O_DIRECTORY[]      65536 on amd64 / rv64, 16384 on arm64
+//   select::KSTAT_ST_MODE[]    offset of st_mode in the kernel's struct stat
+//   select::MINSIGSTKSZ[]      minimum signal stack
+//
+// A constant a target does not define is 0 there; on arm32 (the GBA, no
+// Linux) every one is 0. The functions are `isolated`:
+// usable from isolated code and cheap (a move and a return).
+
+mode[functional];
+
+""";
+expr sb    = sel.to_owned[]?;
+expr sfile = cat[[sh, sb[..]]]?;
+expr spath = cat[[BASE, "select.sig"]]?;
+script::write[spath[..], sfile[..]]?;
+io::print[f"common {ncommon}; arch-only: amd64 {nonly[0]}, arm64 {nonly[1]}, rv64 {nonly[2]}; selected {nsel}\n"];

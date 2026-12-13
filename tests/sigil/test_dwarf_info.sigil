@@ -1,0 +1,24 @@
+// D3 full-DWARF fixture: `.debug_info` must carry subprogram DIEs with
+// formal parameters and locals (name + type + DW_OP_fbreg location) and
+// a structure_type DIE for the multi-field data store. With -g -O0:
+//   %a + %b -> %s, %a * %b -> %d, %s + %d -> %t
+//   main: %y = %x + 7, %z = %y + 35, ret compute(%x, %z)
+// With argc = 3 (run a b): %x = 3, %z = 45 -> t = 3+45 + 3*45 = 183.
+data @pair = { i64 0, i64 1 }
+
+pub func i64 @compute(i64 %a, i64 %b) {
+@entry:
+    %s = add i64 %a, %b
+    %d = mul i64 %a, %b
+    %t = add i64 %s, %d
+    ret i64 %t
+}
+
+pub func i64 @main(i64 %x) {
+@entry:
+    %y = add i64 %x, 7
+    %p = addr @pair
+    %z = add i64 %y, 35
+    %r = call i64 @compute(i64 %x, i64 %z)
+    ret i64 %r
+}

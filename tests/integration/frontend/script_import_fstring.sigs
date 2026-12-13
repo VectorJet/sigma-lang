@@ -1,0 +1,7 @@
+// A script imports a module whose exported functions use f-strings.
+// expect-out: png: 7 item(s), {braces} kept, next 8png|a3b[6]two
+// expect-out: lines 3
+use[std::io];
+use[tests::integration::frontend::mods::fstrlib];
+
+io::print[fstrlib::label["png", 7]?[..], "|", fstrlib::pieces[3]?[..], "\n"];

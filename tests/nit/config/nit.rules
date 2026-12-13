@@ -1,0 +1,11 @@
+# sigc nit rules for the config fixture: found beside its SIGMA.toml
+pedantic = "warn"
+missing-docs = "allow"
+magic-number = "allow"
+print-pair = "deny"
+public-unsafe = "deny"
+guard-clause = "deny"
+
+[config]
+too-many-params = 8
+public-unsafe = ["case peek", "case gone"]

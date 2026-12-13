@@ -1,0 +1,18 @@
+// use[...]: names sorted; split with a trailing comma before from
+use[alpha, mid, zeta from std::core::strings];
+use[
+    a,
+    b,
+    from std::core::bytes
+];
+use[
+    five,
+    four_quite_long_name,
+    one_quite_long_name,
+    three_quite_long_name,
+    two_quite_long_name,
+    from std::core::strings
+];
+use[std::io];
+use[std::io as console];
+use[alpha as aye, zeta as zee from std::core::strings];

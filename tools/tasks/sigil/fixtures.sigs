@@ -1,0 +1,145 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/fixtures.sigs [FLAGS] — every tests/sigil fixture on all
+ * four targets (book 30.14), each at the expected exit code; with FLAGS
+ * (e.g. -O0, or `--avx2 -O1` with ONLY=test_vec_ on amd64 alone), the same
+ * fixtures under those sigil flags. The runner is tests/harness/sigil_suite.sig,
+ * linked once into build/test/harness-sigil_suite (SIGMA_SUITE_FRESH=1: a
+ * caller already did).
+ *
+ *   fixtures.sigs                 all four targets, default flags
+ *   fixtures.sigs olevels         -O0 and -O1 on all four targets
+ *   fixtures.sigs avx2            the vector fixtures with --avx2 at -O0..-O2 (amd64)
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::process::cmd];
+use[std::process::proc];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+const SUITE: str = "build/test/harness-sigil_suite";
+sigil::raise_obj[]?;
+if[strings::len[script::env["SIGMA_SUITE_FRESH"]] == 0 || !script::exists[SUITE]] {
+    script::run[["mkdir", "-p", "build/test"]]?;
+    script::run[["build/sigc", "tests/harness/sigil_suite.sig", "-o", SUITE]]?;
+};
+
+/*
+ * the suite on t with flags (only: a name prefix), started in the
+ * background with its output in log; its pid. The runs of one mode are
+ * independent (each its own scratch directory), so they all start at once and
+ * share the CPUs through the gates.sh job pool.
+ */
+func start_target[t: str, flags: str, only: str, log: str, j: str] return[i64!_] {
+    mut c = cmd::new[];
+    c.args_from[["env"]];
+    expr fl = check::cat[["SIGIL_FLAGS=", flags]]?;
+    expr on = check::cat[["SIGMA_SUITE_ONLY=", only]]?;
+    c.arg[fl[..]];
+    c.arg[on[..]];
+    c.args_from[[SUITE, t, "-q", "-j", j]];
+    c.stdout[log];
+    c.stderr_to_stdout[];
+    return Ok[c.spawn[]?];
+}
+
+// wait for a start_target run; its summary (the last nonempty line) printed,
+// or its whole output and a failure
+func finish_target[pid: i64, t: str, flags: str, log: str] return[i64!_] {
+    expr rc  = cmd::wait_code[pid]?;
+    expr out = script::read[log]?;
+    script::run[["rm", "-f", log]]?;
+    if[rc != 0] {
+        io::print[out[..]];
+        return Ok[check::fail[check::cat[["sigil fixtures on ", t, " ", flags]]?[..]]?];
+    };
+    mut k = strings::len[out[..]];
+    limit[k > 0 && out[k - 1] == 10][k -= 1] {};
+    mut st = k;
+    limit[st > 0 && out[st - 1] != 10][st -= 1] {};
+    if[strings::len[flags] > 0] {
+        io::print[flags, " "];
+    };
+    io::print[out[st until k] as str, "\n"];
+    return Ok[0];
+}
+
+const TS: array[str, 4] = ["amd64", "arm64", "rv64", "arm32"];
+mut mode: str      = "";
+if[script::arg_count[] > 0] {
+    set mode = script::arg[0];
+};
+
+// the runs of this mode (target, flags, name prefix), at most 8
+mut rt: array[str, 8] = ["", "", "", "", "", "", "", ""];
+mut rf: array[str, 8] = ["", "", "", "", "", "", "", ""];
+mut ro: array[str, 8] = ["", "", "", "", "", "", "", ""];
+mut n                 = 0;
+if[strings::equal[mode, "olevels"]] {
+    const OS: array[str, 2] = ["-O0", "-O1"];
+    over[j = 0 until 2] {
+        over[i = 0 until 4] {
+            set rt[n] = TS[i];
+            set rf[n] = OS[j];
+            set n += 1;
+        };
+    };
+} elif[strings::equal[mode, "avx2"]] {
+    const AV: array[str, 3] = ["--avx2 -O0", "--avx2 -O1", "--avx2 -O2"];
+    over[j = 0 until 3] {
+        set rt[n] = "amd64";
+        set rf[n] = AV[j];
+        set ro[n] = "test_vec_";
+        set n += 1;
+    };
+} else {
+    sigil::header["Testing all sigIL fixtures on all four targets (book 30.14)"];
+    over[i = 0 until 4] {
+        set rt[n] = TS[i];
+        set n += 1;
+    };
+};
+
+// each run's -j: this gate's share (SIGMA_TEST_JOBS, else every CPU) split
+// between the runs, so the mode as a whole stays within it
+mut share = proc::nprocs[];
+match strings::parse_i64[script::env["SIGMA_TEST_JOBS"]] {
+    Ok[v] => { if[v > 0] { set share = v; }; },
+    Err[e] => {},
+};
+
+set share = share / n;
+if[share < 1] {
+    set share = 1;
+};
+
+expr js = script::pad_num[share, 0]?;
+// all started, then each waited for in order (the modes run side by side as
+// separate gates, so a log is named after the mode)
+mut pids: array[i64, 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+mut logs: array[str, 8] = ["", "", "", "", "", "", "", ""];
+over[i = 0 until n] {
+    expr ix     = script::pad_num[i, 0]?;
+    set logs[i] = check::cat[["build/test/sigil-fixtures-", mode, ix[..], ".log"]]?;
+    set pids[i] = start_target[rt[i], rf[i], ro[i], logs[i], js[..]]?;
+};
+
+mut bad = false;
+over[i = 0 until n] {
+    match finish_target[pids[i], rt[i], rf[i], logs[i]] {
+        Ok[_] => {},
+        Err[e] => { set bad = true; },
+    };
+};
+
+if[bad] {
+    check::fail["sigil fixtures"]?;
+};
+
+if[strings::len[mode] == 0] {
+    io::print["OK: sigIL fixtures pass on amd64, arm64, rv64, arm32\n"];
+};

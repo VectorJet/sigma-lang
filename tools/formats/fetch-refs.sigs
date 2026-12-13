@@ -1,0 +1,73 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/formats/fetch-refs.sigs — clone the format specifications,
+ * conformance suites and reference parsers that std::encoding is checked
+ * against into build/external/formats (gitignored). Re-running skips what is already
+ * there. Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::process::cmd];
+
+const DIR: str = "build/external/formats";
+
+// clone github.com/<repo> into build/external/formats/<dir> (default: the repo's name),
+// at branch when it is not ""
+func clone[repo: str, dir: str, branch: str] return[i64!_] {
+    mut d: str = dir;
+    if[strings::len[d] == 0] {
+        set d = repo[strings::find_byte[repo, 47] + 1 until strings::len[repo]] as str;
+    };
+    expr path = text::join[[DIR, "/", d], ""]?;
+    if[script::is_dir[path[..]]] {
+        return Ok[0];
+    };
+    expr url = text::join[["https://github.com/", repo], ""]?;
+    if[strings::len[branch] > 0] {
+        script::run[["git", "clone", "-q", "--depth", "1", "-b", branch, url[..], path[..]]]?;
+    } else {
+        script::run[["git", "clone", "-q", "--depth", "1", url[..], path[..]]]?;
+    };
+    return Ok[0];
+}
+
+script::run[["mkdir", "-p", DIR]]?;
+// JSON: the parsing test suite, and reference parsers
+clone["nst/JSONTestSuite", "", ""]?;
+clone["json-c/json-c", "", ""]?;
+clone["DaveGamble/cJSON", "", ""]?;
+clone["zserge/jsmn", "", ""]?;
+clone["simdjson/simdjson", "", ""]?;
+// TOML: the spec, the official test suite + runner, reference parsers
+clone["toml-lang/toml", "", ""]?;
+clone["toml-lang/toml-test", "", ""]?;
+clone["cktan/tomlc99", "", ""]?;
+clone["marzer/tomlplusplus", "", ""]?;
+clone["BurntSushi/toml", "toml-go", ""]?;
+// YAML: the spec, the test suite (source + generated data), reference parsers
+clone["yaml/yaml-spec", "", ""]?;
+clone["yaml/yaml-test-suite", "", ""]?;
+clone["yaml/yaml-test-suite", "yaml-test-suite-data", "data-2022-01-17"]?;
+clone["yaml/libyaml", "", ""]?;
+clone["go-yaml/yaml", "", ""]?;
+// XML: reference parsers, and the W3C conformance suite (a tarball)
+clone["libexpat/libexpat", "", ""]?;
+clone["zeux/pugixml", "", ""]?;
+if[!script::is_dir["build/external/formats/xmlconf"]] {
+    expr tgz = "build/external/formats/xmlts20130923.tar.gz";
+    script::run[["curl", "-sSfL", "-o", tgz, "https://www.w3.org/XML/Test/xmlts20130923.tar.gz"]]?;
+    mut c = cmd::new[];
+    c.args_from[["tar", "xzf", "xmlts20130923.tar.gz"]];
+    c.cwd[DIR];
+    c.run[]?;
+    script::run[["rm", "-f", tgz]]?;
+};
+// INI, CSV, and binary formats for later (MessagePack, CBOR)
+clone["benhoyt/inih", "", ""]?;
+clone["max-mapper/csv-spectrum", "", ""]?;
+clone["msgpack/msgpack", "", ""]?;
+clone["cbor/test-vectors", "", ""]?;
+io::print["build/external/formats ready\n"];

@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE language SYSTEM "language.dtd">
+<!--
+  Sigma syntax definition for Kate, KDevelop and other editors built on
+  KSyntaxHighlighting. Install it in
+  ~/.local/share/org.kde.syntax-highlighting/syntax/sigma.xml
+  (or the equivalent path for your editor) and reopen the file.
+-->
+<language name="Sigma" version="1" kateversion="5.0" section="Sources"
+          extensions="*.sig;*.sigs;*.sigma" mimetype="text/x-sigma"
+          author="The Sigma project" license="MIT">
+  <highlighting>
+    <list name="keyword">
+      <item>if</item><item>elif</item><item>else</item><item>match</item>
+      <item>limit</item><item>return</item><item>break</item><item>continue</item>
+      <item>guard</item><item>halt</item><item>over</item><item>use</item>
+      <item>until</item><item>in</item><item>to</item><item>where</item>
+      <item>as</item>
+    </list>
+    <list name="storage">
+      <item>func</item><item>op</item><item>store</item><item>union</item>
+      <item>errset</item><item>type</item><item>effect</item><item>closure</item>
+      <item>complex</item><item>matrix</item><item>tensor</item><item>foreign</item>
+      <item>expr</item><item>mut</item><item>set</item><item>const</item>
+    </list>
+    <list name="modifier">
+      <item>export</item><item>public</item><item>private</item><item>pure</item>
+      <item>readonly</item><item>isolated</item><item>noescape</item>
+      <item>inout</item><item>own</item><item>unsafe</item><item>comptime</item>
+      <item>mode</item>
+    </list>
+    <list name="operatorword">
+      <item>addr</item><item>deref</item><item>and</item><item>or</item>
+      <item>nor</item><item>xor</item><item>not</item>
+    </list>
+    <list name="softkeyword">
+      <item>caps</item><item>constraint</item><item>defaults</item>
+      <item>defer</item><item>derive</item><item>env</item><item>errdefer</item>
+      <item>eval</item><item>from</item><item>interface</item><item>internc</item>
+      <item>inv</item><item>invariant</item><item>link</item><item>on</item>
+      <item>onerror</item><item>packed</item><item>post</item><item>pre</item>
+      <item>pred</item><item>predicate</item><item>reverse</item>
+      <item>section</item><item>should_fail</item><item>skip</item>
+      <item>step</item><item>swap</item><item>syntax</item><item>take</item>
+      <item>targets</item><item>test</item><item>timeline</item>
+      <item>timeout</item><item>wrt</item><item>zork</item>
+    </list>
+    <list name="type">
+      <item>int</item><item>u1</item><item>float</item><item>byte</item>
+      <item>bit</item><item>bool</item><item>char</item><item>str</item>
+      <item>cstr</item><item>ptr</item><item>rawptr</item><item>voidptr</item>
+      <item>slice</item><item>rawslice</item><item>array</item><item>tuple</item>
+      <item>void</item><item>any</item><item>num</item><item>word</item>
+      <item>logical</item><item>container</item><item>callable</item>
+      <item>aggregate</item><item>structype</item><item>optype</item>
+      <item>variable</item><item>sym</item><item>usize</item><item>isize</item>
+      <item>i8</item><item>i16</item><item>i32</item><item>i64</item>
+      <item>i128</item><item>u8</item><item>u16</item><item>u32</item>
+      <item>u64</item><item>u128</item><item>f32</item><item>f64</item>
+    </list>
+    <list name="constant">
+      <item>true</item><item>false</item><item>null</item><item>infty</item>
+    </list>
+
+    <contexts>
+      <context name="Normal" attribute="Normal Text" lineEndContext="#stay">
+        <Detect2Chars attribute="Comment" context="LineComment" char="/" char1="/"/>
+        <Detect2Chars attribute="Comment" context="BlockComment" char="/" char1="*"/>
+        <RegExpr attribute="Attribute" context="#stay" String="@[A-Za-z_][A-Za-z0-9_]*"/>
+        <Detect2Chars attribute="RawString" context="RawTriple" char="r" char1="&quot;" lookAhead="2"/>
+        <Detect2Chars attribute="RawString" context="RawString" char="r" char1="&quot;"/>
+        <Detect2Chars attribute="String" context="CTriple" char="c" char1="&quot;" lookAhead="2"/>
+        <Detect2Chars attribute="String" context="CString" char="c" char1="&quot;"/>
+        <Detect2Chars attribute="String" context="FTriple" char="f" char1="&quot;" lookAhead="2"/>
+        <Detect2Chars attribute="String" context="FString" char="f" char1="&quot;"/>
+        <RegExpr attribute="String" context="TripleString" String="&quot;&quot;&quot;"/>
+        <DetectChar attribute="String" context="String" char="&quot;"/>
+        <RegExpr attribute="Char" context="#stay" String="b?'(\\.|[^'\\])'"/>
+        <RegExpr attribute="Number" context="#stay" String="0[xX][0-9A-Fa-f][0-9A-Fa-f_]*"/>
+        <RegExpr attribute="Number" context="#stay" String="0[oO][0-7][0-7_]*"/>
+        <RegExpr attribute="Number" context="#stay" String="0[bB][01][01_]*"/>
+        <RegExpr attribute="Float" context="#stay" String="[0-9][0-9_]*(\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?|[eE][+-]?[0-9][0-9_]*)"/>
+        <RegExpr attribute="Number" context="#stay" String="[0-9][0-9_]*"/>
+        <keyword attribute="Keyword" context="#stay" String="keyword"/>
+        <keyword attribute="Storage" context="#stay" String="storage"/>
+        <keyword attribute="Modifier" context="#stay" String="modifier"/>
+        <keyword attribute="Operator" context="#stay" String="operatorword"/>
+        <keyword attribute="Keyword" context="#stay" String="softkeyword"/>
+        <keyword attribute="Type" context="#stay" String="type"/>
+        <keyword attribute="Constant" context="#stay" String="constant"/>
+        <RegExpr attribute="Constant" context="#stay" String="\b[A-Z][A-Z0-9_]{1,}\b"/>
+        <RegExpr attribute="Type" context="#stay" String="\b[A-Z][A-Za-z0-9_]*\b"/>
+        <RegExpr attribute="Function" context="#stay" String="\b[a-z_][A-Za-z0-9_]*(?=\s*\[)"/>
+        <RegExpr attribute="Operator" context="#stay" String="(&lt;&lt;\||&gt;&gt;\||\+\+|\+%|-%|\*%|\+\||-\||\*\||\*\*|&lt;&lt;|&gt;&gt;|==|!=|&lt;=|&gt;=|&amp;&amp;|\|\||=&gt;|-&gt;|::|\.\.|\^\^|[-+*/%&amp;|^~!?=&lt;&gt;])"/>
+        <RegExpr attribute="Bracket" context="#stay" String="[\[\]{}()]"/>
+        <RegExpr attribute="Separator" context="#stay" String="[,;:.]"/>
+      </context>
+
+      <context name="LineComment" attribute="Comment" lineEndContext="#pop"/>
+
+      <context name="BlockComment" attribute="Comment" lineEndContext="#stay">
+        <IncludeRules context="BlockComment"/>
+        <Detect2Chars attribute="Comment" context="#pop" char="*" char1="/"/>
+      </context>
+
+
+      <context name="String" attribute="String" lineEndContext="#pop">
+        <RegExpr attribute="Escape" context="#stay" String="\\(x[0-9A-Fa-f]{2}|[ntr0\\&quot;'])"/>
+        <DetectChar attribute="String" context="#pop" char="&quot;"/>
+      </context>
+
+      <context name="TripleString" attribute="String" lineEndContext="#stay">
+        <RegExpr attribute="Escape" context="#stay" String="\\(x[0-9A-Fa-f]{2}|[ntr0\\&quot;'])"/>
+        <RegExpr attribute="String" context="#pop" String="&quot;&quot;&quot;"/>
+      </context>
+
+      <context name="RawString" attribute="RawString" lineEndContext="#pop">
+        <DetectChar attribute="RawString" context="#pop" char="&quot;"/>
+      </context>
+
+      <context name="RawTriple" attribute="RawString" lineEndContext="#stay">
+        <RegExpr attribute="RawString" context="#pop" String="&quot;&quot;&quot;"/>
+      </context>
+
+      <context name="CString" attribute="String" lineEndContext="#pop">
+        <RegExpr attribute="Escape" context="#stay" String="\\(x[0-9A-Fa-f]{2}|[ntr0\\&quot;'])"/>
+        <DetectChar attribute="String" context="#pop" char="&quot;"/>
+      </context>
+
+      <context name="CTriple" attribute="String" lineEndContext="#stay">
+        <RegExpr attribute="Escape" context="#stay" String="\\(x[0-9A-Fa-f]{2}|[ntr0\\&quot;'])"/>
+        <RegExpr attribute="String" context="#pop" String="&quot;&quot;&quot;"/>
+      </context>
+
+      <context name="FString" attribute="String" lineEndContext="#pop">
+        <RegExpr attribute="Escape" context="#stay" String="\\(x[0-9A-Fa-f]{2}|[ntr0\\&quot;']|\{\{|\}\})"/>
+        <DetectChar attribute="String" context="Interpolation" char="{"/>
+        <DetectChar attribute="String" context="#pop" char="&quot;"/>
+      </context>
+
+      <context name="FTriple" attribute="String" lineEndContext="#stay">
+        <RegExpr attribute="Escape" context="#stay" String="\\(x[0-9A-Fa-f]{2}|[ntr0\\&quot;']|\{\{|\}\})"/>
+        <DetectChar attribute="String" context="Interpolation" char="{"/>
+        <RegExpr attribute="String" context="#pop" String="&quot;&quot;&quot;"/>
+      </context>
+
+      <context name="Interpolation" attribute="String" lineEndContext="#stay">
+        <IncludeRules context="Normal"/>
+        <DetectChar attribute="String" context="#pop" char="}"/>
+      </context>
+    </contexts>
+
+    <itemDatas>
+      <itemData name="Normal Text" defStyleNum="dsNormal" spellChecking="false"/>
+      <itemData name="Comment" defStyleNum="dsComment"/>
+      <itemData name="Keyword" defStyleNum="dsKeyword"/>
+      <itemData name="Storage" defStyleNum="dsBuiltIn"/>
+      <itemData name="Modifier" defStyleNum="dsOthers"/>
+      <itemData name="Operator" defStyleNum="dsOperator"/>
+      <itemData name="Type" defStyleNum="dsDataType"/>
+      <itemData name="Constant" defStyleNum="dsConstant"/>
+      <itemData name="String" defStyleNum="dsString"/>
+      <itemData name="RawString" defStyleNum="dsString" italic="true"/>
+      <itemData name="Char" defStyleNum="dsChar"/>
+      <itemData name="Escape" defStyleNum="dsSpecialChar"/>
+      <itemData name="Number" defStyleNum="dsDecVal"/>
+      <itemData name="Float" defStyleNum="dsFloat"/>
+      <itemData name="Function" defStyleNum="dsFunction"/>
+      <itemData name="Attribute" defStyleNum="dsPreprocessor"/>
+      <itemData name="Bracket" defStyleNum="dsNormal"/>
+      <itemData name="Separator" defStyleNum="dsNormal"/>
+    </itemDatas>
+  </highlighting>
+
+  <general>
+    <comments>
+      <comment name="singleLine" start="//"/>
+      <comment name="multiLine" start="/*" end="*/"/>
+    </comments>
+    <keywords casesensitive="1"/>
+  </general>
+</language>

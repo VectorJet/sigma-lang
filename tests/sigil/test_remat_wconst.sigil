@@ -1,0 +1,17 @@
+// remat and a w constant read at l (sigil validation found it): arm64 isel
+// turns `zext i32 %w to i64` into an l copy of the w tmp, and remat followed
+// that copy to the constant and remade it at l, sign-extended (-1 became
+// 0xffffffffffffffff, not 0xffffffff). Seen only with the constant left
+// unfolded (SIGIL_SKIP=ranges,gvn); the validate gate compiles it so.
+// Exit 0 = right.
+pub func i64 @main() {
+@entry:
+    %a = copy i32 -1
+    %v = zext i32 %a to i64
+    %n = cne i64 %v, 4294967295
+    jnz %n, @bad, @ok
+@bad:
+    ret i64 1
+@ok:
+    ret i64 0
+}

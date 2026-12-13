@@ -1,0 +1,118 @@
+// popcnt (set bits) at 32 and 64 bits: native on arm64 (cnt through v31),
+// SWAR elsewhere. Exit 0 = every result right; K = check K failed.
+pub func i64 @main() {
+@entry:
+    %x1 = copy i64 0
+    %r1 = popcnt i64 %x1
+    %b1 = cne i64 %r1, 0
+    jnz %b1, @f1, @n1
+@n1:
+    %x2 = copy i64 1
+    %r2 = popcnt i64 %x2
+    %b2 = cne i64 %r2, 1
+    jnz %b2, @f2, @n2
+@n2:
+    %x3 = copy i64 3
+    %r3 = popcnt i64 %x3
+    %b3 = cne i64 %r3, 2
+    jnz %b3, @f3, @n3
+@n3:
+    %x4 = copy i64 -1
+    %r4 = popcnt i64 %x4
+    %b4 = cne i64 %r4, 64
+    jnz %b4, @f4, @n4
+@n4:
+    %x5 = copy i64 -9223372036854775808
+    %r5 = popcnt i64 %x5
+    %b5 = cne i64 %r5, 1
+    jnz %b5, @f5, @n5
+@n5:
+    %x6 = copy i64 1311768467463790320
+    %r6 = popcnt i64 %x6
+    %b6 = cne i64 %r6, 32
+    jnz %b6, @f6, @n6
+@n6:
+    %x7 = copy i64 1085102592571150095
+    %r7 = popcnt i64 %x7
+    %b7 = cne i64 %r7, 32
+    jnz %b7, @f7, @n7
+@n7:
+    %x8 = copy i64 4294967295
+    %r8 = popcnt i64 %x8
+    %b8 = cne i64 %r8, 32
+    jnz %b8, @f8, @n8
+@n8:
+    %x9 = copy i32 0
+    %r9 = popcnt i32 %x9
+    %b9 = cne i32 %r9, 0
+    jnz %b9, @f9, @n9
+@n9:
+    %x10 = copy i32 1
+    %r10 = popcnt i32 %x10
+    %b10 = cne i32 %r10, 1
+    jnz %b10, @f10, @n10
+@n10:
+    %x11 = copy i32 -1
+    %r11 = popcnt i32 %x11
+    %b11 = cne i32 %r11, 32
+    jnz %b11, @f11, @n11
+@n11:
+    %x12 = copy i32 -2147483648
+    %r12 = popcnt i32 %x12
+    %b12 = cne i32 %r12, 1
+    jnz %b12, @f12, @n12
+@n12:
+    %x13 = copy i32 1431655765
+    %r13 = popcnt i32 %x13
+    %b13 = cne i32 %r13, 16
+    jnz %b13, @f13, @n13
+@n13:
+    %x14 = copy i32 305419896
+    %r14 = popcnt i32 %x14
+    %b14 = cne i32 %r14, 13
+    jnz %b14, @f14, @n14
+@n14:
+    %x15 = copy i64 -6148914691236517206
+    %r15 = popcnt i64 %x15
+    %b15 = cne i64 %r15, 32
+    jnz %b15, @f15, @n15
+@n15:
+    %x16 = copy i32 255
+    %r16 = popcnt i32 %x16
+    %b16 = cne i32 %r16, 8
+    jnz %b16, @f16, @n16
+@n16:
+    ret i64 0
+@f1:
+    ret i64 1
+@f2:
+    ret i64 2
+@f3:
+    ret i64 3
+@f4:
+    ret i64 4
+@f5:
+    ret i64 5
+@f6:
+    ret i64 6
+@f7:
+    ret i64 7
+@f8:
+    ret i64 8
+@f9:
+    ret i64 9
+@f10:
+    ret i64 10
+@f11:
+    ret i64 11
+@f12:
+    ret i64 12
+@f13:
+    ret i64 13
+@f14:
+    ret i64 14
+@f15:
+    ret i64 15
+@f16:
+    ret i64 16
+}

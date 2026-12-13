@@ -1,0 +1,6 @@
+# a directory whose files import each other by path is a directory of
+# modules, not a package: naming it is D039 (book 18.6.1)
+sigc main.sig -o app
+run app host 2
+sigc-fail D039 bad.sig -o bad
+output a directory of modules

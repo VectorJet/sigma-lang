@@ -1,0 +1,665 @@
+/*
+ * tools/lib/sigil.sigs — helpers for the sigil gates (tools/tasks/sigil):
+ * run build/sigil, assemble, link with sigld, run under qemu
+ * (`use[tools::lib::sigil]`).
+ *
+ *   sigil::emit[["-O2", "-t", "arm64", "tests/sigil/x.sigil"], "build/x.s"]?;
+ *   sigil::link["arm64", ["build/x.s"], "build/x", sigil::LIBC]?;
+ *   expr rc = sigil::exec["arm64", ["build/x"]]?;
+ *
+ * Every link goes through build/sigld (book A.10): .s inputs are assembled
+ * with the target's GNU as first, and LIBC links add the target gcc's static
+ * C runtime (crt1/crti/crtbegin ... libc libgcc crtend/crtn), as sigc does.
+ * Targets are the short names amd64, arm64, rv64, arm32, or sigil's own
+ * (amd64_sysv).
+ */
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::process::cmd];
+use[std::alloc::heap];
+use[tools::lib::check];
+
+const SIGIL: str = "build/sigil";
+const SIGLD: str = "build/sigld";
+
+const NOLIBC: i64 = 0; // only the inputs (an -e main _start, or bare metal)
+const LIBC: i64   = 1; // the static C runtime, like gcc -static
+
+store[enum] SigilError {
+    Failed,
+}
+
+func is[a: str, b: str] return[bool] {
+    return strings::equal[a, b];
+}
+
+// sigil's -t name for t
+export func tname[t: str] return[str] {
+    if[is[t, "amd64"]] {
+        return "amd64_sysv";
+    };
+    return t;
+}
+
+// the short name (amd64 for amd64_sysv)
+export func short[t: str] return[str] {
+    if[is[t, "amd64_sysv"]] {
+        return "amd64";
+    };
+    return t;
+}
+
+// the triple's arch for t (x86_64, aarch64, riscv64; arm for arm32)
+func arch[t: str] return[str] {
+    expr s = short[t];
+    if[is[s, "amd64"]] {
+        return "x86_64";
+    } elif[is[s, "arm64"]] {
+        return "aarch64";
+    } elif[is[s, "rv64"]] {
+        return "riscv64";
+    };
+    return "arm";
+}
+
+// is tool (a prefix + name) on PATH?
+func have_tool[p: str, name: str] return[bool] {
+    expr n = check::cat[[p, name]];
+    match n {
+        Ok[v] => { return check::have[v[..]]; },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+const PREFIXES: array[str, 9] = [
+    "x86_64-linux-gnu-",
+    "x86_64-linux-musl-",
+    "x86_64-alpine-linux-musl-",
+    "aarch64-linux-gnu-",
+    "aarch64-linux-musl-",
+    "aarch64-alpine-linux-musl-",
+    "riscv64-linux-gnu-",
+    "riscv64-linux-musl-",
+    "riscv64-alpine-linux-musl-",
+];
+
+/*
+ * the target's tool prefix: the GNU triple ("aarch64-linux-gnu-"), else
+ * its musl ones (musl-cross, Alpine), else "" (the host's own tools) when
+ * t runs natively; the GNU triple when none is installed. arm32 is bare
+ * metal (arm-none-eabi-).
+ */
+export func prefix[t: str] return[str] {
+    expr s   = short[t];
+    mut base = 0 - 1;
+    if[is[s, "amd64"]] {
+        set base = 0;
+    } elif[is[s, "arm64"]] {
+        set base = 3;
+    } elif[is[s, "rv64"]] {
+        set base = 6;
+    };
+    if[base < 0] {
+        return "arm-none-eabi-";
+    };
+    over[i = 0 until 3] {
+        if[have_tool[PREFIXES[base + i], "as"]] {
+            return PREFIXES[base + i];
+        };
+    };
+    if[native[t] && check::have["as"]] {
+        return "";
+    };
+    return PREFIXES[base];
+}
+
+// t's binutils tool name ("aarch64-linux-gnu-readelf", or "readelf" natively)
+export func tool[t: str, name: str] return[own str!_] {
+    return Ok[check::cat[[prefix[t], name]]?];
+}
+
+// can the gates build for t here? NOLIBC needs an assembler (the target's
+// as, or clang), LIBC the target's gcc too (its static C runtime)
+export func usable[t: str, libc: i64] return[bool] {
+    expr p = prefix[t];
+    if[libc == LIBC] {
+        return have_tool[p, "gcc"];
+    };
+    return have_tool[p, "as"] || check::have["clang"];
+}
+
+// usable, else a skip line saying what is missing
+export func usable_or_skip[t: str, libc: i64] return[bool] {
+    if[usable[t, libc]] {
+        return true;
+    };
+    io::print["  skip ", short[t], ": no ", prefix[t], "gcc (cross toolchain not installed)\n"];
+    return false;
+}
+
+// does t's C library have backtrace()? glibc does; musl does not
+export func has_backtrace[t: str] return[bool] {
+    return !strings::contains[prefix[t], "musl"] && !host_musl[t];
+}
+
+// a native build on a musl host (Alpine): prefix "" and gcc -dumpmachine says musl
+func host_musl[t: str] return[bool] {
+    if[strings::len[prefix[t]] > 0] {
+        return false;
+    };
+    match script::output[["gcc", "-dumpmachine"]] {
+        Ok[m] => { return strings::contains[m[..], "musl"]; },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+export func qemu[t: str] return[str] {
+    expr s = short[t];
+    if[is[s, "amd64"]] {
+        return "qemu-x86_64";
+    } elif[is[s, "arm64"]] {
+        return "qemu-aarch64";
+    } elif[is[s, "rv64"]] {
+        return "qemu-riscv64";
+    };
+    return "qemu-arm";
+}
+
+// the panic runtime for t
+export func rt[t: str] return[str] {
+    expr s = short[t];
+    if[is[s, "amd64"]] {
+        return "runtime/arch/rt_amd64.sigil";
+    } elif[is[s, "arm64"]] {
+        return "runtime/arch/rt_arm64.sigil";
+    };
+    return "runtime/arch/rt_rv64.sigil";
+}
+
+// the host's `uname -m`: SIGIL_HOST_MACHINE when a caller already asked
+// (tools/tasks/sigil.sigs passes it to every gate), else uname
+func machine[] return[own str!_] {
+    expr e = script::env["SIGIL_HOST_MACHINE"];
+    if[strings::len[e] > 0] {
+        return Ok[check::cat[[e]]?];
+    };
+    return Ok[script::output[["uname", "-m"]]?];
+}
+
+// does t run natively here?
+func native[t: str] return[bool] {
+    expr m = machine[];
+    match m {
+        Ok[s] => {
+            expr s2 = short[t];
+            if[is[s2, "amd64"]] {
+                return strings::starts_with[s[..], "x86_64"];
+            };
+            if[is[s2, "arm64"]] {
+                return strings::starts_with[s[..], "aarch64"];
+            };
+            if[is[s2, "rv64"]] {
+                return strings::starts_with[s[..], "riscv64"];
+            };
+            return false;
+        },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+func run_cmd[c: cmd::Cmd, what: str] return[i64!_] {
+    if[c.status[]? != 0] {
+        return Ok[check::fail[what]?];
+    };
+    return Ok[0];
+}
+
+// build/sigil args > out; it must succeed
+export func emit[args: noescape slice[str], out: str] return[i64!_] {
+    mut c = cmd::new[];
+    c.arg[SIGIL];
+    c.args_from[args];
+    c.stdout[out];
+    expr what = check::cat[["sigil ", args[args.len - 1], " -> ", out]]?;
+    return Ok[run_cmd[c, what[..]]?];
+}
+
+// build/sigil args: its stdout (it must succeed)
+export func text_of[args: noescape slice[str]] return[own str!_] {
+    mut c = cmd::new[];
+    c.arg[SIGIL];
+    c.args_from[args];
+    c.stderr["/dev/null"];
+    expr s = c.output_any[]?;
+    if[c.exit_code[] != 0] {
+        expr what = check::cat[["sigil rejects ", args[args.len - 1]]]?;
+        check::fail[what[..]]?;
+    };
+    return Ok[s];
+}
+
+// build/sigil args: stdout and stderr together, whatever the exit code
+export func all_of[args: noescape slice[str]] return[own str!_] {
+    mut c = cmd::new[];
+    c.arg[SIGIL];
+    c.args_from[args];
+    c.stderr_to_stdout[];
+    return Ok[c.output_any[]?];
+}
+
+// build/sigil args must fail with stderr matching pattern
+export func rejects[args: noescape slice[str], pattern: str, what: str] return[i64!_] {
+    expr tmp = check::cat[["build/sigil-err.", script::env["SIGMA_GATE"], ".txt"]]?;
+    mut c2   = cmd::new[];
+    c2.arg[SIGIL];
+    c2.args_from[args];
+    c2.stdout["/dev/null"];
+    c2.stderr[tmp[..]];
+    expr rc  = c2.status[]?;
+    expr err = script::read[tmp[..]]?;
+    if[rc == 0] {
+        expr w = check::cat[[what, " (it compiled)"]]?;
+        return Ok[check::fail[w[..]]?];
+    };
+    if[!check::grep[err[..], pattern]?] {
+        io::print[err[..]];
+        return Ok[check::fail[what]?];
+    };
+    return Ok[0];
+}
+
+// sigld: SIGLD, else build/sigld from the root or from a component dir
+// (sigma/sigil runs its own checks from there)
+func sigld_path[] return[str] {
+    expr e = script::env["SIGLD"];
+    if[strings::len[e] > 0] {
+        return e;
+    };
+    if[!script::exists[SIGLD] && script::exists["../../build/sigld"]] {
+        return "../../build/sigld";
+    };
+    return SIGLD;
+}
+
+// the C runtime files a LIBC link takes, in the order of SIGIL_CRT_<t>
+const CRT_NAMES: array[str, 7] = ["crt1.o", "crti.o", "crtbegin.o", "crtend.o", "crtn.o", "libc.a", "libgcc.a"];
+
+// the path the target's gcc gives for -print-file-name=name, asked fresh
+func gcc_ask[t: str, name: str] return[own str!_] {
+    expr gcc = check::cat[[prefix[t], "gcc"]]?;
+    expr arg = check::cat[["-print-file-name=", name]]?;
+    expr s   = script::output[[gcc[..], arg[..]]]?;
+    mut n    = strings::len[s[..]];
+    limit[n > 0 && s[n - 1] <= 32][n -= 1] {};
+    return Ok[check::cat[[s[0 until n] as str]]?];
+}
+
+// the same, from SIGIL_CRT_<t> (the CRT_NAMES paths, space-separated) when
+// a caller set it (cache_env), else asked fresh: a gate links many programs
+func gcc_file[t: str, name: str] return[own str!_] {
+    expr key    = check::cat[["SIGIL_CRT_", short[t]]]?;
+    expr cached = script::env[key[..]];
+    mut k       = 0 - 1;
+    over[i = 0 until 7] {
+        if[is[CRT_NAMES[i], name]] {
+            set k = i;
+        };
+    };
+    if[strings::len[cached] == 0 || k < 0] {
+        return Ok[gcc_ask[t, name]?];
+    };
+    mut at = 0;
+    mut w  = 0;
+    limit[at < strings::len[cached]] {
+        mut e = at;
+        limit[e < strings::len[cached] && cached[e] != 32][e += 1] {};
+        if[w == k] {
+            return Ok[check::cat[[cached[at until e] as str]]?];
+        };
+        set w += 1;
+        set at = e + 1;
+    };
+    return Ok[gcc_ask[t, name]?];
+}
+
+// env assignments (K=V arguments for `env`) that let every gate started
+// through c skip the per-link gcc -print-file-name and uname calls
+export func cache_env[c: cmd::Cmd] return[i64!_] {
+    expr m  = machine[]?;
+    expr ma = check::cat[["SIGIL_HOST_MACHINE=", strings::trim[m[..]]]]?;
+    c.arg[ma[..]];
+    const TS: array[str, 3] = ["amd64", "arm64", "rv64"];
+    over[i = 0 until 3] {
+        mut b     = text::builder_new[heap::default_allocator[]];
+        mut whole = true;
+        over[j = 0 until 7] {
+            match gcc_ask[TS[i], CRT_NAMES[j]] {
+                Ok[p] => {
+                    // a bare name back: gcc has no such file (or no gcc)
+                    if[strings::len[p[..]] == 0 || p[0] != 47] {
+                        set whole = false;
+                    };
+                    if[j > 0] {
+                        b.append[" "]?;
+                    };
+                    b.append[p[..]]?;
+                },
+                Err[e] => { set whole = false; },
+            };
+        };
+        if[whole] {
+            expr v  = b.to_owned[]?;
+            expr kv = check::cat[["SIGIL_CRT_", TS[i], "=", v[..]]]?;
+            c.arg[kv[..]];
+        };
+    };
+    return Ok[0];
+}
+
+// dir of a path
+func dir_of[p: str] return[str] {
+    mut n = strings::len[p];
+    limit[n > 0 && p[n - 1] != 47][n -= 1] {};
+    if[n == 0] {
+        return ".";
+    };
+    return p[0 until n - 1] as str;
+}
+
+// assemble f (.s) for t into f.o (extra: one assembler flag or "")
+export func assemble[t: str, f: str, extra: str] return[own str!_] {
+    expr o   = check::cat[[f, ".o"]]?;
+    expr asm = check::cat[[prefix[t], "as"]]?;
+    mut c    = cmd::new[];
+    if[!check::have[asm[..]] && check::have["clang"]] {
+        // no GNU as for t: clang's integrated assembler takes every target
+        expr tt = check::cat[["--target=", arch[t], "-linux-gnu"]]?;
+        c.args_from[["clang", tt[..], "-c"]];
+        if[is[short[t], "rv64"]] {
+            c.arg["-march=rv64gc"];
+        };
+    } else {
+        c.arg[asm[..]];
+    };
+    if[is[short[t], "arm32"]] {
+        c.arg["-march=armv4t"];
+    };
+    if[strings::len[extra] > 0] {
+        c.arg[extra];
+    };
+    c.args_from[["-o", o[..], f]];
+    expr what = check::cat[["assemble ", f]]?;
+    run_cmd[c, what[..]]?;
+    return Ok[o];
+}
+
+/*
+ * link inputs (.s assembled first, .o/.a as given) into exe with sigld.
+ * libc: NOLIBC or LIBC. extra: further sigld arguments (["--section-start=
+ * .text=0x400000", libgcc]) — may be empty.
+ */
+// <exe>.nobt.s.o: runtime/arch/rt_nobacktrace.sigil for t (musl); named
+// after the program, since gates link side by side
+func nobacktrace[t: str, exe: str] return[own str!_] {
+    expr sf = check::cat[[exe, ".nobt.s"]]?;
+    emit[["-t", tname[t], "runtime/arch/rt_nobacktrace.sigil"], sf[..]]?;
+    return Ok[assemble[t, sf[..], ""]?];
+}
+
+export func link_with[
+    t: str,
+    inputs: noescape slice[str],
+    exe: str,
+    libc: i64,
+    extra: noescape slice[str],
+] return[i64!_] {
+    mut objs = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until inputs.len] {
+        expr f = inputs[i];
+        if[strings::ends_with[f, ".s"]] {
+            expr o = assemble[t, f, ""]?;
+            objs.append[o[..]]?;
+        } else {
+            objs.append[f]?;
+        };
+        objs.append["\n"]?;
+    };
+    mut argv = text::builder_new[heap::default_allocator[]];
+    argv.append[sigld_path[]]?;
+    argv.append["\n"]?;
+    if[libc == LIBC] {
+        expr crt1 = gcc_file[t, "crt1.o"]?;
+        expr crti = gcc_file[t, "crti.o"]?;
+        expr crtb = gcc_file[t, "crtbegin.o"]?;
+        expr crte = gcc_file[t, "crtend.o"]?;
+        expr crtn = gcc_file[t, "crtn.o"]?;
+        expr lc   = gcc_file[t, "libc.a"]?;
+        expr lg   = gcc_file[t, "libgcc.a"]?;
+        expr ld1  = check::cat[["-L", dir_of[lc[..]]]]?;
+        expr ld2  = check::cat[["-L", dir_of[lg[..]]]]?;
+        expr pre  = check::cat[[crt1[..], "\n", crti[..], "\n", crtb[..], "\n"]]?;
+        argv.append[pre[..]]?;
+        if[!has_backtrace[t]] {
+            expr nb = nobacktrace[t, exe]?;
+            argv.append[nb[..]]?;
+            argv.append["\n"]?;
+        };
+        expr ol = objs.to_owned[]?;
+        argv.append[ol[..]]?;
+        expr post = check::cat[[
+            ld1[..],
+            "\n",
+            ld2[..],
+            "\n-lm\n-lgcc\n-lgcc_eh\n-lc\n",
+            crte[..],
+            "\n",
+            crtn[..],
+            "\n",
+        ]]?;
+        argv.append[post[..]]?;
+    } else {
+        expr ol = objs.to_owned[]?;
+        argv.append[ol[..]]?;
+    };
+    over[i = 0 until extra.len] {
+        argv.append[extra[i]]?;
+        argv.append["\n"]?;
+    };
+    argv.append["-o\n"]?;
+    argv.append[exe]?;
+    expr al = argv.to_owned[]?;
+    if[script::status_lines[al[..]]? != 0] {
+        expr what = check::cat[["sigld: link ", exe]]?;
+        return Ok[check::fail[what[..]]?];
+    };
+    return Ok[0];
+}
+
+export func link[t: str, inputs: noescape slice[str], exe: str, libc: i64] return[i64!_] {
+    return Ok[link_with[t, inputs, exe, libc, []]?];
+}
+
+// the soft-float libgcc for the ARMv4T fixtures (ARM32_CC)
+export func arm32_libgcc[] return[own str!_] {
+    mut cc: str = script::env["ARM32_CC"];
+    if[strings::len[cc] == 0] {
+        set cc = "arm-none-eabi-gcc";
+        if[!check::have[cc] && check::have["arm-linux-gnueabihf-gcc"]] {
+            set cc = "arm-linux-gnueabihf-gcc";
+        };
+    };
+    expr s = script::output[[cc, "-mcpu=arm7tdmi", "-marm", "-mfloat-abi=soft", "-print-libgcc-file-name"]]?;
+    mut n  = strings::len[s[..]];
+    limit[n > 0 && s[n - 1] <= 32][n -= 1] {};
+    return Ok[check::cat[[s[0 until n] as str]]?];
+}
+
+// an ARMv4T bare-metal program: s assembled, linked at 0x400000 with the
+// raise stub and libgcc
+export func link_arm32[s: str, exe: str] return[i64!_] {
+    expr lg = arm32_libgcc[]?;
+    return Ok[link_with["arm32", [s, "build/arm32_raise.o", lg[..]], exe, NOLIBC, ["--section-start=.text=0x400000"]]?];
+}
+
+func runner[t: str, c: cmd::Cmd] {
+    if[!native[t]] {
+        c.arg[qemu[t]];
+    };
+}
+
+// run argv (argv[0] built for t) natively or under qemu; its exit code
+export func exec[t: str, argv: noescape slice[str]] return[i64!_] {
+    mut c = cmd::new[];
+    runner[t, c];
+    c.args_from[argv];
+    c.stdout["/dev/null"];
+    c.stderr["/dev/null"];
+    return Ok[c.status[]?];
+}
+
+// run argv for t with stdout to out and stderr to err ("" = /dev/null); its exit code
+export func exec_to[t: str, argv: noescape slice[str], out: str, err: str] return[i64!_] {
+    mut c = cmd::new[];
+    runner[t, c];
+    c.args_from[argv];
+    mut o: str = "/dev/null";
+    if[strings::len[out] > 0] {
+        set o = out;
+    };
+    mut e: str = "/dev/null";
+    if[strings::len[err] > 0] {
+        set e = err;
+    };
+    c.stdout[o];
+    c.stderr[e];
+    return Ok[c.status[]?];
+}
+
+// run argv for t; it must exit with want
+export func expect_exit[t: str, argv: noescape slice[str], want: i64, what: str] return[i64!_] {
+    expr rc = exec[t, argv]?;
+    if[rc != want] {
+        expr w = check::cat[[what, " (exit ", script::pad_num[rc, 0]?[..], ")"]]?;
+        return Ok[check::fail[w[..]]?];
+    };
+    return Ok[0];
+}
+
+/*
+ * sed -n '/start/,/end/p': the lines from each one matching start through
+ * the next matching end (both regexes, MULTILINE)
+ */
+export func section[s: str, start: str, end: str] return[own str!_] {
+    mut b      = text::builder_new[heap::default_allocator[]];
+    mut inside = false;
+    mut i      = 0;
+    expr n     = strings::len[s];
+    limit[i < n] {
+        expr e    = script::line_end[s, i];
+        expr line = s[i until e] as str;
+        if[!inside] {
+            if[check::grep[line, start]?] {
+                set inside = true;
+                b.append[line]?;
+                b.append["\n"]?;
+            };
+        } else {
+            b.append[line]?;
+            b.append["\n"]?;
+            if[check::grep[line, end]?] {
+                set inside = false;
+            };
+        };
+        set i = e + 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// grep -c: lines of s matching pattern
+export func count[s: str, pattern: str] return[i64!_] {
+    mut k  = 0;
+    mut i  = 0;
+    expr n = strings::len[s];
+    limit[i < n] {
+        expr e = script::line_end[s, i];
+        if[check::grep[s[i until e] as str, pattern]?] {
+            set k += 1;
+        };
+        set i = e + 1;
+    };
+    return Ok[k];
+}
+
+// grep -A n pattern: each matching line and the n after it
+export func after[s: str, pattern: str, n: i64] return[own str!_] {
+    mut b    = text::builder_new[heap::default_allocator[]];
+    mut left = 0;
+    mut i    = 0;
+    expr len = strings::len[s];
+    limit[i < len] {
+        expr e    = script::line_end[s, i];
+        expr line = s[i until e] as str;
+        if[check::grep[line, pattern]?] {
+            set left = n + 1;
+        };
+        if[left > 0] {
+            b.append[line]?;
+            b.append["\n"]?;
+            set left -= 1;
+        };
+        set i = e + 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+export func header[s: str] {
+    io::print["─── ", s, " ───\n"];
+}
+
+// grep -B1 pattern: each matching line and the one before it
+export func before1[s: str, pattern: str] return[own str!_] {
+    mut b    = text::builder_new[heap::default_allocator[]];
+    mut prev = 0;
+    mut i    = 0;
+    expr n   = strings::len[s];
+    limit[i < n] {
+        expr e = script::line_end[s, i];
+        if[check::grep[s[i until e] as str, pattern]?] {
+            b.append[s[prev until e] as str]?;
+            b.append["\n"]?;
+        };
+        set prev = i;
+        set i    = e + 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// build/sigil args > out, out linked (LIBC) and run for t: its exit code
+export func build_run[t: str, args: noescape slice[str], s: str, exe: str, argv1: str] return[i64!_] {
+    emit[args, s]?;
+    link[t, [s], exe, LIBC]?;
+    if[strings::len[argv1] > 0] {
+        return Ok[exec[t, [exe, argv1]]?];
+    };
+    return Ok[exec[t, [exe]]?];
+}
+
+// build/arm32_raise.o: the weak raise() the Linux cross libgcc's divide by
+// zero calls, so the bare-metal ARMv4T fixtures stay self-contained
+export func raise_obj[] return[i64!_] {
+    if[!script::exists["build/arm32_raise.o"]] {
+        script::run[[
+            "arm-none-eabi-as",
+            "-march=armv4t",
+            "tools/compiler-tools/arm32_raise.s",
+            "-o",
+            "build/arm32_raise.o",
+        ]]?;
+    };
+    return Ok[0];
+}

@@ -1,0 +1,857 @@
+/*
+ * tools/gba/pack/ctx.sigs — the state of one gba-pack run: the manifest,
+ * the blobs, the background and sprite palettes, VRAM / OBJ tile / EWRAM
+ * arenas; and what every resource kind shares (its name, spec, blobs and,
+ * with dynamic_palette, its private palette).
+ *
+ * The manifest is a std::encoding::document (TOML or JSON); spec_* read a
+ * resource's table with Python's dict.get semantics.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::compress];
+use[tools::gba::pack::png];
+use[tools::gba::pack::aseprite];
+use[tools::gba::pack::sound];
+
+// document node kinds
+const K_NULL: i64   = 0;
+const K_BOOL: i64   = 1;
+const K_INT: i64    = 2;
+const K_FLOAT: i64  = 3;
+const K_STRING: i64 = 4;
+const K_ARRAY: i64  = 5;
+const K_TABLE: i64  = 6;
+
+// ---- manifest access ----
+
+export func sget[d: document::document, n: i64, key: str] return[i64] {
+    if[n < 0 || d.kind[n] != K_TABLE] {
+        return 0 - 1;
+    };
+    return d.get[n, key];
+}
+
+export func has[d: document::document, n: i64, key: str] return[bool] {
+    return sget[d, n, key] >= 0;
+}
+
+// a node as an int (bool 0/1, float truncated)
+export func as_int[d: document::document, v: i64] return[i64] {
+    expr k = d.kind[v];
+    if[k == K_BOOL] {
+        if[d.as_bool[v]] {
+            return 1;
+        };
+        return 0;
+    };
+    if[k == K_FLOAT] {
+        return d.as_float[v] as[truncate, i64];
+    };
+    if[k == K_INT] {
+        return d.as_int[v];
+    };
+    return 0;
+}
+
+export func sint[d: document::document, n: i64, key: str, dflt: i64] return[i64] {
+    expr v = sget[d, n, key];
+    if[v < 0] {
+        return dflt;
+    };
+    return as_int[d, v];
+}
+
+// Python's bool() of a value
+export func truthy[d: document::document, v: i64] return[bool] {
+    expr k = d.kind[v];
+    if[k == K_BOOL] {
+        return d.as_bool[v];
+    };
+    if[k == K_INT] {
+        return d.as_int[v] != 0;
+    };
+    if[k == K_FLOAT] {
+        return d.as_float[v] != 0.0;
+    };
+    if[k == K_STRING] {
+        return core::slen[d.text_of[v]] > 0;
+    };
+    if[k == K_ARRAY || k == K_TABLE] {
+        return d.len[v] > 0;
+    };
+    return false;
+}
+
+export func sbool[d: document::document, n: i64, key: str, dflt: bool] return[bool] {
+    expr v = sget[d, n, key];
+    if[v < 0] {
+        return dflt;
+    };
+    return truthy[d, v];
+}
+
+export func sstr[d: document::document, n: i64, key: str, dflt: str] return[str from dflt] {
+    expr v = sget[d, n, key];
+    if[v < 0 || d.kind[v] != K_STRING] {
+        return dflt;
+    };
+    return d.text_of[v];
+}
+
+// is the key there with a string value?
+export func has_str[d: document::document, n: i64, key: str] return[bool] {
+    expr v = sget[d, n, key];
+    return v >= 0 && d.kind[v] == K_STRING;
+}
+
+// Python's repr() of a manifest value (for messages)
+export func repr_of[d: document::document, v: i64] return[own str!_] {
+    expr k = d.kind[v];
+    if[k == K_STRING] {
+        return core::repr[d.text_of[v]];
+    };
+    if[k == K_BOOL] {
+        if[d.as_bool[v]] {
+            return text::concat["True", ""];
+        };
+        return text::concat["False", ""];
+    };
+    if[k == K_INT] {
+        return core::cat[[d.as_int[v]]];
+    };
+    if[k == K_ARRAY] {
+        mut b = core::builder[];
+        b.append["["]?;
+        mut c     = d.first[v];
+        mut first = true;
+        limit[c >= 0][c = d.next[c]] {
+            if[!first] {
+                b.append[", "]?;
+            };
+            set first = false;
+            b.append[repr_of[d, c]?[..]]?;
+        };
+        b.append["]"]?;
+        return b.to_owned[];
+    };
+    return core::cat[[d.text_of[v]]];
+}
+
+// ---- blobs ----
+
+const LATE_NONE: i64    = 0;
+const LATE_MANAGED: i64 = 1; // a managed sprite's sheet descriptor
+const LATE_SONG: i64    = 2; // a music song
+const LATE_BANK: i64    = 3; // a sound bank's table
+
+store Blob {
+    mut label:  str;
+    mut raw:    str;
+    mut stored: str;
+    mut method: i64;
+    mut off:    i64;
+    mut res:    i64; // the resource it belongs to, -1 for none
+    mut late:   i64; // LATE_*: filled in after layout
+}
+
+// ---- the run ----
+
+store Ctx {
+    mut d:           document::document;
+    mut opts:        i64; // the [pack] table, or -1
+    mut compress:    str;
+    mut bp_bg:       gfx::BankPacker;
+    mut bp_obj:      gfx::BankPacker;
+    mut pool8_bg:    core::Counts;
+    mut pool8_obj:   core::Counts;
+    mut banks_bg:    gfx::Banks;
+    mut banks_obj:   gfx::Banks;
+    mut slots8_bg:   core::Map;
+    mut slots8_obj:  core::Map;
+    mut pal8_bg:     vector::vector[i64]; // entry, colour pairs
+    mut pal8_obj:    vector::vector[i64];
+    mut bgmem:       gfx::Arena;
+    mut objmem:      gfx::Arena;
+    mut ewram:       gfx::Arena;
+    mut ewram_start: i64;
+    mut ewram_size:  i64;
+    mut blobs:       vector::vector[Blob];
+    mut adpcm_steps: i64;
+    mut warnings:    vector::vector[str];
+    mut used_bg:     vector::vector[i64]; // palette banks in use (sorted)
+    mut used_obj:    vector::vector[i64];
+}
+
+func int_list[d: document::document, n: i64, key: str] return[vector::vector[i64]] {
+    mut out = core::ivec[];
+    expr v  = sget[d, n, key];
+    if[v >= 0 && d.kind[v] == K_ARRAY] {
+        mut c = d.first[v];
+        limit[c >= 0][c = d.next[c]] {
+            out.push[as_int[d, c]];
+        };
+    };
+    return out;
+}
+
+export func ctx_new[d: document::document, root: i64, root_dir: str] return[Ctx!_] {
+    expr opts = sget[d, root, "pack"];
+    mut comp  = "auto";
+    expr cv   = sget[d, opts, "compress"];
+    if[cv >= 0 && d.kind[cv] == K_STRING] {
+        set comp = d.text_of[cv];
+    } elif[cv >= 0 && d.kind[cv] == K_BOOL && !d.as_bool[cv]] {
+        set comp = "none";
+    };
+    mut c = Ctx[
+        d = d,
+        opts = opts,
+        compress = text::concat[comp, ""]?,
+        bp_bg = gfx::bank_packer_new[16, int_list[d, opts, "reserve_bg_banks"], "background palette"],
+        bp_obj = gfx::bank_packer_new[16, int_list[d, opts, "reserve_obj_banks"], "sprite palette"],
+        pool8_bg = core::counts_new[],
+        pool8_obj = core::counts_new[],
+        banks_bg = gfx::banks_empty[],
+        banks_obj = gfx::banks_empty[],
+        slots8_bg = core::map_new[],
+        slots8_obj = core::map_new[],
+        pal8_bg = core::ivec[],
+        pal8_obj = core::ivec[],
+        bgmem = gfx::arena_new[2048, "background VRAM"],
+        objmem = gfx::arena_new[1024, "sprite tile memory"],
+        ewram = gfx::arena_new[0, "EWRAM grid buffer"],
+        ewram_start = 0,
+        ewram_size = 0,
+        blobs = vector::vector_new[Blob][heap::default_allocator[]],
+        adpcm_steps = 0 - 1,
+        warnings = vector::vector_new[str][heap::default_allocator[]],
+        used_bg = core::ivec[],
+        used_obj = core::ivec[],
+    ];
+    mut start = sint[d, opts, "obj_tile_start", 0];
+    if[core::eq[sstr[d, opts, "mode", ""], "bitmap"]] {
+        set start = core::imax[start, 512];
+    };
+    if[start == 512] {
+        c.objmem.reserve[0, start, "unavailable (bitmap mode)"]?;
+    } else {
+        c.objmem.reserve[0, start, "reserved"]?;
+    };
+    expr res = sget[d, root, "reserve"];
+    if[res >= 0] {
+        mut r = d.first[res];
+        limit[r >= 0][r = d.next[r]] {
+            expr what = sstr[d, r, "region", ""];
+            if[core::eq[what, "bg_vram"]] {
+                c.bgmem.reserve[sint[d, r, "start", 0] / 32, (sint[d, r, "size", 0] + 31) / 32, "reserved"]?;
+            } elif[core::eq[what, "obj_tiles"]] {
+                c.objmem.reserve[sint[d, r, "start", 0], sint[d, r, "count", 0], "reserved"]?;
+            } else {
+                core::fail["reserve.region must be bg_vram or obj_tiles"];
+                return Err[core::failed[]];
+            };
+        };
+    };
+    // EWRAM that compressed map grids are unpacked into: by default the
+    // `assets` region of the shared ownership map; an explicit [pack] ewram
+    // window may only be a part of it
+    expr mp = script::join[root_dir, "runtime/gba/ewram.json"]?;
+    expr em = gfx::ewram_load[mp[..]]?;
+    expr ew = sget[d, opts, "ewram"];
+    if[ew < 0] {
+        expr a            = em.region["assets"]?;
+        set c.ewram_start = a.start;
+        set c.ewram_size  = a.size;
+    } else {
+        if[d.kind[ew] != K_ARRAY || d.len[ew] < 2 || !is_num[d, d.at[ew, 0]] || !is_num[d, d.at[ew, 1]]] {
+            core::fail["EWRAM grid buffer: [pack] ewram must be [start, bytes]"];
+            return Err[core::failed[]];
+        };
+        expr s = as_int[d, d.at[ew, 0]];
+        expr n = as_int[d, d.at[ew, 1]];
+        gfx::validate_window[em, s, n]?;
+        set c.ewram_start = s;
+        set c.ewram_size  = n;
+    };
+    set c.ewram = gfx::arena_new[c.ewram_size / 4, "EWRAM grid buffer"];
+    return Ok[c];
+}
+
+func is_num[d: document::document, v: i64] return[bool] {
+    expr k = d.kind[v];
+    return k == K_INT || k == K_FLOAT || k == K_BOOL;
+}
+
+export func warn[c: Ctx, msg: str] return[i64!_] {
+    c.warnings.push[text::concat[msg, ""]?];
+    return Ok[0];
+}
+
+// a blob, compressed as `mode` asks (none, lz77, rle, huffman, auto)
+export func blob_mode[c: Ctx, res: i64, label: str, data: str, mode: str] return[i64!_] {
+    expr p = compress::choose[data, mode]?;
+    c.blobs.push[Blob[
+        label = text::concat[label, ""]?,
+        raw = text::concat[data, ""]?,
+        stored = p.data,
+        method = p.method,
+        off = 0,
+        res = res,
+        late = LATE_NONE,
+    ]];
+    return Ok[c.blobs.count[] - 1];
+}
+
+// a raw blob of `size` bytes whose contents are written after layout
+export func late_blob[c: Ctx, res: i64, label: str, size: i64, late: i64] return[i64!_] {
+    mut z = core::builder[];
+    core::zeros[z, size]?;
+    expr id    = blob_mode[c, res, label, z.as_str[], "none"]?;
+    mut b      = c.blobs.get[id];
+    set b.late = late;
+    c.blobs.put[id, b];
+    return Ok[id];
+}
+
+export func blob[c: Ctx, id: i64] return[Blob] {
+    return c.blobs.get[id];
+}
+
+export func need_adpcm_steps[c: Ctx] return[i64!_] {
+    if[c.adpcm_steps < 0] {
+        expr s            = sound::steps_blob[]?;
+        set c.adpcm_steps = blob_mode[c, 0 - 1, "adpcm_steps", s[..], "none"]?;
+    };
+    return Ok[0];
+}
+
+// ---- what every resource has ----
+
+store Res {
+    mut idx:       i64; // position in the run's resource order
+    mut kind:      str;
+    mut name:      str;
+    mut big:       str; // NAME
+    mut base_dir:  str;
+    mut spec:      i64;
+    mut reduced:   i64;
+    mut blobs:     vector::vector[i64];
+    mut dpal:      bool; // palette banks come from gba::vram at run time
+    mut has_local: bool;
+    mut local:     gfx::BankPacker;
+    mut lsolved:   bool;
+    mut lbanks:    gfx::Banks;
+    mut palb:      i64;
+    mut pool8:     core::Counts; // dynamic_palette 8-bit art: colour -> count
+    mut l8solved:  bool;
+    mut l8cols:    vector::vector[i64];
+    mut slots8:    core::Map;
+    mut bpp:       i64;
+    mut nbanks:    i64;
+    mut ncolours:  i64;
+}
+
+export func res_new[c: Ctx, idx: i64, kind: str, spec: i64, base_dir: str] return[Res!_] {
+    expr d = c.d;
+    if[!has[d, spec, "name"]] {
+        core::fail[core::cat[["a [[", kind, "]] entry has no name"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut nm    = "";
+    expr nv   = sget[d, spec, "name"];
+    expr nt   = repr_plain[d, nv]?;
+    expr name = core::ident[nt[..]]?;
+    expr big  = core::upper[name[..]]?;
+    return Ok[Res[
+        idx = idx,
+        kind = text::concat[kind, ""]?,
+        name = name,
+        big = big,
+        base_dir = text::concat[base_dir, ""]?,
+        spec = spec,
+        reduced = 0,
+        blobs = core::ivec[],
+        dpal = sbool[d, spec, "dynamic_palette", false],
+        has_local = false,
+        local = gfx::bank_packer_new[16, core::ivec[], ""],
+        lsolved = false,
+        lbanks = gfx::banks_empty[],
+        palb = 0 - 1,
+        pool8 = core::counts_new[],
+        l8solved = false,
+        l8cols = core::ivec[],
+        slots8 = core::map_new[],
+        bpp = 4,
+        nbanks = 0,
+        ncolours = 0,
+    ]];
+}
+
+// str() of a value: a string as it is, a number in decimal
+func repr_plain[d: document::document, v: i64] return[own str!_] {
+    if[d.kind[v] == K_STRING] {
+        return text::concat[d.text_of[v], ""];
+    };
+    return core::cat[[as_int[d, v]]];
+}
+
+export func path_of[c: Ctx, r: Res, key: str] return[own str!_] {
+    if[!has_str[c.d, r.spec, key]] {
+        core::fail[core::cat[[r.kind, " ", r.name, ": missing ", core::repr[key]?[..]]]?[..]];
+        return Err[core::failed[]];
+    };
+    return script::join[r.base_dir, sstr[c.d, r.spec, key, ""]];
+}
+
+export func bpp_of[c: Ctx, r: Res] return[i64!_] {
+    expr b = sint[c.d, r.spec, "bpp", 4];
+    if[b != 4 && b != 8] {
+        core::fail[core::cat[[r.kind, " ", r.name, ": bpp must be 4 or 8"]]?[..]];
+        return Err[core::failed[]];
+    };
+    return Ok[b];
+}
+
+// the compression a resource's blobs use
+export func mode_of[c: Ctx, r: Res] return[str] {
+    expr v = sget[c.d, r.spec, "compress"];
+    if[v >= 0 && c.d.kind[v] == K_STRING] {
+        return c.d.text_of[v];
+    };
+    if[v >= 0 && c.d.kind[v] == K_BOOL && !c.d.as_bool[v]] {
+        return "none";
+    };
+    return c.compress;
+}
+
+// a blob of the resource with its compression
+export func res_blob[c: Ctx, r: Res, label: str, data: str] return[i64!_] {
+    return blob_mode[c, r.idx, label, data, mode_of[c, r]];
+}
+
+export func res_blob_mode[c: Ctx, r: Res, label: str, data: str, mode: str] return[i64!_] {
+    return blob_mode[c, r.idx, label, data, mode];
+}
+
+// ---- palettes ----
+
+// ask for the colours a tile or sheet needs; the request key (the colour
+// set; "" for 8-bit art, whose colours go to a pool)
+export func req[c: Ctx, r: Res, cls: i64, bpp: i64, counts: core::Counts] return[own str!_] {
+    if[r.dpal] {
+        if[bpp == 8] {
+            r.pool8.merge[counts];
+            return text::concat["", ""];
+        };
+        if[!r.has_local] {
+            set r.local     = gfx::bank_packer_new[16, core::ivec[], core::cat[[r.name, " palette"]]?[..]];
+            set r.has_local = true;
+        };
+        expr s = gfx::set_of[counts]?;
+        r.local.request[s[..]]?;
+        return Ok[s];
+    };
+    if[bpp == 8] {
+        if[cls == 0] {
+            c.pool8_bg.merge[counts];
+        } else {
+            c.pool8_obj.merge[counts];
+        };
+        return text::concat["", ""];
+    };
+    expr s = gfx::set_of[counts]?;
+    if[cls == 0] {
+        c.bp_bg.request[s[..]]?;
+    } else {
+        c.bp_obj.request[s[..]]?;
+    };
+    return Ok[s];
+}
+
+func solve_cls[c: Ctx, cls: i64] return[i64!_] {
+    mut bp    = c.bp_bg;
+    mut pool8 = c.pool8_bg;
+    if[cls == 1] {
+        set bp    = c.bp_obj;
+        set pool8 = c.pool8_obj;
+    };
+    mut banks = gfx::banks_empty[];
+    if[bp.has_requests[]] {
+        set banks = gfx::solve[bp]?;
+    };
+    mut pal8   = core::ivec[];
+    mut slots8 = core::map_new[];
+    if[pool8.count[] > 0] {
+        // 8-bit art takes the palette entries the 4-bit banks do not
+        mut taken = core::ivec_n[16, 1];
+        over[i = 0 until bp.free.count[]] {
+            taken.put[bp.free.get[i], 0];
+        };
+        over[i = 0 until banks.nums.count[]] {
+            taken.put[banks.nums.get[i], 1];
+        };
+        mut free = core::ivec[];
+        over[e = 1 until 256] {
+            if[taken.get[e / 16] == 0] {
+                free.push[e];
+            };
+        };
+        if[free.count[] == 0] {
+            mut nm = "bg";
+            if[cls == 1] {
+                set nm = "obj";
+            };
+            core::fail[core::cat[[nm, ": no palette entries left for 8-bit art (4-bit art uses every bank)"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr cols = gfx::reduce_colours[pool8, free.count[]];
+        mut index = core::map_new[];
+        over[i = 0 until cols.count[]] {
+            pal8.push[free.get[i]];
+            pal8.push[cols.get[i]];
+            index.put[cols.get[i], free.get[i]];
+        };
+        expr m = gfx::remap_to[pool8, cols];
+        over[i = 0 until pool8.count[]] {
+            slots8.put[pool8.key[i], index.get[m.get[pool8.key[i]]]];
+        };
+    };
+    if[cls == 0] {
+        set c.banks_bg  = banks;
+        set c.pal8_bg   = pal8;
+        set c.slots8_bg = slots8;
+    } else {
+        set c.banks_obj  = banks;
+        set c.pal8_obj   = pal8;
+        set c.slots8_obj = slots8;
+    };
+    return Ok[0];
+}
+
+export func solve_palettes[c: Ctx] return[i64!_] {
+    solve_cls[c, 0]?;
+    solve_cls[c, 1]?;
+    return Ok[0];
+}
+
+// slots ({colour: slot}) and the bank of a request key
+store Slots {
+    mut m:    core::Map;
+    mut bank: i64;
+}
+
+func solve8[c: Ctx, r: Res] return[i64] {
+    if[r.l8solved] {
+        return 0;
+    };
+    set r.l8solved = true;
+    expr limit_n   = core::imin[255, sint[c.d, r.spec, "max_colors", 255]];
+    if[r.pool8.count[] == 0] {
+        set r.l8cols = core::ivec[];
+        set r.slots8 = core::map_new[];
+        return 0;
+    };
+    set r.l8cols = gfx::reduce_colours[r.pool8, limit_n];
+    mut index    = core::map_new[];
+    over[i = 0 until r.l8cols.count[]] {
+        index.put[r.l8cols.get[i], i + 1];
+    };
+    mut s  = core::map_new[];
+    expr m = gfx::remap_to[r.pool8, r.l8cols];
+    over[i = 0 until r.pool8.count[]] {
+        s.put[r.pool8.key[i], index.get[m.get[r.pool8.key[i]]]];
+    };
+    set r.slots8 = s;
+    return 0;
+}
+
+func solve_local[r: Res] return[i64!_] {
+    if[!r.lsolved] {
+        if[r.has_local && r.local.has_requests[]] {
+            set r.lbanks = gfx::solve[r.local]?;
+        } else {
+            set r.lbanks = gfx::banks_empty[];
+        };
+        set r.lsolved = true;
+    };
+    return Ok[0];
+}
+
+export func slots_for[c: Ctx, r: Res, cls: i64, bpp: i64, key: str] return[Slots!_] {
+    if[r.dpal && bpp == 8] {
+        solve8[c, r];
+        return Ok[Slots[m = r.slots8, bank = 0]];
+    };
+    if[r.dpal] {
+        solve_local[r]?;
+        expr bank = r.lbanks.where.get_or[key, 0];
+        return Ok[Slots[m = gfx::slots_of[r.lbanks.colours[bank]], bank = bank]];
+    };
+    if[bpp == 8] {
+        if[cls == 0] {
+            return Ok[Slots[m = c.slots8_bg, bank = 0]];
+        };
+        return Ok[Slots[m = c.slots8_obj, bank = 0]];
+    };
+    mut banks = c.banks_bg;
+    if[cls == 1] {
+        set banks = c.banks_obj;
+    };
+    expr bank = banks.where.get_or[key, 0];
+    return Ok[Slots[m = gfx::slots_of[banks.colours[bank]], bank = bank]];
+}
+
+// after build: a dynamic palette (banks 0..k-1 of the art, or the 8-bit
+// colours) as a blob
+export func finish_dpal[c: Ctx, r: Res] return[i64!_] {
+    if[!r.dpal] {
+        return Ok[0];
+    };
+    mut data = core::builder[];
+    if[r.bpp == 8] {
+        solve8[c, r];
+        set r.ncolours = core::imax[1, r.l8cols.count[]];
+        over[i = 0 until r.l8cols.count[]] {
+            core::put16[data, r.l8cols.get[i]]?;
+        };
+        if[data.count[] == 0] {
+            core::zeros[data, 2]?;
+        };
+        limit[data.count[] % 4 != 0] {
+            core::put8[data, 0]?;
+        };
+    } else {
+        solve_local[r]?;
+        set r.nbanks = r.lbanks.max_bank[] + 1;
+        if[r.lbanks.nums.count[] == 0] {
+            set r.nbanks = 1;
+        };
+        over[b = 0 until r.nbanks] {
+            expr cols = r.lbanks.colours[b];
+            over[slot = 0 until 16] {
+                if[slot >= 1 && slot <= cols.count[]] {
+                    core::put16[data, cols.get[slot - 1]]?;
+                } else {
+                    core::put16[data, 0]?;
+                };
+            };
+        };
+    };
+    expr label = core::cat[[r.name, "_palette"]]?;
+    set r.palb = res_blob_mode[c, r, label[..], data.as_str[], "none"]?;
+    r.blobs.push[r.palb];
+    return Ok[0];
+}
+
+// Return (tile', request key): a tile of 4-bit art with more than 15
+// colours is reduced (or refused without quantize)
+store Fit {
+    mut t:   vector::vector[i64];
+    mut key: str;
+}
+
+func counts_of[t: vector::vector[i64]] return[core::Counts] {
+    mut c = core::counts_new[];
+    c.add_all[t];
+    return c;
+}
+
+export func fit_tile[c: Ctx, r: Res, t0: vector::vector[i64], bpp: i64, cls: i64] return[Fit!_] {
+    mut t      = t0;
+    mut counts = counts_of[t];
+    if[bpp == 4 && counts.count[] > 15] {
+        if[!sbool[c.d, r.spec, "quantize", true]] {
+            core::fail[core::cat[[
+                r.name,
+                ": a tile uses ",
+                counts.count[],
+                " colours (4-bit art allows 15 plus transparent); reduce the art or set quantize = true",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        set r.reduced += 1;
+        expr m = gfx::remap_to[counts, gfx::reduce_colours[counts, 15]];
+        mut t2 = core::ivec[];
+        over[i = 0 until t.count[]] {
+            expr x = t.get[i];
+            if[x >= 0] {
+                t2.push[m.get[x]];
+            } else {
+                t2.push[0 - 1];
+            };
+        };
+        set t      = t2;
+        set counts = counts_of[t];
+    };
+    expr key = req[c, r, cls, bpp, counts]?;
+    return Ok[Fit[t = t, key = key]];
+}
+
+// colours of 4-bit art reduced to 15 when there are more (or refused):
+// the remap, or an empty map when nothing changes
+export func reduce_15[c: Ctx, r: Res, counts: core::Counts, what: str] return[core::Map!_] {
+    if[counts.count[] <= 15] {
+        return Ok[core::map_new[]];
+    };
+    if[!sbool[c.d, r.spec, "quantize", true]] {
+        core::fail[what];
+        return Err[core::failed[]];
+    };
+    return Ok[gfx::remap_to[counts, gfx::reduce_colours[counts, 15]]];
+}
+
+// ---- pictures ----
+
+store Frames {
+    mut frames: vector::vector[core::Img];
+    mut durs:   vector::vector[i64];
+    mut tags:   vector::vector[aseprite::Tag];
+    mut slices: vector::vector[aseprite::Slice];
+}
+
+// the frames, durations, tags and slices of a PNG or Aseprite file;
+// layer limits an Aseprite file to one layer
+export func load_frames[c: Ctx, r: Res, path: str] return[Frames!_] {
+    expr has_layer = has_str[c.d, r.spec, "layer"];
+    expr layer     = sstr[c.d, r.spec, "layer", ""];
+    if[strings::ends_with[path, ".ase"] || strings::ends_with[path, ".aseprite"]] {
+        expr s = aseprite::load[path, layer, has_layer]?;
+        return Ok[Frames[frames = s.frames, durs = s.durations, tags = s.tags, slices = s.slices]];
+    };
+    if[strings::ends_with[path, ".png"]] {
+        mut f = vector::vector_new[core::Img][heap::default_allocator[]];
+        f.push[png::load[path]?];
+        mut d = core::ivec[];
+        d.push[100];
+        return Ok[Frames[
+            frames = f,
+            durs = d,
+            tags = vector::vector_new[aseprite::Tag][heap::default_allocator[]],
+            slices = vector::vector_new[aseprite::Slice][heap::default_allocator[]],
+        ]];
+    };
+    core::fail[core::cat[[path, ": unsupported image type (use .png, .ase or .aseprite)"]]?[..]];
+    return Err[core::failed[]];
+}
+
+// ---- generated Sigma for a dynamic palette ----
+
+// bank allocation at run time; obj: a sprite palette (else background)
+export func dpal_sigma[c: Ctx, r: Res, obj: bool, L: text::builder] return[i64!_] {
+    mut cls = "bg";
+    mut dst = "regs::PALRAM";
+    if[obj] {
+        set cls = "obj";
+        set dst = "regs::PALRAM + 512";
+    };
+    expr n  = r.name;
+    expr N  = r.big;
+    expr pb = c.blobs.get[r.palb].off;
+    if[r.bpp == 8] {
+        core::line[L, [f"const {N}_PAL_COLOURS: u32 = {r.ncolours};"]]?;
+        core::line[L, [f"mut {n}_pal: array[u32, 16];     // the physical {cls} palette banks taken"]]?;
+        core::line[L, [f"mut {n}_pal_count: u32;"]]?;
+        core::line[L, [f"mut {n}_pal8: array[u8, 256];    // the art's colour number -> palette entry"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// the address of the colour table (for packed::remap_pixels8)"]]?;
+        core::line[L, [f"func {n}_pal_table[] return[u32] {{"]]?;
+        core::line[L, ["    @unsafe {"]]?;
+        core::line[L, [f"        return bitcast[addr[{n}_pal8[0]], u32];"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[
+            L,
+            ["// take palette banks from gba::vram until they hold the art's colours and load them; false if"],
+        ]?;
+        core::line[L, ["// there are not enough (nothing stays taken)"]]?;
+        core::line[L, [f"func {n}_pal_load[] return[bool] {{"]]?;
+        core::line[L, ["    mut cap: u32 = 0;"]]?;
+        core::line[L, ["    mut nb: u32 = 0;"]]?;
+        core::line[L, [f"    limit[cap < {N}_PAL_COLOURS] {{"]]?;
+        core::line[L, [f"        expr p: i32 = vram::alloc_pal_{cls}[];"]]?;
+        core::line[L, ["        if[p < 0] {"]]?;
+        core::line[L, ["            limit[c = 0][c < nb as i64][c += 1] {"]]?;
+        core::line[L, [f"                vram::free_pal_{cls}[{n}_pal[c]];"]]?;
+        core::line[L, ["            };"]]?;
+        core::line[L, ["            return false;"]]?;
+        core::line[L, ["        };"]]?;
+        core::line[L, [f"        set {n}_pal[nb] = p as u32;"]]?;
+        core::line[L, ["        set nb = nb + 1;"]]?;
+        core::line[L, ["        if[p == 0] {"]]?;
+        core::line[L, ["            set cap = cap + 15;           // entry 0 is the transparent colour"]]?;
+        core::line[L, ["        } else {"]]?;
+        core::line[L, ["            set cap = cap + 16;"]]?;
+        core::line[L, ["        };"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, [f"    set {n}_pal_count = nb;"]]?;
+        core::line[L, [f"    set {n}_pal8[0] = 0;"]]?;
+        core::line[L, ["    mut li: u32 = 1;"]]?;
+        core::line[L, ["    limit[b = 0][b < nb as i64][b += 1] {"]]?;
+        core::line[L, ["        limit[e = 0][e < 16][e += 1] {"]]?;
+        core::line[L, [f"            expr entry: u32 = {n}_pal[b] * 16 + (e as u32);"]]?;
+        core::line[L, [f"            if[(entry != 0) && (li <= {N}_PAL_COLOURS)] {{"]]?;
+        core::line[L, [f"                set {n}_pal8[li] = entry as u8;"]]?;
+        core::line[L, [f"                regs::write16[{dst} + entry * 2, packed::table16[{pb}, li - 1] as u16];"]]?;
+        core::line[L, ["                set li = li + 1;"]]?;
+        core::line[L, ["            };"]]?;
+        core::line[L, ["        };"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, ["    return true;"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[L, [f"func {n}_pal_free[] {{"]]?;
+        core::line[L, [f"    limit[b = 0][b < {n}_pal_count as i64][b += 1] {{"]]?;
+        core::line[L, [f"        vram::free_pal_{cls}[{n}_pal[b]];"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        return Ok[0];
+    };
+    core::line[L, [f"const {N}_PAL_BANKS: u32 = {r.nbanks};"]]?;
+    core::line[
+        L,
+        [f"mut {n}_pal: array[u32, 16];      // the physical {cls} palette bank of each of the art's banks"],
+    ]?;
+    core::line[L, [""]]?;
+    core::line[L, ["// the address of the bank table (for packed::remap_banks)"]]?;
+    core::line[L, [f"func {n}_pal_table[] return[u32] {{"]]?;
+    core::line[L, ["    @unsafe {"]]?;
+    core::line[L, [f"        return bitcast[addr[{n}_pal[0]], u32];"]]?;
+    core::line[L, ["    };"]]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    core::line[
+        L,
+        [f"// take {r.nbanks} palette bank(s) from gba::vram and load the colours; false if there are not enough"],
+    ]?;
+    core::line[L, [f"func {n}_pal_load[] return[bool] {{"]]?;
+    core::line[L, [f"    limit[b = 0][b < {N}_PAL_BANKS as i64][b += 1] {{"]]?;
+    core::line[L, [f"        expr p: i32 = vram::alloc_pal_{cls}[];"]]?;
+    core::line[L, ["        if[p < 0] {"]]?;
+    core::line[L, ["            limit[c = 0][c < b][c += 1] {"]]?;
+    core::line[L, [f"                vram::free_pal_{cls}[{n}_pal[c]];"]]?;
+    core::line[L, ["            };"]]?;
+    core::line[L, ["            return false;"]]?;
+    core::line[L, ["        };"]]?;
+    core::line[L, [f"        set {n}_pal[b] = p as u32;"]]?;
+    core::line[L, [f"        packed::copy[{pb} + (b as u32) * 32, 32, {dst} + (p as u32) * 32];"]]?;
+    core::line[L, ["    };"]]?;
+    core::line[L, ["    return true;"]]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    core::line[L, [f"func {n}_pal_free[] {{"]]?;
+    core::line[L, [f"    limit[b = 0][b < {N}_PAL_BANKS as i64][b += 1] {{"]]?;
+    core::line[L, [f"        vram::free_pal_{cls}[{n}_pal[b]];"]]?;
+    core::line[L, ["    };"]]?;
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    return Ok[0];
+}

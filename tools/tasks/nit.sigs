@@ -1,0 +1,43 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/nit.sigs — sigc nit (book 27.13) over the maintained trees,
+ * each file for the target it is written for: libsig's GBA layer and the GBA
+ * examples for arm32, the rest for the host. raylib_header.sig needs
+ * raylib.h, and the compiler's lexer/unicode.sig is generated, so neither is
+ * linted. std::nit links the frontend, so it is linted with the compiler's
+ * search paths; std::syntax is a directory package, which sigc nit cannot
+ * lint yet. Levels and the reviewed unsafe surface: the root nit.rules.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[std::collections::text];
+use[std::alloc::heap];
+use[tools::lib::task];
+
+script::set_echo[false];
+
+mut host = text::builder_new[heap::default_allocator[]];
+expr h1 = task::sig_paths["sigma/lib/std/*", "sigma/lib/std/nit\nsigma/lib/std/syntax\nsigma/lib/std/fmt"]?;
+host.append[h1[..]]?;
+host.append["sigma/sigld\nsigma/sigil\nbench\nexamples/basics\nexamples/apps\nexamples/language\nexamples/term\n"]?;
+expr h2 = task::sig_paths["examples/c-interop/*", "examples/c-interop/raylib_header.sig"]?;
+host.append[h2[..]]?;
+expr hl = host.to_owned[]?;
+task::run_list[["build/sigc", "nit"], hl[..]]?;
+
+mut arm = text::builder_new[heap::default_allocator[]];
+arm.append["sigma/lib/gba\nsigma/lib/gba.sig\n"]?;
+expr a1 = task::sig_paths["examples/gba/*.sig", ""]?;
+arm.append[a1[..]]?;
+expr al = arm.to_owned[]?;
+task::run_list[["build/sigc", "nit", "-t", "arm32"], al[..]]?;
+
+mut comp = text::builder_new[heap::default_allocator[]];
+comp.append["sigma/compiler/core\nsigma/compiler/cli\nsigma/compiler/features\nsigma/compiler/meta\nsigma/compiler/driver\n"]?;
+comp.append["sigma/compiler/infrastructure/context\nsigma/compiler/infrastructure/parser\nsigma/compiler/infrastructure/sema\n"]?;
+comp.append["sigma/compiler/infrastructure/sigil\nsigma/compiler/infrastructure/types\nsigma/compiler/infrastructure/iface.sig\n"]?;
+comp.append["sigma/zork/sigdecl\nsigma/zork/doc\nsigma/lib/std/nit\nsigma/lib/std/fmt\n"]?;
+expr c1 = task::sig_paths["sigma/compiler/infrastructure/lexer/*.sig", "sigma/compiler/infrastructure/lexer/unicode.sig"]?;
+comp.append[c1[..]]?;
+expr cl = comp.to_owned[]?;
+task::run_list[["build/sigc", "nit", "--root", ".", "-L", "sigma/compiler/core"], cl[..]]?;

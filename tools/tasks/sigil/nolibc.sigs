@@ -1,0 +1,77 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/nolibc.sigs — the no-libc _start entry (book 30.5.4):
+ * `-e main` makes the backend emit a `_start` that calls main with argc/argv
+ * and exits with its result, so the program links with no crt1/libc. Each
+ * must exit 42 (argc with 41 extra args).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing the no-libc _start entry (book 30.5.4)"];
+const TS: array[str, 3] = ["arm64", "amd64", "rv64"];
+over[i = 0 until 3] {
+    expr t = TS[i];
+    if[!sigil::usable_or_skip[t, sigil::NOLIBC]] {
+        continue;
+    };
+    expr s   = check::cat[["build/nolibc_", t, ".s"]]?;
+    expr exe = check::cat[["build/nolibc_", t]]?;
+    sigil::emit[["-e", "main", "-t", sigil::tname[t], "tests/sigil/test_nolibc_start.sigil"], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::NOLIBC]?;
+    sigil::expect_exit[
+        t,
+        [
+            exe[..],
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p",
+            "q",
+            "r",
+            "s",
+            "t",
+            "u",
+            "v",
+            "w",
+            "x",
+            "y",
+            "z",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+        ],
+        42,
+        check::cat[["nolibc ", t]]?[..],
+    ]?;
+};
+
+io::print["OK: no-libc _start works on arm64, amd64, rv64\n"];

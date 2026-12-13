@@ -1,0 +1,46 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/trace.sigs — -g panic backtraces (book 26.2): -g adds
+ * .cfi (-> .eh_frame) and a function symtab; the panic runtime names return
+ * addresses with glibc's backtrace(). Each program keeps its exit digit
+ * (null -> 2) and prints a named trace (__panic_null, main) to stderr.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing -g panic backtraces on all targets (book 26.2)"];
+const TS: array[str, 3] = ["arm64", "amd64", "rv64"];
+over[i = 0 until 3] {
+    expr t = TS[i];
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        continue;
+    };
+    if[!sigil::has_backtrace[t]] {
+        io::print["  skip ", t, ": the C library has no backtrace() (musl)\n"];
+        continue;
+    };
+    expr s   = check::cat[["build/trace_null_", t, ".s"]]?;
+    expr exe = check::cat[["build/trace_null_", t]]?;
+    expr err = check::cat[["build/trace_null_", t, ".err"]]?;
+    sigil::emit[["-g", "-t", sigil::tname[t], sigil::rt[t], "tests/sigil/test_arm64_panic_null.sigil"], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    expr re = check::cat[[sigil::prefix[t], "readelf"]]?;
+    check::expect[
+        check::out[[re[..], "-S", exe[..]]]?[..],
+        "\\.eh_frame",
+        check::cat[["no .eh_frame with -g (", t, ")"]]?[..],
+    ]?;
+    expr rc = sigil::exec_to[t, [exe[..]], "", err[..]]?;
+    check::ok[rc == 2, check::cat[["null panic must exit 2 (", t, ")"]]?[..]]?;
+    expr e = script::read[err[..]]?;
+    if[!check::grep[e[..], "__panic_null\\+0x"]? || !check::grep[e[..], "main\\+0x"]?] {
+        io::print[e[..]];
+        return check::fail[check::cat[["no named trace with a main frame (", t, ")"]]?[..]]?;
+    };
+};
+
+io::print["OK: -g panic backtraces resolve names on arm64, amd64, rv64\n"];

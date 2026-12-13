@@ -1,0 +1,13 @@
+arith*
+casts*
+overflow*
+wide*
+float*
+trap*
+byte*
+sizeof*
+strings*
+str*
+slice*
+slices*
+arrays*

@@ -1,0 +1,7 @@
+// S074: equal-width f32 and i32 memory accesses are not interchangeable.
+func void @main() {
+@entry:
+    %p = alloca f32
+    store i32 7, ptr(f32) %p
+    ret void
+}

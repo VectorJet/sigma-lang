@@ -1,0 +1,11 @@
+// Syscall op (book 29.10): Linux x86-64 write(1) via the sigIL syscall
+// instruction. Number in rax, args in rdi/rsi/rdx/r10/r8/r9, result in
+// rax. The test program must print "Hi!" and exit with the byte count (3).
+data @msg = { b "Hi!" }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @msg
+    %n = syscall i64 1, i64 1, ptr(i64) %p, i64 3
+    ret i64 %n
+}

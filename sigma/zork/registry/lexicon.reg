@@ -1,0 +1,171 @@
+# zork/registry/lexicon.reg — the word lexicon (book 23.13).
+#
+# One word per line:  POS  WORD  [FORM=VALUE ...]
+#
+#   POS    noun, verb, adj or adv (a word may be listed once per part of speech)
+#   FORM   only the forms the regular rules (zork/morph) get wrong:
+#            noun: plural
+#            verb: past, participle (defaults to past), ing, present3s
+#          and, for any word, pirate: the word in the pirate tone (an easter egg)
+#   VALUE  one token; write a space as _ (pirate=lost_at_sea)
+#
+# Blank lines and lines starting with # are ignored. Checked by tools/zork/checkreg.sigs.
+
+# ── nouns ──────────────────────────────────────────────────────────────
+noun  argument
+noun  arm            pirate=plank
+noun  binding        pirate=treasure
+noun  block
+noun  brace
+noun  bracket
+noun  call
+noun  capture
+noun  case
+noun  character
+noun  code
+noun  comment
+noun  condition
+noun  constant
+noun  cycle
+noun  declaration
+noun  digit
+noun  default
+noun  delimiter
+noun  effect
+noun  end
+noun  error          pirate=blunder
+noun  escape
+noun  expression
+noun  field
+noun  file           pirate=scroll
+noun  function
+noun  identifier
+noun  import
+noun  keyword
+noun  letter
+noun  literal
+noun  loop
+noun  match
+noun  member
+noun  module         pirate=ship
+noun  name
+noun  number
+noun  operand
+noun  owner          pirate=captain
+noun  parameter
+noun  path           pirate=course
+noun  place
+noun  point
+noun  range
+noun  pointer        pirate=spyglass
+noun  program
+noun  return
+noun  root
+noun  scope
+noun  sequence
+noun  side
+noun  source
+noun  statement
+noun  store
+noun  suffix         pirate=chest
+noun  string
+noun  type
+noun  value          pirate=doubloon
+noun  variable       pirate=booty
+noun  variant
+noun  warning
+
+# ── verbs ──────────────────────────────────────────────────────────────
+verb  add
+verb  be             past=was participle=been ing=being present3s=is
+verb  borrow
+verb  call
+verb  capture
+verb  change         pirate=plunder
+verb  check
+verb  close
+verb  compare
+verb  convert
+verb  copy
+verb  cover
+verb  declare
+verb  define
+verb  end
+verb  escape         pirate=jump
+verb  expect
+verb  find           past=found
+verb  fit            past=fit
+verb  free
+verb  give           past=gave participle=given
+verb  handle
+verb  hold           past=held
+verb  know           past=knew participle=known
+verb  import
+verb  initialize
+verb  list
+verb  leave          past=left
+verb  match
+verb  move           pirate=pilfer
+verb  mutate
+verb  name
+verb  need
+verb  open
+verb  outlive
+verb  pass
+verb  read           past=read
+verb  reach
+verb  reassign
+verb  recognize
+verb  reject
+verb  require
+verb  return
+verb  run            past=ran participle=run
+verb  shadow
+verb  share
+verb  start
+verb  stop           past=stopped
+verb  take           past=took participle=taken
+verb  terminate
+verb  use
+verb  work
+verb  write          past=wrote participle=written
+verb  bind           past=bound
+verb  compute
+verb  exist
+verb  hide           past=hid participle=hidden
+verb  keep           past=kept
+verb  leak
+verb  make           past=made
+verb  point
+verb  remove
+verb  throw          past=threw participle=thrown
+
+# ── adjectives ─────────────────────────────────────────────────────────
+adj   ambiguous
+adj   another
+adj   constant
+adj   duplicate
+adj   empty
+adj   exhaustive
+adj   explicit
+adj   immutable      pirate=anchored
+adj   incompatible
+adj   invalid
+adj   missing        pirate=lost_at_sea
+adj   mutable        pirate=seaworthy
+adj   outer
+adj   public
+adj   reserved
+adj   unclosed
+adj   undefined      pirate=uncharted
+adj   uninitialized
+adj   unknown        pirate=uncharted
+adj   unreachable
+adj   valid
+
+# ── adverbs and connectors ─────────────────────────────────────────────
+adv   already
+adv   explicitly
+adv   never
+adv   only
+adv   still

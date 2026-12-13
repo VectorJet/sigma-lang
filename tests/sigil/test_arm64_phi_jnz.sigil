@@ -1,0 +1,23 @@
+// Phi copies on both the taken and fallthrough edges of conditional branches.
+
+func i32 @main() {
+@entry:
+    %yes = ceq i32 1, 1
+    jnz %yes, @left, @bad
+
+@left:
+    %forty = phi i32 @entry 40
+    %no = ceq i32 0, 1
+    jnz %no, @bad2, @right
+
+@right:
+    %two = phi i32 @left 2
+    %answer = add i32 %forty, %two
+    ret i32 %answer
+
+@bad:
+    ret i32 1
+
+@bad2:
+    ret i32 2
+}

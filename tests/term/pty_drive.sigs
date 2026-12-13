@@ -1,0 +1,313 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tests/term/pty_drive.sigs — drive a full-screen program in a
+ * pseudo-terminal as a terminal would.
+ *
+ *   build/sigc run tests/term/pty_drive.sigs [--screen] COLS ROWS SCRIPT PROGRAM [ARGS...]
+ *
+ * SCRIPT is a JSON list of steps: {"send": "text"} writes input, {"wait": ms}
+ * lets the program run, {"resize": [cols, rows]} changes the window size; a
+ * first step {"graphics": true} makes the terminal claim the Kitty graphics
+ * protocol, {"sixel": true} sixel graphics (DA1 attribute 4). Cells are
+ * 10 x 20 pixels (CSI 16 t).
+ *
+ * Queries the program writes are answered like a modern terminal: DECRQM
+ * 2026 as supported, Kitty keyboard flags (CSI ? 0 u), DA1. When the
+ * program exits, everything it wrote goes to stdout, its exit status last;
+ * with --screen, instead, what the alternate screen showed when the program
+ * left it (replayed through a small VT emulator: cursor moves, clears, SGR
+ * ignored; grapheme clusters and their widths as term::text measures them),
+ * one line per row.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::process::cmd];
+use[std::process::pty];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[term::text as ttext];
+
+const NQ: i64 = 5;
+
+store Drive {
+    mut p:        pty::Pty;
+    mut out:      text::builder;
+    mut graphics: bool;
+    mut sixel:    bool;
+    mut answered: array[i64, 5];
+}
+
+func count_of[s: str, q: str] return[i64] {
+    mut n  = 0;
+    mut at = 0;
+    limit[at < strings::len[s]] {
+        expr k = strings::find[s[at until strings::len[s]] as str, q];
+        if[k < 0] {
+            break;
+        };
+        set n  += 1;
+        set at += k + strings::len[q];
+    };
+    return n;
+}
+
+// query i and its answer ("" = not answered by this terminal)
+func query[d: Drive, i: i64] return[str] {
+    if[i == 2 && !d.graphics] {
+        return "";
+    };
+    return ["\x1b[?2026$p", "\x1b[?u", "\x1b_Gi=31,s=1,v=1,a=q", "\x1b[16t", "\x1b[c"][i];
+}
+
+func answer[d: Drive, i: i64] return[str] {
+    if[i == 4 && d.sixel] {
+        return "\x1b[?62;4;22c";
+    };
+    return ["\x1b[?2026;2$y", "\x1b[?0u", "\x1b_Gi=31;OK\x1b\\", "\x1b[6;20;10t", "\x1b[?62;22c"][i];
+}
+
+// read for ms milliseconds, answering each new query once, in order;
+// false once the program has gone
+func pump[d: Drive, ms: i64] return[bool] {
+    expr end = script::millis[] + ms;
+    limit {
+        expr left = end - script::millis[];
+        if[left <= 0] {
+            return true;
+        };
+        expr got = d.p.pump[d.out, left];
+        if[got < 0] {
+            return false;
+        };
+        if[got == 0] {
+            continue;
+        };
+        expr s = d.out.as_str[];
+        over[i = 0 until NQ] {
+            expr q = query[d, i];
+            if[strings::len[q] == 0] {
+                continue;
+            };
+            expr n = count_of[s, q];
+            if[n > d.answered[i]] {
+                set d.answered[i] = n;
+                d.p.send[answer[d, i]];
+            };
+        };
+    };
+    return true;
+}
+
+func num[s: str, dflt: i64] return[i64] {
+    if[strings::len[s] == 0] {
+        return dflt;
+    };
+    match strings::parse_i64[s] {
+        Ok[v] => { return v; },
+        Err[e] => { return dflt; },
+    };
+    return dflt;
+}
+
+// ---- the alternate screen's last contents ----
+// a cell is a byte range of the output: start, end; end -1 = the right half
+// of a wide cluster, start -1 = blank
+
+func clear_grid[cs: vector::vector[i64], ce: vector::vector[i64]] {
+    over[i = 0 until cs.count[]] {
+        cs.put[i, 0 - 1];
+        ce.put[i, 0];
+    };
+}
+
+func snapshot[s: str, cs: vector::vector[i64], ce: vector::vector[i64], cols: i64, rows: i64, shot: text::builder] return[i64!_] {
+    shot.clear[];
+    over[y = 0 until rows] {
+        mut line = text::builder_new[heap::default_allocator[]];
+        over[x = 0 until cols] {
+            expr k = y * cols + x;
+            if[ce.get[k] < 0] {
+                continue;
+            };
+            if[cs.get[k] < 0] {
+                line.append[" "]?;
+            } else {
+                line.append[s[cs.get[k] until ce.get[k]] as str]?;
+            };
+        };
+        shot.append[strings::trim_end[line.as_str[]]]?;
+        shot.append["\n"]?;
+        line.release[];
+    };
+    return Ok[0];
+}
+
+func emulate[s: str, cols: i64, rows: i64] return[own str!_] {
+    mut cs = vector::vector_new[i64][heap::default_allocator[]];
+    mut ce = vector::vector_new[i64][heap::default_allocator[]];
+    over[i = 0 until cols * rows] {
+        cs.push[0 - 1]?;
+        ce.push[0]?;
+    };
+    mut shot = text::builder_new[heap::default_allocator[]];
+    mut x    = 0;
+    mut y    = 0;
+    mut i    = 0;
+    expr n   = strings::len[s];
+    limit[i < n] {
+        expr c = s[i];
+        if[c == 27 && i + 1 < n && s[i + 1] == 91] {
+            mut j = i + 2;
+            limit[j < n && !(s[j] >= 64 && s[j] <= 126)][j += 1] {};
+            expr params = s[i + 2 until j] as str;
+            mut fin: u8 = 0;
+            if[j < n] {
+                set fin = s[j];
+            };
+            if[fin == 72] {
+                // H: row;col, 1-based, empty = 1
+                expr semi = strings::find_byte[params, 59];
+                if[semi < 0] {
+                    set y = num[params, 1] - 1;
+                    set x = 0;
+                } else {
+                    set y = num[params[0 until semi] as str, 1] - 1;
+                    set x = num[params[semi + 1 until strings::len[params]] as str, 1] - 1;
+                };
+            } elif[fin == 74 && strings::equal[params, "2"]] {
+                clear_grid[cs, ce];
+            } elif[fin == 108 && strings::equal[params, "?1049"]] {
+                snapshot[s, cs, ce, cols, rows, shot]?;
+            } elif[fin == 104 && strings::equal[params, "?1049"]] {
+                clear_grid[cs, ce];
+            };
+            set i = j + 1;
+            continue;
+        };
+        if[c == 27] {
+            set i += 2;
+            continue;
+        };
+        if[c == 13 || c == 10] {
+            set i += 1;
+            continue;
+        };
+        expr e = ttext::cluster_end[s, i];
+        expr w = ttext::cluster_width[s, i, e];
+        if[y >= 0 && y < rows && x >= 0 && x < cols && w > 0] {
+            cs.put[y * cols + x, i];
+            ce.put[y * cols + x, e];
+            if[w == 2 && x + 1 < cols] {
+                ce.put[y * cols + x + 1, 0 - 1];
+            };
+        };
+        set x += w;
+        set i  = e;
+    };
+    return Ok[shot.to_owned[]?];
+}
+
+// ---- main ----
+script::set_echo[false];
+mut a0 = 0;
+mut screen_mode = false;
+if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--screen"]] {
+    set screen_mode = true;
+    set a0 = 1;
+};
+if[script::arg_count[] < a0 + 4] {
+    io::eprint[["usage: pty_drive.sigs [--screen] COLS ROWS SCRIPT PROGRAM [ARGS...]\n"]];
+    return 2;
+};
+expr cols = num[script::arg[a0], 80];
+expr rows = num[script::arg[a0 + 1], 24];
+mut doc   = script::document[];
+expr steps = script::load_json_text[doc, script::arg[a0 + 2]]?;
+
+mut d = Drive[
+    p = pty::open[]?,
+    out = text::builder_new[heap::default_allocator[]],
+    graphics = false,
+    sixel = false,
+    answered = [0, 0, 0, 0, 0],
+];
+expr first = doc.first[steps];
+if[first >= 0] {
+    expr g = doc.get[first, "graphics"];
+    expr x = doc.get[first, "sixel"];
+    set d.graphics = g >= 0 && doc.as_bool[g];
+    set d.sixel    = x >= 0 && doc.as_bool[x];
+};
+d.p.resize[cols, rows];
+expr slave = d.p.slave_path[]?;
+mut c      = cmd::new[];
+over[i = a0 + 3 until script::arg_count[]] {
+    c.arg[script::arg[i]];
+};
+c.terminal[slave[..]];
+expr pid = c.spawn[]?;
+
+mut alive = pump[d, 400];
+// Under load (make ci) a program can take longer than 0.4 s to reach raw
+// mode; keys sent before that are lost (tcsetattr flushes input, the line
+// discipline echoes them). Wait until it is ready: in screen mode until it
+// entered the alternate screen, else until it printed something.
+expr deadline = script::millis[] + 10000;
+limit[alive && script::millis[] < deadline] {
+    if[screen_mode && strings::contains[d.out.as_str[], "\x1b[?1049h"]] {
+        break;
+    };
+    if[!screen_mode && d.out.count[] > 0] {
+        break;
+    };
+    set alive = pump[d, 50];
+};
+if[alive] {
+    set alive = pump[d, 50];
+};
+mut fc = cols;
+mut fr = rows;
+mut st = first;
+limit[st >= 0][st = doc.next[st]] {
+    expr send = doc.get[st, "send"];
+    expr wait = doc.get[st, "wait"];
+    expr rs   = doc.get[st, "resize"];
+    if[rs >= 0] {
+        set fc = doc.as_int[doc.at[rs, 0]];
+        set fr = doc.as_int[doc.at[rs, 1]];
+    };
+    if[!alive] {
+        continue;
+    };
+    if[send >= 0] {
+        d.p.send[doc.text_of[send]];
+        set alive = pump[d, 150];
+    } elif[wait >= 0] {
+        set alive = pump[d, doc.as_int[wait]];
+    } elif[rs >= 0] {
+        d.p.resize[fc, fr];
+        set alive = pump[d, 200];
+    };
+};
+expr end = script::millis[] + 5000;
+limit[alive && script::millis[] < end] {
+    set alive = pump[d, 200];
+};
+mut code = 0 - 1;
+match script::wait[pid] {
+    Ok[v] => { set code = v; },
+    Err[e] => {},
+};
+d.p.close[];
+
+if[screen_mode] {
+    expr shot = emulate[d.out.as_str[], fc, fr]?;
+    io::print[shot[..]];
+    io::print[f"EXIT {code}\n"];
+} else {
+    io::print[d.out.as_str[]];
+    io::print[f"\nEXIT {code}\n"];
+};

@@ -1,0 +1,20 @@
+// Fat-pointer bounds check (book 28.4.10): `chk bounds ptr(T) %ptr,
+// i64 %len` panics when %ptr is null or %ptr + %len wraps past the end
+// of the address space. The ok path (valid ptr, small len) must pass.
+// exit 42.
+data @x = { i32 42 }
+
+pub func i64 @read(ptr(i32) %p, i64 %n) {
+@entry:
+    chk bounds ptr(i32) %p, i64 %n
+    %v = load i32, ptr(i32) %p
+    %r = zext i32 %v to i64
+    ret i64 %r
+}
+
+pub func i64 @main() {
+@entry:
+    %p = addr @x
+    %r = call i64 @read(ptr(i32) %p, i64 4)
+    ret i64 %r
+}

@@ -1,0 +1,11 @@
+sigc main.sig -o app
+run app host 35
+sigc --whole main.sig -o app_whole
+run app_whole host 35
+sigc-fail C040 internal-main.sig -o bad
+sigc-fail C040 private-main.sig -o bad
+sigc-fail C023 dup-main.sig -o bad
+sigc cyc-main.sig -o cyc
+run cyc host 1
+sigc fpkg-main.sig -o fpkg_app
+run fpkg_app host 40

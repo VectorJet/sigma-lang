@@ -1,0 +1,11 @@
+// S071: a typed call argument must agree with the actual pointer temporary.
+func void @take(ptr(i32) %p) {
+@entry:
+    ret void
+}
+func void @main() {
+@entry:
+    %p = alloca u32
+    call void @take(ptr(i32) %p)
+    ret void
+}

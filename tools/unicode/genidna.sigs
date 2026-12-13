@@ -1,0 +1,428 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/unicode/genidna.sigs — generate sigma/lib/std/text/idna_tables.sig
+ * from the Unicode 16.0.0 data files in build/external/unicode (fetched by
+ * tools/x509/fetch-refs.sigs). Run from the repository root after
+ * `make build/sigc` (the output is passed through `sigc fmt`):
+ *
+ *     build/sigc run tools/unicode/genidna.sigs
+ *
+ * Tables: the UTS #46 mapping (MAP_*), canonical combining classes, marks
+ * (Mn Mc Me), Bidi_Class, Joining_Type, canonical decompositions and the
+ * primary compositions. Every per-code-point property is kept in a dense
+ * vector over 0..0x10FFFF, so a run table is a single walk.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::collections::hashmap];
+use[std::alloc::heap];
+
+const U: str   = "build/external/unicode/";
+const OUT: str = "sigma/lib/std/text/idna_tables.sig";
+const MAX: i64 = 1114112;
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func hexv[c: u8] return[i64] {
+    if[strings::is_digit[c]] {
+        return (c as i64) - 48;
+    };
+    return ((strings::to_lower[c] as i64) - 97) + 10;
+}
+
+func parse_hex[s: str] return[i64] {
+    mut v = 0;
+    over[i = 0 until slen[s]] {
+        set v = v * 16 + hexv[s[i]];
+    };
+    return v;
+}
+
+func parse_dec[s: str] return[i64] {
+    mut v = 0;
+    over[i = 0 until slen[s]] {
+        set v = v * 10 + ((s[i] as i64) - 48);
+    };
+    return v;
+}
+
+// field i of l split on ';' (untrimmed; "" past the end)
+func field[l: str, i: i64] return[str] {
+    mut at = 0;
+    mut k  = 0;
+    limit[k < i] {
+        expr rest = l[at until slen[l]] as str;
+        expr semi = strings::find_byte[rest, 59];
+        if[semi < 0] {
+            return "";
+        };
+        set at += semi + 1;
+        set k += 1;
+    };
+    expr rest = l[at until slen[l]] as str;
+    expr semi = strings::find_byte[rest, 59];
+    if[semi < 0] {
+        return rest;
+    };
+    return rest[0 until semi] as str;
+}
+
+// a data line of a UCD property file without its comment, trimmed
+func data_of[l0: str] return[str] {
+    mut l     = l0;
+    expr hash = strings::find_byte[l, 35];
+    if[hash >= 0] {
+        set l = l[0 until hash] as str;
+    };
+    return strings::trim[l];
+}
+
+func range_lo[cps: str] return[i64] {
+    expr dd = strings::find[cps, ".."];
+    if[dd >= 0] {
+        return parse_hex[cps[0 until dd] as str];
+    };
+    return parse_hex[cps];
+}
+
+func range_hi[cps: str] return[i64] {
+    expr dd = strings::find[cps, ".."];
+    if[dd >= 0] {
+        return parse_hex[cps[dd + 2 until slen[cps]] as str];
+    };
+    return parse_hex[cps];
+}
+
+func dense[] return[vector::vector[i64]] {
+    mut v = vector::vector_new[i64][heap::default_allocator[]];
+    over[i = 0 until MAX] {
+        v.push[0];
+    };
+    return v;
+}
+
+func index_of[names: str, p: str] return[i64] {
+    over[i = 0 until script::ws_count[names]] {
+        if[strings::equal[script::ws_field[names, i], p]] {
+            return i;
+        };
+    };
+    return 0 - 1;
+}
+
+// every range of a property file: val[cp] = code of field 1 (the index in
+// names, plus base; `other` when it is not listed)
+func fill[path: str, names: str, base: i64, other: i64, val: vector::vector[i64]] return[i64!_] {
+    expr src = script::read[path]?;
+    expr s   = src[..];
+    mut at   = 0;
+    limit[at < slen[s]] {
+        expr e = script::line_end[s, at];
+        expr l = data_of[s[at until e] as str];
+        set at = e + 1;
+        if[slen[l] == 0] {
+            continue;
+        };
+        expr p  = strings::trim[field[l, 1]];
+        expr ix = index_of[names, p];
+        mut v   = other;
+        if[ix >= 0] {
+            set v = ix + base;
+        };
+        if[v < 0] {
+            continue;
+        };
+        expr cps = strings::trim[field[l, 0]];
+        over[cp = range_lo[cps] to range_hi[cps]] {
+            val.put[cp, v];
+        };
+    };
+    return Ok[0];
+}
+
+// a run table: the start of every run of equal values and its value
+func runs[val: vector::vector[i64], s: vector::vector[i64], v: vector::vector[i64]] return[i64!_] {
+    mut prev = 0 - 1;
+    over[cp = 0 until MAX] {
+        expr x = val.get[cp];
+        if[x != prev] {
+            s.push[cp]?;
+            v.push[x]?;
+            set prev = x;
+        };
+    };
+    return Ok[0];
+}
+
+// declaration of a table packed big-endian (k bytes per value) into one
+// string literal: array literals this large are slow to compile
+func arr[b: text::builder, name: str, ty: str, k: i64, vals: vector::vector[i64]] return[i64!_] {
+    expr d = "0123456789abcdef";
+    expr n = script::pad_num[vals.count[], 0]?;
+    b.append[text::join[["// ", n[..], " x ", ty, "\nexpr ", name, ": str = \""], ""]?[..]]?;
+    over[i = 0 until vals.count[]] {
+        expr x = vals.get[i];
+        mut j  = k - 1;
+        limit[j >= 0][j -= 1] {
+            expr c = (x >> (j * 8)) & 255;
+            b.append["\\x"]?;
+            b.append[d[c >> 4 until (c >> 4) + 1] as str]?;
+            b.append[d[c & 15 until (c & 15) + 1] as str]?;
+        };
+    };
+    b.append["\";\n\n"]?;
+    return Ok[0];
+}
+
+func hexw[v: i64, width: i64] return[own str!_] {
+    expr d = "0123456789ABCDEF";
+    mut b  = text::builder_new[heap::default_allocator[]];
+    mut k  = width - 1;
+    limit[k >= 0][k -= 1] {
+        expr c = (v >> (k * 4)) & 15;
+        b.append[d[c until c + 1] as str]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func path_of[f: str] return[own str!_] {
+    return Ok[text::join[[U, f], ""]?];
+}
+
+func newvec[] return[vector::vector[i64]] {
+    return vector::vector_new[i64][heap::default_allocator[]];
+}
+
+/*
+ * ── UTS #46 mapping ──
+ * info = status | len << 3 | pool offset << 8; deviations count as valid
+ * (non-transitional); a non-mapped run continues while its info repeats.
+ * Equal mappings share one pool entry (found by hash, then compared).
+ */
+mut starts = newvec[];
+mut infos  = newvec[];
+mut pool   = newvec[];
+mut seen   = hashmap::hashmap_i64[i64][heap::default_allocator[]];
+mut mp     = newvec[];
+{
+    expr src = script::read[path_of["IdnaMappingTable.txt"]?[..]]?;
+    expr s   = src[..];
+    mut at   = 0;
+    mut prev = 0 - 1;
+    limit[at < slen[s]] {
+        expr e = script::line_end[s, at];
+        expr l = data_of[s[at until e] as str];
+        set at = e + 1;
+        if[slen[l] == 0] {
+            continue;
+        };
+        expr cps = strings::trim[field[l, 0]];
+        expr st  = index_of[" valid ignored mapped deviation disallowed ", strings::trim[field[l, 1]]];
+        if[st < 0] {
+            io::eprint[["genidna: unknown status in: ", l, "\n"]];
+            return 1;
+        };
+        expr lo = range_lo[cps];
+        expr hi = range_hi[cps];
+        if[st != 2] {
+            mut info = st;
+            if[st == 3] {
+                set info = 0;
+            };
+            if[info != prev] {
+                starts.push[lo]?;
+                infos.push[info]?;
+                set prev = info;
+            };
+            continue;
+        };
+        mp.clear[];
+        expr m     = strings::trim[field[l, 2]];
+        mut h: u64 = 14695981039346656037;
+        over[i = 0 until script::ws_count[m]] {
+            expr c = parse_hex[script::ws_field[m, i]];
+            mp.push[c]?;
+            set h = (h ^^ (c as u64)) *% 1099511628211;
+        };
+        expr key = (h >> 1) as i64;
+        mut idx  = seen.get_or[key, 0 - 1];
+        if[idx >= 0] {
+            mut same = idx + mp.count[] <= pool.count[];
+            over[i = 0 until mp.count[]] {
+                if[same && pool.get[idx + i] != mp.get[i]] {
+                    set same = false;
+                };
+            };
+            if[!same] {
+                io::eprint[["genidna: mapping hash collision\n"]];
+                return 1;
+            };
+        } else {
+            set idx = pool.count[];
+            seen.put[key, idx]?;
+            over[i = 0 until mp.count[]] {
+                pool.push[mp.get[i]]?;
+            };
+        };
+        expr info = 2 | (mp.count[] << 3) | (idx << 8);
+        over[cp = lo to hi] {
+            starts.push[cp]?;
+            infos.push[info]?;
+        };
+        set prev = info;
+    };
+};
+
+// ── UnicodeData: ccc, decompositions, marks ──
+mut ccc  = dense[];
+mut mark = dense[];
+mut dlen = dense[];
+mut da   = dense[];
+mut db   = dense[];
+{
+    expr src  = script::read[path_of["UnicodeData.txt"]?[..]]?;
+    expr s    = src[..];
+    mut at    = 0;
+    mut first = 0 - 1;
+    limit[at < slen[s]] {
+        expr e = script::line_end[s, at];
+        expr l = s[at until e] as str;
+        set at = e + 1;
+        if[slen[l] == 0] {
+            continue;
+        };
+        expr cp = parse_hex[field[l, 0]];
+        if[strings::ends_with[field[l, 1], "First>"]] {
+            set first = cp;
+            continue;
+        };
+        mut lo = cp;
+        if[first >= 0] {
+            set lo    = first;
+            set first = 0 - 1;
+        };
+        expr cc    = parse_dec[field[l, 3]];
+        expr gc    = field[l, 2];
+        expr isM   = strings::equal[gc, "Mn"] || strings::equal[gc, "Mc"] || strings::equal[gc, "Me"];
+        expr dm    = field[l, 5];
+        expr canon = slen[dm] > 0 && dm[0] != 60;
+        over[c = lo to cp] {
+            ccc.put[c, cc];
+            if[isM] {
+                mark.put[c, 1];
+            };
+            if[canon] {
+                expr n = script::ws_count[dm];
+                dlen.put[c, n];
+                da.put[c, parse_hex[script::ws_field[dm, 0]]];
+                if[n > 1] {
+                    db.put[c, parse_hex[script::ws_field[dm, 1]]];
+                };
+            };
+        };
+    };
+};
+
+mut excl = dense[];
+fill[path_of["DerivedNormalizationProps.txt"]?[..], " Full_Composition_Exclusion ", 1, 0 - 1, excl]?;
+
+// decompositions in code point order; compositions sorted by key
+// (a << 21 | b) through sort_lines on fixed-width hex
+mut dk  = newvec[];
+mut dka = newvec[];
+mut dkb = newvec[];
+mut cb  = text::builder_new[heap::default_allocator[]];
+over[c = 0 until MAX] {
+    expr n = dlen.get[c];
+    if[n == 0] {
+        continue;
+    };
+    dk.push[c]?;
+    dka.push[da.get[c]]?;
+    dkb.push[db.get[c]]?;
+    if[n == 2 && excl.get[c] == 0] {
+        cb.append[hexw[(da.get[c] << 21) | db.get[c], 16]?[..]]?;
+        cb.append[" "]?;
+        cb.append[hexw[c, 8]?[..]]?;
+        cb.append["\n"]?;
+    };
+};
+
+mut ck = newvec[];
+mut cv = newvec[];
+{
+    expr sorted = script::sort_lines[cb.as_str[]]?;
+    expr s      = sorted[..];
+    mut at      = 0;
+    limit[at < slen[s]] {
+        expr e = script::line_end[s, at];
+        expr l = s[at until e] as str;
+        set at = e + 1;
+        ck.push[parse_hex[script::ws_field[l, 0]]]?;
+        cv.push[parse_hex[script::ws_field[l, 1]]]?;
+    };
+};
+
+// Bidi_Class (unlisted classes: 12) and Joining_Type
+mut bidi = dense[];
+fill[path_of["DerivedBidiClass.txt"]?[..], " L R AL AN EN ES CS ET ON BN NSM ", 1, 12, bidi]?;
+mut jt = dense[];
+fill[path_of["DerivedJoiningType.txt"]?[..], " D L R T C ", 1, 0 - 1, jt]?;
+
+mut ccc_s = newvec[];
+mut ccc_v = newvec[];
+runs[ccc, ccc_s, ccc_v]?;
+mut mark_s = newvec[];
+mut mark_v = newvec[];
+runs[mark, mark_s, mark_v]?;
+mut bidi_s = newvec[];
+mut bidi_v = newvec[];
+runs[bidi, bidi_s, bidi_v]?;
+mut jt_s = newvec[];
+mut jt_v = newvec[];
+runs[jt, jt_s, jt_v]?;
+
+mut o = text::builder_new[heap::default_allocator[]];
+o.append["// std/text/idna_tables — Unicode 16.0.0 data for std::text::idna. GENERATED, DO NOT EDIT.\n"]?;
+o.append["//\n// Regenerate with: build/sigc run tools/unicode/genidna.sigs (inputs: build/external/unicode,\n"]?;
+o.append["// fetched by tools/x509/fetch-refs.sigs).\n//\n"]?;
+o.append["// MAP_START/MAP_INFO: UTS #46 ranges; info = status | len << 3 | pool offset << 8,\n"]?;
+o.append["// status 0 valid (deviations included), 1 ignored, 2 mapped, 4 disallowed.\n"]?;
+o.append["// Run tables (*_START, *_VAL) give a property from each start to the next.\n"]?;
+o.append["// Each table is packed big-endian into a string; read it with idna's u32_at etc.\n\nmode[functional];\n\n"]?;
+arr[o, "MAP_START", "u32", 4, starts]?;
+arr[o, "MAP_INFO", "u32", 4, infos]?;
+arr[o, "MAP_POOL", "u32", 4, pool]?;
+arr[o, "CCC_START", "u32", 4, ccc_s]?;
+arr[o, "CCC_VAL", "u8", 1, ccc_v]?;
+arr[o, "MARK_START", "u32", 4, mark_s]?;
+arr[o, "MARK_VAL", "u8", 1, mark_v]?;
+arr[o, "BIDI_START", "u32", 4, bidi_s]?;
+arr[o, "BIDI_VAL", "u8", 1, bidi_v]?;
+arr[o, "JT_START", "u32", 4, jt_s]?;
+arr[o, "JT_VAL", "u8", 1, jt_v]?;
+arr[o, "DECOMP_CP", "u32", 4, dk]?;
+arr[o, "DECOMP_A", "u32", 4, dka]?;
+arr[o, "DECOMP_B", "u32", 4, dkb]?;
+arr[o, "COMP_KEY", "u64", 8, ck]?;
+arr[o, "COMP_VAL", "u32", 4, cv]?;
+script::write[OUT, o.as_str[]]?;
+// keep the generated module fmt-clean
+if[script::exists["build/sigc"]] {
+    script::run[["build/sigc", "fmt", OUT]]?;
+};
+
+expr n1 = starts.count[];
+expr n2 = pool.count[];
+expr n3 = ccc_s.count[];
+expr n4 = bidi_s.count[];
+expr n5 = jt_s.count[];
+expr n6 = dk.count[];
+expr n7 = ck.count[];
+io::print[f"{OUT}: {n1} {n2} {n3} {n4} {n5} {n6} {n7}\n"];

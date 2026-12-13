@@ -1,0 +1,5 @@
+build
+output kernel: program kernel (riscv64-linux-gnu, debug)
+output app: program app-riscv64
+run kernel rv64 9
+run app-riscv64 host 33

@@ -1,0 +1,12 @@
+// A 32-bit integer zero passed through the SysV ABI should use the same
+// flag-safe xor zero idiom as the 64-bit form, but only at -O2.
+noinline func i32 @id32(i32 %v) {
+@entry:
+    ret i32 %v
+}
+
+pub func i32 @main() {
+@entry:
+    %zero = call i32 @id32(i32 0)
+    ret i32 %zero
+}

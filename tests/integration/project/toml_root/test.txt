@@ -1,0 +1,6 @@
+# no -t: the target comes from SIGMA.toml
+sigc app/main.sig -o app/main
+run app/main rv64 42
+# from another directory too (the source's directory is searched upward)
+sigc app/main.sig -o app/main2 -t arm64
+run app/main2 arm64 42

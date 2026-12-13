@@ -1,0 +1,30 @@
+// Dynamic alloca (variable count) mixed with fixed-frame slots and calls.
+func i64 @sum_vla(i64 %n, u32 %k) {
+@entry:
+    %before = alloca i64, i64 1
+    store i64 7, ptr(i64) %before
+    %arr = alloca i64, i64 %n
+    %bytes = alloca u32, u32 %k
+    %after = alloca i64, i64 1
+    store i64 5, ptr(i64) %after
+    store u32 10, ptr(u32) %bytes
+    %p1 = elem ptr(i64) %arr, i64 1
+    store i64 20, ptr(i64) %p1
+    %v0 = load i64, ptr(i64) %before
+    %v1 = load i64, ptr(i64) %p1
+    %v2_32 = load u32, ptr(u32) %bytes
+    %v2 = zext u32 %v2_32 to i64
+    %v3 = load i64, ptr(i64) %after
+    %s01 = add i64 %v0, %v1
+    %s23 = add i64 %v2, %v3
+    %res = add i64 %s01, %s23
+    ret i64 %res
+}
+
+func i64 @main() {
+@entry:
+    %n = copy i64 4
+    %k = copy u32 3
+    %r = call i64 @sum_vla(i64 %n, u32 %k)
+    ret i64 %r
+}

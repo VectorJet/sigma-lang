@@ -1,0 +1,8 @@
+// S071: copy preserves the exact pointer type of its source.
+func void @main() {
+@entry:
+    %p = alloca i32
+    %q = copy ptr(i32) %p
+    %v = load u32, ptr(u32) %q
+    ret void
+}

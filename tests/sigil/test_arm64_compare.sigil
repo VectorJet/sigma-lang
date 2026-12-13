@@ -1,0 +1,8 @@
+// Phase 1 ARM64 backend: equality and inequality comparisons produce bool.
+func bool @main() {
+@entry:
+    %equal = ceq i32 42, 42
+    %different = cne i32 42, 41
+    %both = ceq bool %equal, %different
+    ret bool %both
+}

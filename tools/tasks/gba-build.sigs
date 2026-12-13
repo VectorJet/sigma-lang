@@ -1,0 +1,17 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/gba-build.sigs — GBA build gate, no emulator: link every GBA ROM, the Packdemo asset pipeline and tests/gba/unwind.sig; skips without the ARM toolchain
+ */
+caps[fs, proc, env];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::task];
+
+script::set_echo[false];
+// gba-pack's own tests too, unless a caller runs them as a gate of their own
+// beside this one (ci.sigs: GBA_PACK_GATE=1)
+if[strings::len[script::env["GBA_PACK_GATE"]] == 0] {
+    task::sigs["tools/tasks/gba-pack.sigs", ""]?;
+};
+
+task::harness["gba"]?;

@@ -1,0 +1,8 @@
+// chk null on a null pointer must jump to __panic_null, which prints
+// "Null pointer dereference" to stderr and exits with code 2 (R002).
+// Target-agnostic: compiled with rt_<target>.sigil for each backend.
+pub func i64 @main() {
+@entry:
+    chk null 0
+    ret i64 0
+}

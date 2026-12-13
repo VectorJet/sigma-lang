@@ -1,0 +1,218 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/debug.sigs — -g DWARF (book 27.2, 29.6): .file/.loc ->
+ * .debug_line, .debug_info DIEs (D3) with stack (-O0) and register
+ * (-O1/-O2) locations, .debug_loclists ranges, sigil's native objects
+ * (built-in .debug_line/.eh_frame), and gdb reading it all by name in
+ * sigld-linked binaries. GDB names the gdb (default gdb-multiarch, else gdb).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::process::cmd];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing -g DWARF: .debug_line (29.6) + .debug_info (D3)"];
+
+func dump[what: str, f: str] return[own str!_] {
+    expr a  = check::cat[["--debug-dump=", what]]?;
+    mut c   = cmd::new[];
+    expr re = sigil::tool["arm64", "readelf"]?;
+    c.args_from[[re[..], a[..], f]];
+    c.stderr["/dev/null"];
+    return Ok[c.output_any[]?];
+}
+
+// gdb over exe (args, then "--" and the -ex commands): its output
+func gdb_batch[argv: noescape slice[str]] return[own str!_] {
+    mut c = cmd::new[];
+    c.args_from[["timeout", "30", "build/sigc", "run", "tools/compiler-tools/gdb_aarch64.sigs"]];
+    c.args_from[argv];
+    c.stderr["/dev/null"];
+    return Ok[c.output_any[]?];
+}
+
+sigil::emit[["-g", "-t", "arm64", "tests/sigil/test_arm64_syscall.sigil"], "build/dbg_syscall.s"]?;
+expr ds = script::read["build/dbg_syscall.s"]?;
+check::expect[ds[..], "\\.file 1 \"tests/sigil/test_arm64_syscall\\.sigil\"", "no .file directive"]?;
+check::expect[ds[..], "\\.loc 1 ", "no .loc directives"]?;
+expr dso = sigil::assemble["arm64", "build/dbg_syscall.s", ""]?;
+check::expect[dump["decodedline", dso[..]]?[..], "test_arm64_syscall\\.sigil", "no .debug_line section"]?;
+io::print["OK: .file/.loc -> .debug_line\n"];
+
+// D3: .debug_info carries function/param/local/type DIEs with locations
+sigil::emit[["-g", "-O0", "-t", "arm64", "tests/sigil/test_dwarf_info.sigil"], "build/dbg_info.s"]?;
+sigil::link["arm64", ["build/dbg_info.s"], "build/dbg_info", sigil::LIBC]?;
+expr di = dump["info", "build/dbg_info"]?;
+check::expect[di[..], "DW_TAG_subprogram", "no subprogram DIEs"]?;
+check::expect[di[..], "DW_TAG_formal_parameter", "no formal_parameter DIEs"]?;
+check::expect[di[..], "DW_TAG_variable", "no variable DIEs"]?;
+check::expect[di[..], "DW_TAG_structure_type", "no structure_type DIE (data store)"]?;
+check::expect[di[..], "DW_OP_fbreg", "no fbreg locations"]?;
+// the `data @pair` store gets a DW_TAG_variable with DW_OP_addr and
+// DW_AT_external, and gdb reads it by name
+expr dv = sigil::after[di[..], "DW_TAG_variable", 5]?;
+check::expect[dv[..], "DW_AT_name.*: pair", "no DW_TAG_variable DIE for data @pair"]?;
+expr dp = sigil::after[di[..], "DW_AT_name.*: pair", 6]?;
+check::expect[dp[..], "DW_OP_addr", "global pair has no DW_OP_addr location"]?;
+check::expect[dp[..], "DW_AT_external.*: 1", "global pair missing DW_AT_external"]?;
+expr g1 = gdb_batch[[
+    "build/dbg_info",
+    "a",
+    "b",
+    "--",
+    "-ex",
+    "break compute",
+    "-ex",
+    "continue",
+    "-ex",
+    "print pair",
+]]?;
+check::expect[g1[..], "\\{0, 1\\}", "gdb cannot read global pair"]?;
+// break by function name stops at the first statement with args readable
+expr g2 = gdb_batch[[
+    "build/dbg_info",
+    "a",
+    "b",
+    "--",
+    "-ex",
+    "break compute",
+    "-ex",
+    "continue",
+    "-ex",
+    "print a",
+    "-ex",
+    "print b",
+    "-ex",
+    "next",
+    "-ex",
+    "print s",
+    "-ex",
+    "print d",
+    "-ex",
+    "next",
+    "-ex",
+    "print t",
+]]?;
+check::expect[g2[..], "\\$1 = 3", "gdb cannot read param 'a' (expected 3)"]?;
+expr g3 = gdb_batch[["build/dbg_info", "a", "b", "--", "-ex", "break compute", "-ex", "continue", "-ex", "print b"]]?;
+check::expect[g3[..], "\\$1 = 45", "gdb cannot read param 'b' (expected 45)"]?;
+io::print["OK: .debug_info DIEs + gdb reads params/locals by name\n"];
+
+// -O0 force-slots every source variable (DW_OP_fbreg); -O1/-O2 keep named
+// temps in registers (DW_OP_regN)
+const LV: array[str, 3] = ["0", "1", "2"];
+over[i = 0 until 3] {
+    expr s = check::cat[["build/dbg_loc", LV[i], ".s"]]?;
+    expr o = check::cat[["-O", LV[i]]]?;
+    sigil::emit[["-g", o[..], "-t", "arm64", "tests/sigil/test_dwarf_info.sigil"], s[..]]?;
+    expr ob  = sigil::assemble["arm64", s[..], ""]?;
+    expr ops = dump["info", ob[..]]?;
+    if[i == 0] {
+        check::expect[ops[..], "DW_OP_fbreg", "-O0 missing DW_OP_fbreg stack locations"]?;
+        check::expect_not[ops[..], "DW_OP_reg", "-O0 should not use DW_OP_regN"]?;
+    } else {
+        check::expect[ops[..], "DW_OP_reg", check::cat[[o[..], " missing DW_OP_regN register locations"]]?[..]]?;
+        check::expect_not[ops[..], "DW_OP_fbreg", check::cat[[o[..], " should not force-slot to DW_OP_fbreg"]]?[..]]?;
+    };
+};
+
+io::print["OK: -O0 -> DW_OP_fbreg, -O1/-O2 -> DW_OP_regN register locations\n"];
+
+// a temp redefined across live blocks (x/x.1) in different registers gets a
+// .debug_loclists range pair, not a single DW_OP_regN
+sigil::emit[["-g", "-O1", "-t", "arm64", "tests/sigil/test_dwarf_loclists.sigil"], "build/dbg_ll.s"]?;
+expr ll  = script::read["build/dbg_ll.s"]?;
+expr lcl = sigil::section[ll[..], "^\\.Llcl0:", "^\\.data"]?;
+check::ok[sigil::count[lcl[..], "\\.byte 7"]? >= 2, "loclist has < 2 DW_LLE_start_end ranges"]?;
+expr llo = sigil::assemble["arm64", "build/dbg_ll.s", ""]?;
+expr lli = dump["info", llo[..]]?;
+expr a12 = sigil::after[lli[..], "Abbrev Number: 12", 4]?;
+check::expect[a12[..], "location list", "no abbrev-12 variable with loclist location"]?;
+sigil::link["arm64", ["build/dbg_ll.s"], "build/dbg_ll", sigil::LIBC]?;
+// gdb resolves x to the entry-range register (7 for f(3,4)) and to the
+// @l1-range register (11 before the redefinition)
+expr g4 = gdb_batch[[
+    "build/dbg_ll",
+    "--",
+    "-ex",
+    "break tests/sigil/test_dwarf_loclists.sigil:17",
+    "-ex",
+    "continue",
+    "-ex",
+    "print x",
+]]?;
+check::expect[g4[..], "\\$1 = 7", "gdb cannot read x in entry loclist range (expected 7)"]?;
+expr g5 = gdb_batch[[
+    "build/dbg_ll",
+    "--",
+    "-ex",
+    "break tests/sigil/test_dwarf_loclists.sigil:20",
+    "-ex",
+    "continue",
+    "-ex",
+    "print x",
+]]?;
+check::expect[g5[..], "\\$1 = 11", "gdb cannot read x in l1 loclist range (expected 11)"]?;
+io::print["OK: redefined temp across live blocks -> .debug_loclists ranges (gdb reads both)\n"];
+
+// native objects: sigil's own assembler writes .debug_line and .eh_frame;
+// gdb resolves lines, params and globals and unwinds through the FDE
+script::run[[
+    "build/sigil",
+    "-g",
+    "-t",
+    "arm64",
+    "--object",
+    "-o",
+    "build/dbg_syscall_native.o",
+    "tests/sigil/test_arm64_syscall.sigil",
+]]?;
+check::expect[
+    dump[
+        "decodedline",
+        "build/dbg_syscall_native.o",
+    ]?[..],
+    "test_arm64_syscall\\.sigil",
+    "native object has no .debug_line rows",
+]?;
+check::expect[dump["frames", "build/dbg_syscall_native.o"]?[..], "FDE", "native object has no .eh_frame FDEs"]?;
+script::run[[
+    "build/sigil",
+    "-g",
+    "-O0",
+    "-t",
+    "arm64",
+    "--object",
+    "-o",
+    "build/dbg_info_native.o",
+    "tests/sigil/test_dwarf_info.sigil",
+]]?;
+sigil::link["arm64", ["build/dbg_info_native.o"], "build/dbg_info_native", sigil::LIBC]?;
+expr gn = gdb_batch[[
+    "build/dbg_info_native",
+    "a",
+    "b",
+    "--",
+    "-ex",
+    "break compute",
+    "-ex",
+    "continue",
+    "-ex",
+    "print a",
+    "-ex",
+    "print b",
+    "-ex",
+    "print pair",
+    "-ex",
+    "bt",
+]]?;
+check::expect[gn[..], "\\$1 = 3", "gdb cannot read param 'a' from a native -g object"]?;
+check::expect[gn[..], "\\$2 = 45", "gdb cannot read param 'b' from a native -g object"]?;
+check::expect[gn[..], "\\{0, 1\\}", "gdb cannot read global pair from a native -g object"]?;
+check::expect[gn[..], "test_dwarf_info\\.sigil:[0-9]", "gdb has no source line for a native -g object"]?;
+check::expect[gn[..], "#1 .* main", "gdb cannot unwind through the native .eh_frame"]?;
+io::print["OK: native -g objects (built-in .debug_line/.eh_frame) debug in gdb\n"];

@@ -1,0 +1,20 @@
+# Sigma for Helix: append to ~/.config/helix/languages.toml, set `source.path`
+# to this repository's editors/tree-sitter-sigma, then run
+#   hx --grammar build
+#   mkdir -p ~/.config/helix/runtime/queries
+#   ln -s /path/to/sigma-lang/editors/tree-sitter-sigma/queries ~/.config/helix/runtime/queries/sigma
+
+[[language]]
+name = "sigma"
+scope = "source.sigma"
+file-types = ["sig", "sigs", "sigma"]
+shebangs = ["sig", "sigc"]
+roots = ["SIGMA.toml", "build.sig"]
+comment-token = "//"
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 4, unit = "    " }
+formatter = { command = "sig", args = ["fmt", "-"] }
+
+[[grammar]]
+name = "sigma"
+source = { path = "/path/to/sigma-lang/editors/tree-sitter-sigma" }

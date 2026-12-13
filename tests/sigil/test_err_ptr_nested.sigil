@@ -1,0 +1,7 @@
+// S074: nested pointer pointee types are compared recursively.
+func void @main() {
+@entry:
+    %p = alloca ptr(i32)
+    %v = load ptr(u32), ptr(ptr(i32)) %p
+    ret void
+}

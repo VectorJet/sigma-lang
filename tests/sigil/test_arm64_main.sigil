@@ -1,0 +1,8 @@
+// Phase 0 ARM64 backend: main returns 42.
+// The emit store lowers this to AArch64 assembly; _start calls main and
+// performs the exit syscall with main's return value, so the process
+// exit status must be 42.
+func i32 @main() {
+@entry:
+    ret i32 42
+}

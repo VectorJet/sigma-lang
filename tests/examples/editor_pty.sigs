@@ -1,0 +1,124 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tests/examples/editor_pty.sigs — examples/apps/editor.sig in a pseudo-terminal:
+ * input, newline, save, quit and the terminal given back; a dirty quit asks
+ * before discarding.
+ *
+ *   build/sigc run tests/examples/editor_pty.sigs EDITOR_EXE SCRATCH_FILE
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::process::cmd];
+use[std::process::pty];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+func drain[p: pty::Pty, out: text::builder] {
+    limit[p.pump[out, 0] > 0] {};
+}
+
+func send[p: pty::Pty, out: text::builder, s: str] {
+    p.send[s];
+    script::sleep_ms[40];
+    drain[p, out];
+}
+
+// the editor on path, on a fresh 80x24 pty: its pid
+func start[p: pty::Pty, exe: str, path: str] return[i64!_] {
+    p.resize[80, 24];
+    expr slave = p.slave_path[]?;
+    mut c      = cmd::new[];
+    c.args_from[[exe, path]];
+    c.terminal[slave[..]];
+    return c.spawn[];
+}
+
+// its exit code, or failure after 5 s
+func finish[pid: i64, what: str] return[i64] {
+    expr end = script::millis[] + 5000;
+    limit[script::millis[] < end] {
+        match script::poll[pid] {
+            Ok[code] => {
+                if[code >= 0] {
+                    return code;
+                };
+            },
+            Err[e] => { return 0 - 1; },
+        };
+        script::sleep_ms[10];
+    };
+    script::kill[pid, 9];
+    io::eprint[[what, " did not exit\n"]];
+    return 0 - 2;
+}
+
+func fail[msg: str] return[i64] {
+    io::eprint[["editor_pty: ", msg, "\n"]];
+    return 1;
+}
+
+script::set_echo[false];
+guard[script::arg_count[] == 2] else {
+    io::eprint[["usage: editor_pty.sigs EDITOR_EXE SCRATCH_FILE\n"]];
+    return 2;
+};
+expr exe  = script::arg[0];
+expr path = script::arg[1];
+script::run[["rm", "-f", path]]?;
+
+mut out = text::builder_new[heap::default_allocator[]];
+mut p   = pty::open[]?;
+expr pid = start[p, exe, path]?;
+script::sleep_ms[120];
+drain[p, out];
+send[p, out, "hello"];
+send[p, out, "\x1b[D"]; // left arrow
+send[p, out, "!"];
+send[p, out, "\x7f"];   // backspace
+send[p, out, "\x1b[C"]; // right arrow, back to the end of the line
+send[p, out, "\r"];
+send[p, out, "world"];
+send[p, out, "\x13"];   // Ctrl-S
+send[p, out, "\x11"];   // Ctrl-Q
+expr code = finish[pid, "editor"];
+drain[p, out];
+p.close[];
+if[code != 0] {
+    io::eprint[[f"editor_pty: editor exit {code}\n"]];
+    return 1;
+};
+if[!script::exists[path]] {
+    return fail["the editor saved nothing"];
+};
+expr saved = script::read[path]?;
+if[!strings::equal[saved[..], "hello\nworld"]] {
+    return fail["the saved file is not hello\\nworld"];
+};
+if[!strings::contains[out.as_str[], "\x1b[?1049h"]] {
+    return fail["no alternate screen"];
+};
+if[!strings::contains[out.as_str[], "\x1b[?25h"]] {
+    return fail["the cursor was not shown again"];
+};
+
+// a dirty quit asks before discarding; answering n must not create the file
+expr discard = text::join[[path, ".discard"], ""]?;
+script::run[["rm", "-f", discard[..]]]?;
+mut q    = pty::open[]?;
+expr pid2 = start[q, exe, discard[..]]?;
+script::sleep_ms[120];
+q.send["x"];
+script::sleep_ms[40];
+q.send["\x11n"];
+expr code2 = finish[pid2, "editor dirty-quit prompt"];
+q.close[];
+if[code2 != 0] {
+    io::eprint[[f"editor_pty: dirty quit exit {code2}\n"]];
+    return 1;
+};
+if[script::exists[discard[..]]] {
+    return fail["answering n still wrote the file"];
+};
+io::print["editor: PTY edit/save/quit passed\n"];

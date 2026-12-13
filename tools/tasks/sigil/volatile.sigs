@@ -1,0 +1,79 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/volatile.sigs — volatile memory accesses (hardware
+ * registers): `load volatile` / `store volatile` survive every pass and
+ * backend. @vol makes 2 stores and 3 loads (one unused); @plain collapses to
+ * no loads at -O2. Then the widths run (arm64, and arm32 under qemu-arm) and
+ * a Sigma GBA I/O module keeps its volatile reads.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing volatile accesses"];
+sigil::raise_obj[]?;
+const TS: array[str, 4] = ["amd64_sysv", "arm64", "rv64", "arm32"];
+const OS: array[str, 2] = ["-O0", "-O2"];
+expr LOADS              = "(ldr|lw)\\s|movl\\s*\\(|^\\s*mov\\s*\\(";
+expr STORES             = "(str|sw)\\s|movl\\s*\\$[0-9]+,";
+over[i = 0 until 4] {
+    over[j = 0 until 2] {
+        expr asm = sigil::text_of[["-t", TS[i], OS[j], "tests/sigil/volatile/mmio.sigil"]]?;
+        expr fn  = sigil::section[asm[..], "^vol:", "^plain:"]?;
+        expr ld  = sigil::count[fn[..], LOADS]?;
+        expr st  = sigil::count[fn[..], STORES]?;
+        if[ld != 3 || st != 2] {
+            io::print[fn[..]];
+            return check::fail[check::cat[[TS[i], " ", OS[j], ": @vol needs 3 loads and 2 stores"]]?[..]]?;
+        };
+        if[j == 1] {
+            expr pl = sigil::section[asm[..], "^plain:", "^slot:"]?;
+            check::ok[
+                sigil::count[pl[..], "(ldr|lw)\\s|movl\\s*\\("]? == 0,
+                check::cat[[TS[i], " -O2: @plain kept its loads (the volatile test would prove nothing)"]]?[..],
+            ]?;
+        };
+        io::print["PASS ", TS[i], " ", OS[j], "\n"];
+    };
+};
+
+over[j = 0 until 2] {
+    sigil::emit[["-t", "arm64", OS[j], "tests/sigil/volatile/mmio.sigil"], "build/vol_arm64.s"]?;
+    sigil::link["arm64", ["build/vol_arm64.s"], "build/vol_arm64", sigil::LIBC]?;
+    sigil::expect_exit["arm64", ["build/vol_arm64"], 0, check::cat[["arm64 ", OS[j], ": widths run"]]?[..]]?;
+    io::print["PASS arm64 ", OS[j], " run\n"];
+};
+
+if[check::have["qemu-arm"] && check::have["arm-none-eabi-as"]] {
+    over[j = 0 until 2] {
+        sigil::emit[["-t", "arm32", "-e", "main", OS[j], "tests/sigil/volatile/mmio.sigil"], "build/vol_arm32.s"]?;
+        sigil::link_arm32["build/vol_arm32.s", "build/vol_arm32"]?;
+        sigil::expect_exit["arm32", ["build/vol_arm32"], 0, check::cat[["arm32 ", OS[j], ": widths run"]]?[..]]?;
+        io::print["PASS arm32 ", OS[j], " run\n"];
+    };
+};
+
+check::runs[
+    [
+        "build/sigc",
+        "-t",
+        "arm32",
+        "-S",
+        "tests/sigil/volatile/gba_io.sig",
+        "-o",
+        "build/gba_io.sigil",
+    ],
+    "gba_io.sig does not compile for arm32",
+]?;
+expr g      = script::read["build/gba_io.sigil"]?;
+mut nv = sigil::count[g[..], "volatile"]?;
+set nv -= sigil::count[g[..], "^file .*volatile"]?;
+check::ok[nv == 4, "gba_io.sigil: expected 4 volatile accesses"]?;
+expr ga = sigil::text_of[["-t", "arm32", "-O2", "build/gba_io.sigil"]]?;
+expr pk = sigil::section[ga[..], "^peek:", "^\\.size"]?;
+check::ok[sigil::count[pk[..], "ldrh"]? == 2, "gba_io: peek lost a volatile read"]?;
+io::print["PASS tests/sigil/volatile/gba_io.sig\nOK: volatile accesses\n"];

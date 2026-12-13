@@ -1,0 +1,22 @@
+// char type (book 28.1.1): a 32-bit Unicode scalar — identical to u32 in
+// the IR, distinct only for type checking. It must behave exactly like a
+// word: copy/add/load/store, zext/trunc, and data items.
+// c1=65, c2=66, c3=65, c4=131 stored/loaded back -> exit 131.
+data @greet = { char 65, char 66 }
+
+pub func i64 @main() {
+@entry:
+    %c1 = copy char 65
+    %c2 = add char %c1, 1
+    %p = addr @greet
+    %c3 = load char, ptr(char) %p
+    %c4 = add char %c2, %c3
+    %p2 = offset ptr(i8) %p, i64 4
+    %p2_char = bitcast ptr(i8) %p2 to ptr(char)
+    store char %c4, ptr(char) %p2_char
+    %c5 = load char, ptr(char) %p2_char
+    %u = zext char %c5 to i64
+    %t = trunc i64 %u to char
+    %back = zext char %t to i64
+    ret i64 %back
+}

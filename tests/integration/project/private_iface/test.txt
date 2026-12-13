@@ -1,0 +1,9 @@
+# private declarations an importer cannot use are left out of the interface
+# and only named in its index (//@private); naming one is still C040
+# (2026-11-27-phase2-followups)
+sigc main.sig -o app
+run app host 40
+sigc-fail C040 bad_path.sig -o bad
+sigc-fail C040 bad_use.sig -o bad
+sigc --whole main.sig -o app_whole
+run app_whole host 40

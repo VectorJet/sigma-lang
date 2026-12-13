@@ -1,0 +1,15 @@
+expr x = 6
+x * 7
+func sq[n: i64] return[i64] { return n * n; }
+sq[x]
+mut total = 0
+limit[i = 0][i < 4][i += 1] {
+    set total += sq[i];
+}
+total
+f"x is {x}, total {total}"
+func sq[n: i64] return[i64] { return n * n * n; }
+sq[2]
+undefined_thing + 1
+x
+:quit

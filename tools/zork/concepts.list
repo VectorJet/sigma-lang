@@ -1,0 +1,78 @@
+# tools/zork/concepts.list — the concepts `sig explain <concept>` knows.
+#
+# NAME ; BOOK SECTION ; aliases (comma-separated) ; see-also names
+#
+# genconcepts.sigs reads each concept's text from its book section into
+# sigma/zork/registry/concepts.reg. A name is what `sig explain NAME` takes;
+# an alias is any other spelling. Lines starting with # are ignored.
+
+meta-types;1.1;meta-type,metatypes,metatype,type hierarchy;num,word
+num;1.4;num family,numbers;meta-types
+logical;1.5;logical family,bool;meta-types
+word;1.6;word family,words;meta-types
+callable;1.8;callables;function-types,closures
+types;2.1;type constructors,constructor;meta-types
+equality;3.1;assignability,type equality;types
+values;4.1;ctv,rtv,compile-time values;comptime
+lvalue;4.3;l-value,r-value,rvalue,value categories;places
+storage;5.1;storage classes;places
+provenance;5.8;provenance root,provenance roots,provenance roots and tracking;escape,own
+escape;5.9;escape invariants,escapes,scoped pointer,scoped pointers;noescape,provenance
+noescape;5.9.1;noescape parameter,noescape parameters;escape,inout
+own;5.10;owned,owned memory,ownership,heap;provenance,exclusivity
+exclusivity;5.11;invalidation,aliasing;own,inout
+regions;5.12;region,arena,arenas;own
+threads;5.13;data races,data race,thread;isolated
+unsafe;5.15;@unsafe,unsafe boundary;provenance
+conversions;7.3;as,narrowing,casts,cast;bitcast
+bitcast;7.9;reinterpretation;conversions
+set;8.9;assignment,set versus =;mut,places
+places;9.1;place,lvalues,place grammar;lvalue,set
+mut;15.3;mutability,mutable,immutable;set
+control-flow;10.1;statements;match,limit
+limit;10.9;loops,loop;control-flow
+match;10.10;pattern matching,patterns;unions
+halt;10.7;termination;panic
+unions;12.1;union,sum types,nullable;match,option
+function-types;13.1;function type,function pointers,func type;callable,closures
+closures;13.16;closure,captures,capture;function-types
+stores;14.1;store,struct,structs;ops,store-invariants
+ops;15.1;op,operations,store operations;stores
+generics;16.2;generic,type parameters;inference
+inference;16.1;type inference;generics
+contracts;17.1;contract;pre,post,store-invariants
+pre;17.2;precondition,preconditions,requires;contracts,post
+post;17.3;postcondition,postconditions,ensures,result;contracts,pre
+checking-modes;17.4;contract checking,checking mode;contracts
+refinements;17.5;refinement,refinement types;contracts
+store-invariants;17.6;inv,invariant,invariants,store invariant;contracts,stores
+loop-invariants;17.8;loop invariant;contracts
+purity;17.9.1;pure,readonly,isolated,purity levels,effect class;profiles,effects
+profiles;17.9.3;profile,resource profiles,no_alloc,no_panic,no_recursion,bounded_stack,constant_time;purity
+modules;18.1;module;use,visibility
+modes;18.2;mode,execution modes,execution mode,functional,classic;modules
+timelines;18.3;timeline,execution hooks,hooks;modes
+use;18.5;imports,import;modules
+packages;18.6.1;directory packages,directory package,package;modules
+effects;18.11;defaults,effect,module defaults;purity
+interfaces;18.12;.sigi,separate compilation,module interfaces;modules
+scope;19.1;scopes,name lookup,shadowing;use
+visibility;20.1;public,private,internal;export
+export;20.3;exported,stable api;visibility
+comptime;21.1;compile-time,cte,compile-time execution;metaprogramming
+sym;21.4;symbolic values,symbolic;comptime
+metaprogramming;22.1;@comptime,meta-programming;comptime
+errors;23.2;error model,errors are values;result,option
+option;23.3;optional,none;unions,result
+result;23.4;results,t!e;errors,try
+try;23.5;?,propagation,error propagation;result,catch
+catch;23.6;recovery;try
+errdefer;23.7;cleanup;errors
+panic;23.9;panics,require;halt
+zork;23.1;diagnostics,zork protocol;at-zork
+at-zork;23.21;@zork,std::zork;zork,decl
+decl;23.22;@decl,english declarations;at-zork
+ffi;26.1;c abi,foreign,c interop;unsafe
+builds;24.1;build.sig,sigma.toml,build;interfaces
+sigil;29.1;sigIL,intermediate language;builds
+explain;27.15;doc,documentation,doc comments,doc comment,sig doc,sigc doc,sig explain,sigc explain;zork,export

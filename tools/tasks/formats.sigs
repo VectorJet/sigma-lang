@@ -1,0 +1,16 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/formats.sigs — std::encoding against the conformance suites in build/external/formats (gitignored: tools/formats/fetch-refs.sigs clones them); skipped without them
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+use[std::io];
+if[!script::is_dir["build/external/formats/JSONTestSuite"]] {
+    io::print["formats: build/external/formats missing (run tools/formats/fetch-refs.sigs)\n"];
+    return 0;
+};
+
+task::sigs["tools/formats/run-all.sigs", ""]?;

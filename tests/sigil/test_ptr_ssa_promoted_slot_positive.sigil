@@ -1,0 +1,21 @@
+// Stack promotion turns the pointer stores into SSA definitions and inserts
+// a pointer phi at the join. The pointee type must survive that rewrite.
+func i32 @main() {
+@entry:
+    %slot = alloca ptr(i32)
+    %cond = copy i1 1
+    jnz %cond, @left, @right
+@left:
+    %a = alloca i32
+    store ptr(i32) %a, ptr(ptr(i32)) %slot
+    jmp @join
+@right:
+    %b = alloca i32
+    store ptr(i32) %b, ptr(ptr(i32)) %slot
+    jmp @join
+@join:
+    %p = load ptr(i32), ptr(ptr(i32)) %slot
+    store i32 37, ptr(i32) %p
+    %value = load i32, ptr(i32) %p
+    ret i32 %value
+}

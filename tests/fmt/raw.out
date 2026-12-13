@@ -1,0 +1,16 @@
+// raw bodies and multi-line strings are untouched
+isolated func sw[] = @asm x86_64 {
+    mov rax, 1
+      ret
+}
+
+func main[] return[i64] {
+    expr s = """
+  keep   this
+    """;
+    expr r = match 3 {
+        1 => 2,
+        _ => { 3 }
+    };
+    return r;
+}

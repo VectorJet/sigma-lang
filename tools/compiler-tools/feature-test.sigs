@@ -1,0 +1,58 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/feature-test.sigs <feature> [compiler] [options] — run
+ * one language feature's cases (tests/features/<feature>/cases.txt,
+ * or sigma/compiler/<feature>/tests/cases.txt for a module such as meta) from
+ * tests/integration/frontend (each line a name or a glob) with the given
+ * compiler (default build/sigc). Extra arguments go to `sigc test`
+ * (--targets amd64, -j 4 ...). Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+if[script::arg_count[] < 1] {
+    io::eprint[["usage: feature-test.sigs <feature> [compiler] [sigc test options]\n"]];
+    return 2;
+};
+expr feat    = script::arg[0];
+mut cmp: str = "build/sigc";
+if[script::arg_count[] >= 2] {
+    set cmp = script::arg[1];
+};
+mut cases = text::join[["tests/features/", feat, "/cases.txt"], ""]?;
+if[!script::exists[cases[..]]] {
+    set cases = text::join[["sigma/compiler/", feat, "/tests/cases.txt"], ""]?;
+};
+expr pats = script::read[cases[..]]?;
+mut argv = text::builder_new[heap::default_allocator[]];
+argv.append[cmp]?;
+argv.append["\ntest\ntests/integration/frontend\n"]?;
+mut at = 0;
+limit[at < strings::len[pats[..]]] {
+    // the file is whitespace-separated patterns
+    limit[at < strings::len[pats[..]] && strings::is_space[pats[at]]][at += 1] {};
+    mut e = at;
+    limit[e < strings::len[pats[..]] && !strings::is_space[pats[e]]][e += 1] {};
+    if[e > at] {
+        expr g     = text::join[["tests/integration/frontend/", pats[at until e] as str, ".sig"], ""]?;
+        expr found = script::glob[g[..]]?;
+        mut p = 0;
+        limit[p < strings::len[found[..]]] {
+            expr q = script::line_end[found[..], p];
+            argv.append[script::basename[found[p until q] as str]]?;
+            argv.append["\n"]?;
+            set p = q + 1;
+        };
+    };
+    set at = e;
+};
+over[i = 2 until script::arg_count[]] {
+    argv.append[script::arg[i]]?;
+    argv.append["\n"]?;
+};
+expr al = argv.to_owned[]?;
+return script::status_lines[al[..]]?;

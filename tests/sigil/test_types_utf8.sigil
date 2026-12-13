@@ -1,0 +1,31 @@
+// UTF-8 char/string support (book 28.1.1, 28.6, 4.4.4/4.5):
+//   char literals are u32 codepoints: 'A'=65, '\n'=10, '\x41'=65,
+//   '\u{03C0}'=960 (pi). String escapes decode at compile time:
+//   "\u{03C0}" becomes the UTF-8 bytes CF 80.
+// exit = 65 + 10 + 960 + 0xCF + 0x80 = 1370 mod 256 = 90.
+data @chars = { char 'A', char '\n', char '\u{03C0}' }
+data @utf8 = { b "\u{03C0}", b 0 }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @chars
+    %a = load char, ptr(char) %p
+    %p2 = offset ptr(i8) %p, i64 4
+    %p2_char = bitcast ptr(i8) %p2 to ptr(char)
+    %b = load char, ptr(char) %p2_char
+    %p3 = offset ptr(i8) %p, i64 8
+    %p3_char = bitcast ptr(i8) %p3 to ptr(char)
+    %c = load char, ptr(char) %p3_char
+    %s = add char %a, %b
+    %s2 = add char %s, %c
+    %u = addr @utf8
+    %b0 = load u8, ptr(u8) %u
+    %u2 = offset ptr(u8) %u, i64 1
+    %b1 = load u8, ptr(u8) %u2
+    %t = zext char %s2 to i64
+    %t0 = zext u8 %b0 to i64
+    %t1 = zext u8 %b1 to i64
+    %x = add i64 %t, %t0
+    %x2 = add i64 %x, %t1
+    ret i64 %x2
+}

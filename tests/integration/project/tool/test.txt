@@ -1,0 +1,14 @@
+# the tool target builds first (an implicit dependency), and the step runs
+# its program
+build
+output gen: program bin/gen
+output text: sh -c "$0" > out/gen.txt bin/gen
+exists out/gen.txt
+build
+output gen: up to date
+output text: up to date
+# the tool is rebuilt to the same binary: the step's key is unchanged
+touch gen.sig
+build
+output gen: program bin/gen
+output text: up to date

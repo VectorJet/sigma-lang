@@ -1,0 +1,36 @@
+// test_lex_control.sigil — control flow with phi nodes and recursion
+
+pub func i32 @gcd(i32 %a, i32 %b) {
+@loop:
+    %r = rem i32 %a, %b
+    %cond = ceq i32 %r, 0
+    jnz %cond, @done, @step
+
+@step:
+    %a2 = copy i32 %b
+    %b2 = copy i32 %r
+    jmp @loop
+
+@done:
+    ret i32 %b
+}
+
+pub func i32 @factorial(i32 %n) {
+@entry:
+    jmp @loop
+
+@loop:
+    %i      = phi i32 @entry 0, @body %i_next
+    %result = phi i32 @entry 1, @body %r_next
+    %done   = ceq i32 %i, %n
+    jnz %done, @end, @body
+
+@body:
+    %i_next  = add i32 %i, 1
+    %factor  = add i32 %i, 1
+    %r_next  = mul i32 %result, %factor
+    jmp @loop
+
+@end:
+    ret i32 %result
+}

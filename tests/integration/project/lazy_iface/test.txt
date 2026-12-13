@@ -1,0 +1,4 @@
+sigc main.sig -o app
+run app host 28
+sigc --whole main.sig -o app_whole
+run app_whole host 28

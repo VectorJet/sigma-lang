@@ -1,0 +1,254 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/reference_check.sigs — the language reference's code
+ * blocks as tests. Every ```sigma run block in a docs/reference page is
+ * extracted, compiled, and run; its stdout and exit status must match the
+ * ```text expect=N block that follows it. A ```sigma compile block must
+ * type-check with `-S --fragment`.
+ *
+ * The doc is the test: there is no copy to keep in sync. Run it from the
+ * repository root:
+ *
+ *   build/sigc run tools/tasks/reference.sigs
+ *   build/sigc run tools/compiler-tools/reference_check.sigs --list
+ *
+ * A missing output block, a compile error, a changed line of output, or a
+ * different exit status fails the gate.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+const REF: str = "docs/reference";
+const OUT: str = "build/reference";
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+mut list_only = false;
+over[i = 0 until script::arg_count[]] {
+    if[strings::equal[script::arg[i], "--list"]] {
+        set list_only = true;
+    };
+}
+
+script::run[["rm", "-rf", OUT]]?;
+script::run[["mkdir", "-p", OUT]]?;
+
+mut nruns        = 0;
+mut ncomp        = 0;
+mut nfail        = 0;
+mut pending      = false;
+mut pname: str   = "";
+mut pline: i64   = 0;
+mut have_rc: i64 = 0;
+mut want_rc: i64 = 0;
+
+expr pages = script::glob["docs/reference/*.md"]?;
+expr ps    = pages[..];
+mut pp     = 0;
+limit[pp < slen[ps]] {
+    expr pe   = script::line_end[ps, pp];
+    expr path = ps[pp until pe] as str;
+    set pp    = pe + 1;
+    expr base = script::basename[path];
+    if[strings::equal[base, "README.md"]] {
+        continue;
+    };
+    expr page     = base[0 until slen[base] - 3] as str;
+    expr src      = script::read[path]?;
+    expr s        = src[..];
+    mut inside    = false;
+    mut kind: str = "";
+    mut buf       = text::builder_new[heap::default_allocator[]];
+    mut start     = 0;
+    mut n         = 0;
+    mut ln        = 1;
+    mut at        = 0;
+    limit[at < slen[s]][ln += 1] {
+        expr e    = script::line_end[s, at];
+        expr line = s[at until e] as str;
+        set at    = e + 1;
+        expr st   = strings::trim[line];
+        if[!inside && strings::starts_with[st, "```sigma run"]] {
+            set inside = true;
+            set kind   = "run";
+            buf.clear[];
+            set start = ln;
+            continue;
+        };
+        if[!inside && strings::starts_with[st, "```sigma compile"]] {
+            set inside = true;
+            set kind   = "compile";
+            buf.clear[];
+            set start = ln;
+            continue;
+        };
+        if[!inside && strings::starts_with[st, "```text expect="]] {
+            set inside = true;
+            set kind   = "expect";
+            buf.clear[];
+            set start   = ln;
+            expr eq     = strings::find_byte[st, 61];
+            set want_rc = strings::parse_i64[st[eq + 1 until slen[st]] as str]?;
+            continue;
+        };
+        if[inside && strings::starts_with[st, "```"]] {
+            set inside = false;
+            expr txt   = buf.to_owned[]?;
+            expr sl    = script::pad_num[start, 0]?;
+            if[strings::equal[kind, "run"] || strings::equal[kind, "compile"]] {
+                if[pending && !list_only] {
+                    set nfail += 1;
+                    expr pm = script::pad_num[pline, 0]?;
+                    io::print[cat[["  FAIL ", pname, ":", pm[..], " has no output block\n"]]?[..]];
+                    set pending = false;
+                };
+                set n += 1;
+                expr num  = script::pad_num[n, 2]?;
+                expr name = cat[[page, "_", num[..]]]?;
+                expr dir  = cat[[OUT, "/", name[..]]]?;
+                script::run[["mkdir", "-p", dir[..]]]?;
+                expr sp  = cat[[dir[..], "/main.sig"]]?;
+                expr exe = cat[[dir[..], "/prog"]]?;
+                expr erp = cat[[dir[..], "/err.txt"]]?;
+                expr oup = cat[[dir[..], "/out.txt"]]?;
+                expr lig = cat[[dir[..], "/out.sigil"]]?;
+                script::write[sp[..], txt[..]]?;
+                if[list_only] {
+                    io::print[cat[["  ", page, ":", sl[..], " ", kind, "\n"]]?[..]];
+                    continue;
+                };
+                mut c = cmd::new[];
+                if[strings::equal[kind, "compile"]] {
+                    c.args_from[["build/sigc", "-S", "--fragment", sp[..], "-o", lig[..]]];
+                    c.stdout["/dev/null"];
+                    c.stderr[erp[..]];
+                    expr crc = c.status[]?;
+                    if[crc == 0] {
+                        set ncomp += 1;
+                    } else {
+                        set nfail += 1;
+                        expr et = script::read[erp[..]]?;
+                        io::print[cat[[
+                            "  FAIL ",
+                            page,
+                            ":",
+                            sl[..],
+                            " does not compile\n",
+                            strings::trim[et[..]],
+                            "\n",
+                        ]]?[..]];
+                    };
+                    continue;
+                };
+                c.args_from[["build/sigc", sp[..], "-o", exe[..]]];
+                c.stdout["/dev/null"];
+                c.stderr[erp[..]];
+                expr crc = c.status[]?;
+                if[crc != 0] {
+                    set nfail += 1;
+                    expr et = script::read[erp[..]]?;
+                    io::print[cat[[
+                        "  FAIL ",
+                        page,
+                        ":",
+                        sl[..],
+                        " does not compile\n",
+                        strings::trim[et[..]],
+                        "\n",
+                    ]]?[..]];
+                    continue;
+                };
+                mut r = cmd::new[];
+                r.args_from[[exe[..]]];
+                r.stdout[oup[..]];
+                r.stderr[erp[..]];
+                expr rrc = r.status[]?;
+                set nruns += 1;
+                set pending = true;
+                set pname   = name[..];
+                set pline   = start;
+                set have_rc = rrc;
+                if[rrc >= 128] {
+                    set nfail += 1;
+                    expr rs = script::pad_num[rrc, 0]?;
+                    io::print[cat[["  FAIL ", page, ":", sl[..], " crashed with status ", rs[..], "\n"]]?[..]];
+                };
+                continue;
+            };
+            if[strings::equal[kind, "expect"]] {
+                if[list_only] {
+                    continue;
+                };
+                if[!pending] {
+                    set nfail += 1;
+                    io::print[cat[["  FAIL ", page, ":", sl[..], " has output but no program above it\n"]]?[..]];
+                    continue;
+                };
+                expr dir = cat[[OUT, "/", pname]]?;
+                expr oup = cat[[dir[..], "/out.txt"]]?;
+                expr ot  = script::read[oup[..]]?;
+                expr got = ot[..];
+                mut ok   = strings::equal[got, txt[..]] && have_rc == want_rc;
+                if[!ok] {
+                    set nfail += 1;
+                    expr pm = script::pad_num[pline, 0]?;
+                    mut wrc = script::pad_num[want_rc, 0]?;
+                    mut grc = script::pad_num[have_rc, 0]?;
+                    io::print[cat[[
+                        "  FAIL ",
+                        pname,
+                        ":",
+                        pm[..],
+                        " output differs (want exit ",
+                        wrc[..],
+                        ", got ",
+                        grc[..],
+                        ")\n    want: ",
+                        strings::trim[txt[..]],
+                        "\n    got:  ",
+                        strings::trim[got],
+                        "\n",
+                    ]]?[..]];
+                };
+                set pending = false;
+                continue;
+            };
+            continue;
+        };
+        if[inside] {
+            buf.append[line]?;
+            buf.append["\n"]?;
+        };
+    };
+};
+
+if[pending && !list_only] {
+    set nfail += 1;
+    expr pm = script::pad_num[pline, 0]?;
+    io::print[cat[["  FAIL ", pname, ":", pm[..], " has no output block\n"]]?[..]];
+};
+
+if[list_only] {
+    return 0;
+};
+
+expr rs = script::pad_num[nruns, 0]?;
+expr cs = script::pad_num[ncomp, 0]?;
+expr fs = script::pad_num[nfail, 0]?;
+io::print[cat[["reference: ", rs[..], " runnable, ", cs[..], " compile-only, ", fs[..], " failed\n"]]?[..]];
+if[nfail > 0] {
+    return 1;
+};
+
+return 0;

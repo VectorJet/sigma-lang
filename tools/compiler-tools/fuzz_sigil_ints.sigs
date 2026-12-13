@@ -1,0 +1,617 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/fuzz_sigil_ints.sigs — differential fuzzer for sigil's
+ * int<N, signed> arithmetic (book 29.1.1, 29.14, 30.10). Run from the
+ * repository root.
+ *
+ * Generates random checks over random widths (the native band, N <= 64, and
+ * the limb band, N > 64), computes every expected result exactly with
+ * std::num::bigint (independent of the arithmetic under test), and runs the
+ * fixture through build/sigil on each target under QEMU. A fixture exits 0
+ * when every check matches, else with the index of the last failing check
+ * (the same convention as gen_sigil_conformance.sigs). The draws are Python's
+ * random.Random(seed), so a seed gives the fixtures the original tool wrote.
+ *
+ * Usage: fuzz_sigil_ints.sigs [--seed S] [--rounds R] [--checks C]
+ *        [--targets amd64,arm64,rv64,arm32] [--opt -O2] [--max-width N]
+ *        [--sigil PATH] [--dir DIR]
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[std::num::bigint];
+use[tools::lib::pyrandom];
+
+const SIGLD: str = "build/sigld"; // every fuzz program links with sigld
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func big[v: i64] return[bigint::big] {
+    return bigint::from_i64[v];
+}
+
+func dec[b: bigint::big] return[own str!_] {
+    return Ok[bigint::to_str[b]?];
+}
+
+// v as an n-bit value, signed when s
+func canon[v: bigint::big, n: i64, s: i64] return[bigint::big] {
+    expr m = bigint::and_[v, bigint::ones[n]];
+    if[s == 1 && !bigint::shr[m, n - 1].is_zero[]] {
+        return bigint::sub[m, bigint::pow2[n]];
+    };
+    return m;
+}
+
+func uview[v: bigint::big, n: i64] return[bigint::big] {
+    return canon[v, n, 0];
+}
+
+func sview[v: bigint::big, n: i64] return[bigint::big] {
+    return canon[v, n, 1];
+}
+
+func tname[n: i64, s: i64] return[own str!_] {
+    if[n == 1] {
+        return Ok[text::concat["i1", ""]?];
+    };
+    mut p: str = "u";
+    if[s == 1] {
+        set p = "i";
+    };
+    expr ns = script::pad_num[n, 0]?;
+    return Ok[text::concat[p, ns[..]]?];
+}
+
+// the fuzzer's settings and its generator
+store fz {
+    mut rng:       pyrandom::mt;
+    mut max_width: i64;
+}
+
+func rand_width1[f: fz] return[i64] {
+    expr r = pyrandom::random[f.rng];
+    if[r < 0.35] {
+        return [1, 7, 8, 13, 16, 24, 31, 32, 33, 48, 63, 64][pyrandom::below[f.rng, 12]];
+    };
+    if[r < 0.8] {
+        return [65, 96, 100, 127, 128, 129, 192, 255, 256, 257, 300][pyrandom::below[f.rng, 11]];
+    };
+    return pyrandom::randint[f.rng, 2, 600];
+}
+
+func rand_width[f: fz] return[i64] {
+    mut w = rand_width1[f];
+    limit[f.max_width > 0 && w > f.max_width] {
+        set w = rand_width1[f];
+    };
+    return w;
+}
+
+func rand_val[f: fz, n: i64, s: i64] return[bigint::big] {
+    expr kind  = pyrandom::random[f.rng];
+    mut v = big[0];
+    if[kind < 0.15] {
+        expr c = pyrandom::below[f.rng, 6];
+        if[c == 0] { set v = big[0]; };
+        if[c == 1] { set v = big[1]; };
+        if[c == 2] { set v = big[0 - 1]; };
+        if[c == 3] { set v = bigint::pow2[n - 1]; };
+        if[c == 4] { set v = bigint::ones[n - 1]; };
+        if[c == 5] { set v = bigint::ones[n]; };
+    } elif[kind < 0.3] {
+        mut k = n;
+        if[k > 8] {
+            set k = 8;
+        };
+        set v = pyrandom::getrandbits[f.rng, k];
+    } else {
+        set v = pyrandom::getrandbits[f.rng, n];
+    };
+    return canon[v, n, s];
+}
+
+func trunc_div[a: bigint::big, b: bigint::big] return[bigint::big] {
+    match bigint::div_trunc[a, b] {
+        Ok[q] => { return q; },
+        Err[e] => { return big[0]; },
+    };
+}
+
+func floor_div[a: bigint::big, b: bigint::big] return[bigint::big] {
+    match bigint::div_floor[a, b] {
+        Ok[q] => { return q; },
+        Err[e] => { return big[0]; },
+    };
+}
+
+func floor_mod[a: bigint::big, b: bigint::big] return[bigint::big] {
+    match bigint::mod_floor[a, b] {
+        Ok[q] => { return q; },
+        Err[e] => { return big[0]; },
+    };
+}
+
+func bin_op[i: i64] return[str] {
+    return ["add", "sub", "mul", "and", "or", "xor", "udiv", "urem", "div", "rem", "shl", "shr", "sar"][i];
+}
+
+func cmp_op[i: i64] return[str] {
+    return ["ceq", "cne", "cslt", "csle", "csgt", "csge", "cult", "cule", "cugt", "cuge"][i];
+}
+
+func eq[a: str, b: str] return[bool] {
+    return strings::equal[a, b];
+}
+
+// one check: "TYPE \x1f BODY1 \x1e BODY2 ... \x1f WANT"
+func gen_check[f: fz] return[own str!_] {
+    expr n     = rand_width[f];
+    mut s = 0;
+    if[n != 1] {
+        set s = pyrandom::randint[f.rng, 0, 1];
+    };
+    expr t     = tname[n, s]?;
+    expr a     = rand_val[f, n, s];
+    mut b = rand_val[f, n, s];
+    expr r     = pyrandom::random[f.rng];
+    expr as_   = dec[a]?;
+    if[r < 0.6] {
+        expr opn = bin_op[pyrandom::below[f.rng, 13]];
+        if[(eq[opn, "udiv"] || eq[opn, "urem"]) && uview[b, n].is_zero[]] {
+            set b = canon[big[1], n, s];
+        };
+        if[(eq[opn, "div"] || eq[opn, "rem"]) && sview[b, n].is_zero[]] {
+            set b = canon[big[1], n, s];
+        };
+        if[eq[opn, "shl"] || eq[opn, "shr"] || eq[opn, "sar"]] {
+            set b = canon[big[pyrandom::below[f.rng, n]], n, s];
+        };
+        expr ua       = uview[a, n];
+        expr ub       = uview[b, n];
+        expr sa       = sview[a, n];
+        expr sb       = sview[b, n];
+        mut want = big[0];
+        if[eq[opn, "add"]] { set want = bigint::add[a, b]; };
+        if[eq[opn, "sub"]] { set want = bigint::sub[a, b]; };
+        if[eq[opn, "mul"]] { set want = bigint::mul[a, b]; };
+        if[eq[opn, "and"]] { set want = bigint::and_[a, b]; };
+        if[eq[opn, "or"]] { set want = bigint::or_[a, b]; };
+        if[eq[opn, "xor"]] { set want = bigint::xor_[a, b]; };
+        if[eq[opn, "udiv"]] { set want = floor_div[ua, ub]; };
+        if[eq[opn, "urem"]] { set want = floor_mod[ua, ub]; };
+        if[eq[opn, "div"]] { set want = trunc_div[sa, sb]; };
+        if[eq[opn, "rem"]] { set want = bigint::sub[sa, bigint::mul[trunc_div[sa, sb], sb]]; };
+        if[eq[opn, "shl"]] { set want = bigint::shl[a, bigint::to_i64[ub]]; };
+        if[eq[opn, "shr"]] { set want = bigint::shr[ua, bigint::to_i64[ub]]; };
+        if[eq[opn, "sar"]] { set want = bigint::shr[sa, bigint::to_i64[ub]]; };
+        expr bs = dec[b]?;
+        expr ws = dec[canon[want, n, s]]?;
+        return Ok[cat[[
+            t[..],
+            "\x1f%%a = copy ",
+            t[..],
+            " ",
+            as_[..],
+            "\x1e%v = ",
+            opn,
+            " ",
+            t[..],
+            " %%a, ",
+            bs[..],
+            "\x1f",
+            ws[..],
+        ]]?];
+    };
+    if[r < 0.75] {
+        expr opn    = cmp_op[pyrandom::below[f.rng, 10]];
+        mut ua = uview[a, n];
+        mut ub = uview[b, n];
+        mut sa = sview[a, n];
+        mut sb = sview[b, n];
+        if[pyrandom::random[f.rng] < 0.2] {
+            set b  = a;
+            set ub = ua;
+            set sb = sa;
+        };
+        mut w = false;
+        if[eq[opn, "ceq"]] { set w = bigint::equal[a, b]; };
+        if[eq[opn, "cne"]] { set w = !bigint::equal[a, b]; };
+        if[eq[opn, "cslt"]] { set w = bigint::cmp[sa, sb] < 0; };
+        if[eq[opn, "csle"]] { set w = bigint::cmp[sa, sb] <= 0; };
+        if[eq[opn, "csgt"]] { set w = bigint::cmp[sa, sb] > 0; };
+        if[eq[opn, "csge"]] { set w = bigint::cmp[sa, sb] >= 0; };
+        if[eq[opn, "cult"]] { set w = bigint::cmp[ua, ub] < 0; };
+        if[eq[opn, "cule"]] { set w = bigint::cmp[ua, ub] <= 0; };
+        if[eq[opn, "cugt"]] { set w = bigint::cmp[ua, ub] > 0; };
+        if[eq[opn, "cuge"]] { set w = bigint::cmp[ua, ub] >= 0; };
+        mut ws: str = "0";
+        if[w] {
+            set ws = "1";
+        };
+        expr bs = dec[b]?;
+        return Ok[cat[[
+            "i1\x1f%%a = copy ",
+            t[..],
+            " ",
+            as_[..],
+            "\x1e%v = ",
+            opn,
+            " ",
+            t[..],
+            " %%a, ",
+            bs[..],
+            "\x1f",
+            ws,
+        ]]?];
+    };
+    if[r < 0.85] {
+        mut opn: str = "neg";
+        mut want     = bigint::neg[a];
+        if[pyrandom::below[f.rng, 2] == 1] {
+            set opn  = "not";
+            set want = bigint::not_[a];
+        };
+        expr ws = dec[canon[want, n, s]]?;
+        return Ok[cat[[
+            t[..],
+            "\x1f%%a = copy ",
+            t[..],
+            " ",
+            as_[..],
+            "\x1e%v = ",
+            opn,
+            " ",
+            t[..],
+            " %%a\x1f",
+            ws[..],
+        ]]?];
+    };
+    // conversions between two widths
+    expr m      = rand_width[f];
+    mut sm = 0;
+    if[m != 1] {
+        set sm = pyrandom::randint[f.rng, 0, 1];
+    };
+    expr tm = tname[m, sm]?;
+    if[m >= n] {
+        mut opn: str = "zext";
+        mut v        = uview[a, n];
+        if[pyrandom::below[f.rng, 2] == 1] {
+            set opn = "sext";
+            set v   = sview[a, n];
+        };
+        expr ws = dec[canon[v, m, sm]]?;
+        return Ok[cat[[
+            tm[..],
+            "\x1f%%a = copy ",
+            t[..],
+            " ",
+            as_[..],
+            "\x1e%v = ",
+            opn,
+            " ",
+            t[..],
+            " %%a to ",
+            tm[..],
+            "\x1f",
+            ws[..],
+        ]]?];
+    };
+    expr ws = dec[canon[a, m, sm]]?;
+    return Ok[cat[[
+        tm[..],
+        "\x1f%%a = copy ",
+        t[..],
+        " ",
+        as_[..],
+        "\x1e%v = trunc ",
+        t[..],
+        " %%a to ",
+        tm[..],
+        "\x1f",
+        ws[..],
+    ]]?];
+}
+
+// field i of a \x1f-separated record
+func field[rec: str, i: i64] return[str] {
+    mut k  = 0;
+    mut at = 0;
+    limit[at <= slen[rec]] {
+        mut e = at;
+        limit[e < slen[rec] && rec[e] != 31][e += 1] {};
+        if[k == i] {
+            return rec[at until e] as str;
+        };
+        set k += 1;
+        set at = e + 1;
+    };
+    return "";
+}
+
+// the fixture text of the checks (one record per line)
+func fixture[checks: str] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    b.append["// tools/compiler-tools/fuzz_sigil_ints.sigs fixture\npub func i64 @main() {\n@entry:\n    %err = alloca i64\n    store i64 0, ptr(i64) %err\n"]?;
+    mut k  = 1;
+    mut at = 0;
+    limit[at < slen[checks]][k += 1] {
+        expr e     = script::line_end[checks, at];
+        expr rec   = checks[at until e] as str;
+        set at     = e + 1;
+        expr ks    = script::pad_num[k, 0]?;
+        expr v     = cat[["%v", ks[..], " "]]?;
+        expr tt    = cat[["%t", ks[..], "_"]]?;
+        expr body  = field[rec, 1];
+        mut p = 0;
+        limit[p <= slen[body]] {
+            mut q = p;
+            limit[q < slen[body] && body[q] != 30][q += 1] {};
+            expr l1 = script::replace[body[p until q] as str, "%v ", v[..]]?;
+            expr l2 = script::replace[l1[..], "%%", tt[..]]?;
+            b.append["    "]?;
+            b.append[l2[..]]?;
+            b.append["\n"]?;
+            set p = q + 1;
+        };
+        expr tail = cat[[
+            "    %n",
+            ks[..],
+            " = cne ",
+            field[rec, 0],
+            " %v",
+            ks[..],
+            ", ",
+            field[rec, 2],
+            "\n",
+            "    jnz %n",
+            ks[..],
+            ", @bad",
+            ks[..],
+            ", @ok",
+            ks[..],
+            "\n",
+            "@bad",
+            ks[..],
+            ":\n    store i64 ",
+            ks[..],
+            ", ptr(i64) %err\n    jmp @ok",
+            ks[..],
+            "\n",
+            "@ok",
+            ks[..],
+            ":\n",
+        ]]?;
+        b.append[tail[..]]?;
+    };
+    b.append["    %r = load i64, ptr(i64) %err\n    ret i64 %r\n}\n"]?;
+    return Ok[b.to_owned[]?];
+}
+
+// the outcome of running a fixture on a target: the exit code, or a message
+store outcome {
+    mut code: i64;
+}
+
+// is name on PATH?
+func found[name: str] return[bool] {
+    match script::which[name] {
+        Ok[w] => { return slen[w[..]] > 0; },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+/*
+ * assemble asm into obj for the target whose GNU gcc is cc
+ * ("aarch64-linux-gnu-gcc"): that gcc, else the musl triples (musl-cross,
+ * Alpine), else the host's cc for its own arch, else clang --target. The
+ * programs link with sigld alone, so any assembler for the arch will do.
+ */
+func assemble[cc: str, asm: str, obj: str] return[i64!_] {
+    expr arch   = cc[0 until strings::find_byte[cc, 45]] as str;
+    expr musl   = cat[[arch, "-linux-musl-gcc"]]?;
+    expr alpine = cat[[arch, "-alpine-linux-musl-gcc"]]?;
+    mut c = cmd::new[];
+    if[found[cc]] {
+        c.arg[cc];
+    } elif[found[musl[..]]] {
+        c.arg[musl[..]];
+    } elif[found[alpine[..]]] {
+        c.arg[alpine[..]];
+    } elif[found["cc"] && strings::equal[script::output[["uname", "-m"]]?[..], cat[[arch, "\n"]]?[..]]] {
+        c.arg["cc"];
+    } else {
+        expr tt = cat[["--target=", arch, "-linux-gnu"]]?;
+        c.args_from[["clang", tt[..]]];
+        if[strings::equal[arch, "riscv64"]] {
+            c.arg["-march=rv64gc"];
+        };
+    };
+    c.args_from[["-c", asm, "-o", obj]];
+    return Ok[c.status[]?];
+}
+
+func run_on[path: str, target: str, opt: str, sigil: str, arm32_cc: str, o: outcome] return[own str!_] {
+    set o.code         = 0 - 1;
+    mut st: str   = "arm64";
+    mut cc: str   = "";
+    mut qemu: str = "qemu-aarch64";
+    if[eq[target, "amd64"]] { set st = "amd64_sysv"; set cc = "x86_64-linux-gnu-gcc"; set qemu = "qemu-x86_64"; };
+    if[eq[target, "arm64"]] { set cc = "aarch64-linux-gnu-gcc"; };
+    if[eq[target, "rv64"]] { set st = "rv64"; set cc = "riscv64-linux-gnu-gcc"; set qemu = "qemu-riscv64"; };
+    if[eq[target, "arm32"]] { set st = "arm32"; set qemu = "qemu-arm"; };
+    expr asm   = cat[[path, ".", target, ".s"]]?;
+    expr exe   = cat[[path, ".", target]]?;
+    expr err   = cat[[path, ".err"]]?;
+    mut c = cmd::new[];
+    c.args_from[[sigil, "-t", st]];
+    // sigil's own _start: every program links with sigld alone, no C library
+    c.args_from[["-e", "main"]];
+    if[strings::len[opt] > 0] {
+        c.arg[opt];
+    };
+    c.arg[path];
+    c.stdout[asm[..]];
+    c.stderr[err[..]];
+    if[c.status[]? != 0] {
+        expr et = script::read[err[..]]?;
+        return Ok[cat[["compile error: ", strings::trim[et[..]]]]?];
+    };
+    expr obj = cat[[exe[..], ".o"]]?;
+    if[strings::len[cc] == 0] {
+        // ARMv4T: soft-float libgcc for division; 0x400000 is above this
+        // kernel's mmap_min_addr (the linker's default is not)
+        if[strings::len[arm32_cc] == 0] {
+            return Ok[text::concat[
+                "arm32 requires arm-none-eabi-gcc or arm-linux-gnueabihf-gcc for soft-float libgcc",
+                "",
+            ]?];
+        };
+        expr lg0 = script::output[[
+            arm32_cc,
+            "-mcpu=arm7tdmi",
+            "-marm",
+            "-mfloat-abi=soft",
+            "-print-libgcc-file-name",
+        ]]?;
+        expr lg        = strings::trim[lg0[..]];
+        expr raise_obj = "build/arm32_raise.o";
+        if[!script::exists[raise_obj]] {
+            if[script::status[["arm-none-eabi-as", "-march=armv4t", "tools/compiler-tools/arm32_raise.s", "-o", raise_obj]]? != 0] {
+                return Ok[text::concat["ARM32 raise shim assemble error", ""]?];
+            };
+        };
+        if[script::status[["arm-none-eabi-as", "-march=armv4t", asm[..], "-o", obj[..]]]? != 0
+            || script::status[[SIGLD, "--section-start=.text=0x400000", obj[..], raise_obj, lg, "-o", exe[..]]]? != 0] {
+            return Ok[text::concat["link error", ""]?];
+        };
+    } elif[assemble[cc, asm[..], obj[..]]? != 0 || script::status[[SIGLD, obj[..], "-o", exe[..]]]? != 0] {
+        return Ok[text::concat["link error", ""]?];
+    };
+    mut q = cmd::new[];
+    q.args_from[[qemu, exe[..]]];
+    q.stdout["/dev/null"];
+    q.stderr["/dev/null"];
+    match q.status[] {
+        Ok[code] => { set o.code = code; },
+        Err[e] => { set o.code = 0 - 2; },
+    };
+    return Ok[text::concat["", ""]?];
+}
+
+mut seed         = 1;
+mut rounds       = 3;
+mut nchecks      = 120;
+mut targets: str = "amd64,arm64,rv64,arm32";
+mut opt: str     = "";
+mut maxw         = 0;
+mut sigil: str   = "build/sigil";
+mut dir: str     = "build/fuzz_ints";
+mut ai           = 0;
+limit[ai < script::arg_count[]][ai += 1] {
+    mut a: str   = script::arg[ai];
+    mut val: str = "";
+    expr eqp          = strings::find_byte[a, 61];
+    if[eqp >= 0] {
+        set val = a[eqp + 1 until slen[a]] as str;
+        set a   = a[0 until eqp] as str;
+    } else {
+        set ai += 1;
+        set val = script::arg[ai];
+    };
+    if[eq[a, "--seed"]] { set seed = strings::parse_i64[val]?; }
+    elif[eq[a, "--rounds"]] { set rounds = strings::parse_i64[val]?; }
+    elif[eq[a, "--checks"]] { set nchecks = strings::parse_i64[val]?; }
+    elif[eq[a, "--targets"]] { set targets = val; }
+    elif[eq[a, "--opt"]] { set opt = val; }
+    elif[eq[a, "--max-width"]] { set maxw = strings::parse_i64[val]?; }
+    elif[eq[a, "--sigil"]] { set sigil = val; }
+    elif[eq[a, "--dir"]] { set dir = val; }
+    else {
+        io::eprint[[f"fuzz_sigil_ints: unknown option {a}\n"]];
+        return 2;
+    };
+};
+
+mut arm32_cc: str = script::env["ARM32_CC"];
+if[slen[arm32_cc] == 0] {
+    expr w1 = script::which["arm-none-eabi-gcc"]?;
+    if[slen[w1[..]] > 0] {
+        set arm32_cc = "arm-none-eabi-gcc";
+    } else {
+        expr w2 = script::which["arm-linux-gnueabihf-gcc"]?;
+        if[slen[w2[..]] > 0] {
+            set arm32_cc = "arm-linux-gnueabihf-gcc";
+        };
+    };
+};
+
+script::run[["mkdir", "-p", dir]]?;
+mut f   = fz[rng = pyrandom::new[seed], max_width = maxw];
+expr ntarget = strings::count_byte[targets, 44] + 1;
+mut bad = 0;
+mut o   = outcome[code = 0];
+over[rnd = 0 until rounds] {
+    mut cb = text::builder_new[heap::default_allocator[]];
+    over[k = 0 until nchecks] {
+        expr ch = gen_check[f]?;
+        cb.append[ch[..]]?;
+        cb.append["\n"]?;
+    };
+    expr checks = cb.to_owned[]?;
+    expr fx     = fixture[checks[..]]?;
+    expr path   = cat[[dir, "/fuzz_", script::pad_num[seed, 0]?[..], "_", script::pad_num[rnd, 0]?[..], ".sigil"]]?;
+    script::write[path[..], fx[..]]?;
+    mut at = 0;
+    limit[at <= slen[targets]] {
+        mut e = at;
+        limit[e < slen[targets] && targets[e] != 44][e += 1] {};
+        expr t   = targets[at until e] as str;
+        set at   = e + 1;
+        expr msg = run_on[path[..], t, opt, sigil, arm32_cc, o]?;
+        if[slen[msg[..]] > 0 || o.code != 0] {
+            set bad += 1;
+            mut where = text::concat["", ""]?;
+            if[slen[msg[..]] == 0 && o.code > 0 && o.code <= nchecks] {
+                // the failing check
+                mut p = 0;
+                over[k = 1 until o.code] {
+                    set p = script::line_end[checks[..], p] + 1;
+                };
+                expr rec  = checks[p until script::line_end[checks[..], p]] as str;
+                expr body = script::replace[field[rec, 1], "\x1e", " ; "]?;
+                set where = cat[[
+                    " check ",
+                    script::pad_num[o.code, 0]?[..],
+                    ": ",
+                    body[..],
+                    " -> want ",
+                    field[rec, 2],
+                ]]?;
+            };
+            if[slen[msg[..]] > 0] {
+                io::print[f"FAIL {path[..]} on {t}: {msg[..]}\n"];
+            } else {
+                io::print[f"FAIL {path[..]} on {t}: {o.code}{where[..]}\n"];
+            };
+        };
+    };
+};
+
+expr total = rounds * ntarget;
+io::print[f"fuzz_sigil_ints: {total - bad}/{total} fixture runs passed (seed {seed}, {rounds}x{nchecks} checks)\n"];
+if[bad > 0] {
+    return 1;
+};

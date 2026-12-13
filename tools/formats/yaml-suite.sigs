@@ -1,0 +1,123 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/formats/yaml-suite.sigs [-v] — run build/fmtcheck yaml-stream over
+ * yaml-test-suite data (build/external/formats/yaml-test-suite-data, branch
+ * data-2022-01-17).
+ *
+ * A case with an `error` file must be rejected. Otherwise it must parse and,
+ * when the case has in.json, the documents must equal it (in.json holds one
+ * JSON value per document). -v lists failures. Exit 1 on any failure.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+const ROOT: str = "build/external/formats/yaml-test-suite-data";
+
+expr verbose = script::arg_count[] > 0 && strings::equal[script::arg[0], "-v"];
+mut bin: str = script::env["FMTCHECK"];
+if[strings::len[bin] == 0] {
+    set bin = "build/fmtcheck";
+};
+// the cases: NAME \t DIR per line
+mut cb = text::builder_new[heap::default_allocator[]];
+expr names  = script::list_dir[ROOT]?;
+expr ns     = names[..];
+mut at = 0;
+limit[at < strings::len[ns]] {
+    expr e    = script::line_end[ns, at];
+    expr name = ns[at until e] as str;
+    set at    = e + 1;
+    expr d    = script::join[ROOT, name]?;
+    // name/ and tags/ only alias the ID-named cases
+    if[!script::is_dir[d[..]] || strings::starts_with[name, "."] || strings::equal[name, "name"] || strings::equal[name, "tags"]] {
+        continue;
+    };
+    expr iy = script::join[d[..], "in.yaml"]?;
+    if[script::exists[iy[..]]] {
+        expr l = text::join[[name, "\t", d[..], "\n"], ""]?;
+        cb.append[l[..]]?;
+        continue;
+    };
+    // multi-case: 00, 01, ...
+    expr subs  = script::list_dir[d[..]]?;
+    mut q = 0;
+    limit[q < strings::len[subs[..]]] {
+        expr qe  = script::line_end[subs[..], q];
+        expr sub = subs[q until qe] as str;
+        set q    = qe + 1;
+        expr sd  = script::join[d[..], sub]?;
+        expr sy  = script::join[sd[..], "in.yaml"]?;
+        if[script::exists[sy[..]]] {
+            expr l = text::join[[name, "/", sub, "\t", sd[..], "\n"], ""]?;
+            cb.append[l[..]]?;
+        };
+    };
+};
+expr cases = cb.to_owned[]?;
+mut valid_ok      = 0;
+mut valid_fail    = 0;
+mut json_mismatch = 0;
+mut invalid_ok    = 0;
+mut invalid_fail  = 0;
+mut fails         = text::builder_new[heap::default_allocator[]];
+set at = 0;
+limit[at < strings::len[cases[..]]] {
+    expr e    = script::line_end[cases[..], at];
+    expr line = cases[at until e] as str;
+    set at    = e + 1;
+    expr tab  = strings::find_byte[line, 9];
+    expr name = line[0 until tab] as str;
+    expr d    = line[tab + 1 until strings::len[line]] as str;
+    expr ep   = script::join[d, "error"]?;
+    expr invalid = script::exists[ep[..]];
+    expr iy   = script::join[d, "in.yaml"]?;
+    mut c = cmd::new[];
+    c.args_from[["timeout", "10", bin, "yaml-stream", iy[..], "--json"]];
+    c.stderr["/dev/null"];
+    expr out    = c.output_any[]?;
+    mut rc = c.exit_code[];
+    if[rc == 124] {
+        set rc = 3;
+    };
+    if[invalid] {
+        if[rc == 1] {
+            set invalid_ok += 1;
+        } else {
+            set invalid_fail += 1;
+            expr why = text::join[["FAIL ", name, " accepted invalid input or rc != 1\n"], ""]?;
+            fails.append[why[..]]?;
+        };
+        continue;
+    };
+    if[rc != 0] {
+        set valid_fail += 1;
+        expr why = text::join[["FAIL ", name, " ", strings::trim[out[..]], "\n"], ""]?;
+        fails.append[why[..]]?;
+        continue;
+    };
+    expr jp = script::join[d, "in.json"]?;
+    if[script::exists[jp[..]]] {
+        expr want  = script::read[jp[..]]?;
+        expr wants = script::json_split[want[..]]?;
+        if[!script::json_equal[out[..], wants[..]]] {
+            set json_mismatch += 1;
+            expr why = text::join[["FAIL ", name, " json mismatch\n"], ""]?;
+            fails.append[why[..]]?;
+            continue;
+        };
+    };
+    set valid_ok += 1;
+};
+if[verbose] {
+    expr ft = fails.to_owned[]?;
+    io::print[ft[..]];
+};
+io::print[f"yaml: valid {valid_ok} passed, {valid_fail} rejected, {json_mismatch} wrong value; invalid {invalid_ok} rejected, {invalid_fail} accepted\n"];
+if[valid_fail + json_mismatch + invalid_fail > 0] {
+    return 1;
+};

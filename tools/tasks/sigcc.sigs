@@ -1,0 +1,10 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigcc.sigs — sigcc (book 26.4.2): C compiled by sigcc, on every target
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::harness["sigcc"]?;

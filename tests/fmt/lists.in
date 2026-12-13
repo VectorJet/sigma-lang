@@ -1,0 +1,44 @@
+// lists: the trailing comma decides
+func f[a: i64, b: i64,] return[i64] {
+    g[a,
+           b];
+    g[a, b,];
+    h[aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccccccc, dddddddddddddddddddd, eeeeeeeeee];
+    expr arr = [1, 2, 3,];
+    expr kept = g[a, // a comment keeps the lines
+        b];
+    return k[a, closure[value[a]][x: i64] return[i64] {
+        return x;
+    }];
+}
+func cond[s: str, len: i64] return[bool] {
+    if[len == 0 || strings::equal[s, "~"] || strings::equal[s, "null"] || strings::equal[s, "Null"] || strings::equal[s, "NULL"]] {
+        return true;
+    };
+    return false;
+}
+
+// Nested calls get at most two expanded list levels; deeper lists stay compact.
+func nested[s: i64] {
+    set deref[bitcast[local_slot[deref[bitcast[s +% SNAME, rawptr], i64], deref[bitcast[s +% SLEN, rawptr], i64]], rawptr], i64] = deref[bitcast[s +% SHNEXT, rawptr], i64];
+}
+
+// Old formatter output can carry trailing commas at every nested level.
+func nested_expanded[s: i64] {
+    set deref[
+        bitcast[
+            local_slot[
+                deref[
+                    bitcast[s +% SNAME, rawptr,],
+                    i64,
+                ],
+                deref[
+                    bitcast[s +% SLEN, rawptr,],
+                    i64,
+                ],
+            ],
+            rawptr,
+        ],
+        i64,
+    ] = deref[bitcast[s +% SHNEXT, rawptr], i64];
+}

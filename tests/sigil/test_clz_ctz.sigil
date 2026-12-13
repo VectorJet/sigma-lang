@@ -1,0 +1,245 @@
+// clz / ctz (leading / trailing zero bits, the width for 0) at 32 and 64
+// bits: native on arm64, expanded branch-free elsewhere. Exit 0 = every
+// result right; K = check K failed.
+pub func i64 @main() {
+@entry:
+    %x1 = copy i64 0
+    %r1 = clz i64 %x1
+    %b1 = cne i64 %r1, 64
+    jnz %b1, @f1, @n1
+@n1:
+    %x2 = copy i64 0
+    %r2 = ctz i64 %x2
+    %b2 = cne i64 %r2, 64
+    jnz %b2, @f2, @n2
+@n2:
+    %x3 = copy i64 1
+    %r3 = clz i64 %x3
+    %b3 = cne i64 %r3, 63
+    jnz %b3, @f3, @n3
+@n3:
+    %x4 = copy i64 1
+    %r4 = ctz i64 %x4
+    %b4 = cne i64 %r4, 0
+    jnz %b4, @f4, @n4
+@n4:
+    %x5 = copy i64 2
+    %r5 = clz i64 %x5
+    %b5 = cne i64 %r5, 62
+    jnz %b5, @f5, @n5
+@n5:
+    %x6 = copy i64 2
+    %r6 = ctz i64 %x6
+    %b6 = cne i64 %r6, 1
+    jnz %b6, @f6, @n6
+@n6:
+    %x7 = copy i64 3
+    %r7 = clz i64 %x7
+    %b7 = cne i64 %r7, 62
+    jnz %b7, @f7, @n7
+@n7:
+    %x8 = copy i64 3
+    %r8 = ctz i64 %x8
+    %b8 = cne i64 %r8, 0
+    jnz %b8, @f8, @n8
+@n8:
+    %x9 = copy i64 128
+    %r9 = clz i64 %x9
+    %b9 = cne i64 %r9, 56
+    jnz %b9, @f9, @n9
+@n9:
+    %x10 = copy i64 128
+    %r10 = ctz i64 %x10
+    %b10 = cne i64 %r10, 7
+    jnz %b10, @f10, @n10
+@n10:
+    %x11 = copy i64 -9223372036854775808
+    %r11 = clz i64 %x11
+    %b11 = cne i64 %r11, 0
+    jnz %b11, @f11, @n11
+@n11:
+    %x12 = copy i64 -9223372036854775808
+    %r12 = ctz i64 %x12
+    %b12 = cne i64 %r12, 63
+    jnz %b12, @f12, @n12
+@n12:
+    %x13 = copy i64 -1
+    %r13 = clz i64 %x13
+    %b13 = cne i64 %r13, 0
+    jnz %b13, @f13, @n13
+@n13:
+    %x14 = copy i64 -1
+    %r14 = ctz i64 %x14
+    %b14 = cne i64 %r14, 0
+    jnz %b14, @f14, @n14
+@n14:
+    %x15 = copy i64 16
+    %r15 = clz i64 %x15
+    %b15 = cne i64 %r15, 59
+    jnz %b15, @f15, @n15
+@n15:
+    %x16 = copy i64 16
+    %r16 = ctz i64 %x16
+    %b16 = cne i64 %r16, 4
+    jnz %b16, @f16, @n16
+@n16:
+    %x17 = copy i64 4294967296
+    %r17 = clz i64 %x17
+    %b17 = cne i64 %r17, 31
+    jnz %b17, @f17, @n17
+@n17:
+    %x18 = copy i64 4294967296
+    %r18 = ctz i64 %x18
+    %b18 = cne i64 %r18, 32
+    jnz %b18, @f18, @n18
+@n18:
+    %x19 = copy i64 9223372036854775807
+    %r19 = clz i64 %x19
+    %b19 = cne i64 %r19, 1
+    jnz %b19, @f19, @n19
+@n19:
+    %x20 = copy i64 9223372036854775807
+    %r20 = ctz i64 %x20
+    %b20 = cne i64 %r20, 0
+    jnz %b20, @f20, @n20
+@n20:
+    %x21 = copy i32 0
+    %r21 = clz i32 %x21
+    %b21 = cne i32 %r21, 32
+    jnz %b21, @f21, @n21
+@n21:
+    %x22 = copy i32 0
+    %r22 = ctz i32 %x22
+    %b22 = cne i32 %r22, 32
+    jnz %b22, @f22, @n22
+@n22:
+    %x23 = copy i32 1
+    %r23 = clz i32 %x23
+    %b23 = cne i32 %r23, 31
+    jnz %b23, @f23, @n23
+@n23:
+    %x24 = copy i32 1
+    %r24 = ctz i32 %x24
+    %b24 = cne i32 %r24, 0
+    jnz %b24, @f24, @n24
+@n24:
+    %x25 = copy i32 -2147483648
+    %r25 = clz i32 %x25
+    %b25 = cne i32 %r25, 0
+    jnz %b25, @f25, @n25
+@n25:
+    %x26 = copy i32 -2147483648
+    %r26 = ctz i32 %x26
+    %b26 = cne i32 %r26, 31
+    jnz %b26, @f26, @n26
+@n26:
+    %x27 = copy i32 -1
+    %r27 = clz i32 %x27
+    %b27 = cne i32 %r27, 0
+    jnz %b27, @f27, @n27
+@n27:
+    %x28 = copy i32 -1
+    %r28 = ctz i32 %x28
+    %b28 = cne i32 %r28, 0
+    jnz %b28, @f28, @n28
+@n28:
+    %x29 = copy i32 16
+    %r29 = clz i32 %x29
+    %b29 = cne i32 %r29, 27
+    jnz %b29, @f29, @n29
+@n29:
+    %x30 = copy i32 16
+    %r30 = ctz i32 %x30
+    %b30 = cne i32 %r30, 4
+    jnz %b30, @f30, @n30
+@n30:
+    %x31 = copy i32 65536
+    %r31 = clz i32 %x31
+    %b31 = cne i32 %r31, 15
+    jnz %b31, @f31, @n31
+@n31:
+    %x32 = copy i32 65536
+    %r32 = ctz i32 %x32
+    %b32 = cne i32 %r32, 16
+    jnz %b32, @f32, @n32
+@n32:
+    %x33 = copy i32 2147483647
+    %r33 = clz i32 %x33
+    %b33 = cne i32 %r33, 1
+    jnz %b33, @f33, @n33
+@n33:
+    %x34 = copy i32 2147483647
+    %r34 = ctz i32 %x34
+    %b34 = cne i32 %r34, 0
+    jnz %b34, @f34, @n34
+@n34:
+    ret i64 0
+@f1:
+    ret i64 1
+@f2:
+    ret i64 2
+@f3:
+    ret i64 3
+@f4:
+    ret i64 4
+@f5:
+    ret i64 5
+@f6:
+    ret i64 6
+@f7:
+    ret i64 7
+@f8:
+    ret i64 8
+@f9:
+    ret i64 9
+@f10:
+    ret i64 10
+@f11:
+    ret i64 11
+@f12:
+    ret i64 12
+@f13:
+    ret i64 13
+@f14:
+    ret i64 14
+@f15:
+    ret i64 15
+@f16:
+    ret i64 16
+@f17:
+    ret i64 17
+@f18:
+    ret i64 18
+@f19:
+    ret i64 19
+@f20:
+    ret i64 20
+@f21:
+    ret i64 21
+@f22:
+    ret i64 22
+@f23:
+    ret i64 23
+@f24:
+    ret i64 24
+@f25:
+    ret i64 25
+@f26:
+    ret i64 26
+@f27:
+    ret i64 27
+@f28:
+    ret i64 28
+@f29:
+    ret i64 29
+@f30:
+    ret i64 30
+@f31:
+    ret i64 31
+@f32:
+    ret i64 32
+@f33:
+    ret i64 33
+@f34:
+    ret i64 34
+}

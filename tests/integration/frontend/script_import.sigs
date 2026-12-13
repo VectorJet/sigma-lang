@@ -1,0 +1,6 @@
+// A script imports a .sigs module; the module's body does not run.
+// expect-out: twice 21 = 42
+use[std::io];
+use[tests::integration::frontend::mods::scriptlib];
+
+io::print[f"twice 21 = {scriptlib::twice[21]}\n"];

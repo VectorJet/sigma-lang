@@ -1,0 +1,44 @@
+# book 24.6.1, 24.18: the errors of steps, glob and lines
+build
+output a: true
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.run[plan::of[["false"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D048
+output failed (exit 1): false
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.run[plan::of[["no-such-program-xyz"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D048
+output cannot find the program 'no-such-program-xyz'
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.run[plan::of[["true"]], plan::list[], plan::of[["nope.txt"]]]; plan::emit[]; }\n
+build-fail D050
+output did not write its output nope.txt
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.run[plan::of[["true"]], plan::of[["nope.txt"]], plan::list[]]; plan::emit[]; }\n
+build-fail D039
+output is missing its input nope.txt
+# a failed step stops its target's later steps
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.run[plan::of[["false"]], plan::list[], plan::of[["x.txt"]]]; a.run[plan::of[["touch", "y.txt"]], plan::of[["x.txt"]], plan::of[["y.txt"]]]; plan::emit[]; }\n
+build-fail D048
+missing y.txt
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.source["a.sig"]; a.run[plan::of[["true"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D043
+output does not apply to a command target
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.compile["a.sig"]; a.run[plan::of[["true"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D043
+output compile[...], include[...] and link[] do not apply
+write build.sig use[std::build::plan];\nfunc main[] { expr b = plan::target["b"]; b.run[plan::of[["true"]], plan::list[], plan::list[]]; expr a = plan::target["a"]; expr s = a.step[]; s.tool[b]; plan::emit[]; }\n
+build-fail D043
+output 'b' is not a program
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; expr s = a.step[]; s.tool[a]; plan::emit[]; }\n
+build-fail D045
+output runs itself
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; expr x = plan::glob["nodir/*.sig"]; a.run[plan::of[["true"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D039
+output glob directory not found
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; expr x = plan::glob["a/*/b.sig"]; a.run[plan::of[["true"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D043
+output Only the last component
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; expr x = plan::lines["nofile"]; a.run[plan::of[["true"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D039
+output Build file list not found
+# a long command is shortened in its error: the program, two arguments, the options
+write build.sig use[std::build::plan];\nfunc main[] { expr a = plan::target["a"]; a.run[plan::of[["false", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "-o", "out/x"]], plan::list[], plan::list[]]; plan::emit[]; }\n
+build-fail D048
+output failed (exit 1): false f1 f2 ... (18 more arguments) ... -o out/x

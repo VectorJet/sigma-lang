@@ -1,0 +1,10 @@
+// chk union requires a pointer to a tagged union; a struct annotation
+// must be rejected cleanly at parse time.
+type @Pair = { i64, i64 };
+
+pub func i64 @main() {
+@entry:
+    %p = alloca @Pair
+    chk union ptr(@Pair) %p, i64 1
+    ret i64 42
+}

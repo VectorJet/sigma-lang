@@ -1,0 +1,10 @@
+// Every call musl knows resolves by name to the target's number
+// (book 29.10): getppid is 110 on amd64 and 173 on arm64 / rv64,
+// epoll_create1 is 291 / 20, timerfd_create is 283 / 85.
+pub func i64 @main() {
+@entry:
+    %a = syscall getppid
+    %b = syscall epoll_create1, i64 0
+    %c = syscall timerfd_create, i64 1, i64 0
+    ret i64 %a
+}

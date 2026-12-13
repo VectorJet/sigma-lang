@@ -1,0 +1,28 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/gba-pack.sigs — gba-pack (tools/gba/gba-pack): PNG/Aseprite/Tiled/WAV readers, palette packing, tile de-dup, BIOS compression, the generated module (the SigScript in tools/gba/pack, driven by Python tests), no emulator
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+use[std::io];
+use[std::process::cmd];
+use[tools::lib::check];
+const T: array[
+    str,
+    3,
+] = ["tests/gba/pack/test_pack.py", "tests/gba/pack/test_audio.py", "tests/gba/pack/test_memmap.py"];
+over[i = 0 until 3] {
+    mut c = cmd::new[];
+    c.args_from[["python3", "-W", "error", T[i]]];
+    c.stderr_to_stdout[];
+    expr out = c.output_any[]?;
+    if[c.exit_code[] != 0] {
+        io::print[out[..]];
+        return check::fail["gba-pack"]?;
+    };
+};
+
+io::print["OK: gba-pack\n"];

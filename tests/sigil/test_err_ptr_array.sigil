@@ -1,0 +1,9 @@
+// S074: array element types are checked recursively, not by total byte size.
+type @A = [i32 x 2];
+type @B = [u32 x 2];
+func void @main() {
+@entry:
+    %p = alloca @A
+    %v = load @B, ptr(@A) %p
+    ret void
+}

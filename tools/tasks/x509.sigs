@@ -1,0 +1,22 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/x509.sigs — std::crypto::x509 against NIST PKITS and
+ * std::text::idna against the UTS #46 conformance file. Needs build/external/pkits and
+ * build/external/unicode (gitignored: tools/x509/fetch-refs.sigs); skipped without them.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+
+if[!script::is_dir["build/external/pkits/certs"] || !script::exists["build/external/unicode/IdnaTestV2.txt"]] {
+    io::print["x509: build/external/pkits or build/external/unicode missing (run tools/x509/fetch-refs.sigs)\n"];
+    return 0;
+};
+
+script::run[["build/sigc", "tools/pkits/pkitscheck.sig", "-o", "build/pkitscheck"]]?;
+script::run[["build/sigc", "tools/unicode/idnacheck.sig", "-o", "build/idnacheck"]]?;
+io::print["pkits: "];
+script::run[["build/pkitscheck"]]?;
+io::print["idna:  "];
+script::run[["build/idnacheck"]]?;
+return 0;

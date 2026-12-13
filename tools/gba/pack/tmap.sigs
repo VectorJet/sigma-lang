@@ -1,0 +1,1558 @@
+/*
+ * tools/gba/pack/tmap.sigs — [[map]]: a Tiled map as 16x16 metatiles
+ * (de-duplicated by pixels, attributes and animation) on up to four
+ * hardware backgrounds, with collision / terrain / encounter attributes,
+ * animated tiles, and warp / trigger / object / script events from object
+ * layers.
+ */
+use[std::core::strings];
+use[std::core::math];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::ctx];
+use[tools::gba::pack::json];
+use[tools::gba::pack::tiled];
+use[tools::gba::pack::compress];
+use[tools::gba::pack::bg];
+
+func ivv[] return[vector::vector[vector::vector[i64]]] {
+    return vector::vector_new[vector::vector[i64]][heap::default_allocator[]];
+}
+
+// a metatile: 256 pixels, its attribute word and its animation (if any):
+// the order of its pictures, the pictures, and each step's length
+store Meta {
+    mut px:     vector::vector[i64];
+    mut attr:   i64;
+    mut anim:   bool;
+    mut order:  vector::vector[i64];
+    mut frames: vector::vector[vector::vector[i64]];
+    mut ticks:  vector::vector[i64];
+}
+
+store TileMap {
+    mut r:        ctx::Res;
+    mut m:        tiled::TiledMap;
+    mut layers:   vector::vector[i64]; // indexes into m.layers, the built ones
+    mut coll:     i64;                 // the collision layer, or -1
+    mut coll_idx: i64;
+    // animated gids: gid, then (tile id, ticks) pairs
+    mut an_gids: vector::vector[i64];
+    mut an_seqs: vector::vector[vector::vector[i64]];
+    // segments: start, length, and the shown tile of each animated gid
+    mut seg_start: vector::vector[i64];
+    mut seg_len:   vector::vector[i64];
+    mut seg_state: vector::vector[vector::vector[i64]];
+    mut seg_imgs:  vector::vector[core::Img]; // per built layer, per segment (layer-major)
+    mut iso_dy:    i64;
+    mut wmt:       i64;
+    mut hmt:       i64;
+    // per built layer (and the collision layer last): cell -> gids
+    mut cell_maps: vector::vector[core::Map];
+    mut cell_gids: vector::vector[vector::vector[i64]];
+    mut meta:      vector::vector[Meta];
+    mut grids:     vector::vector[vector::vector[i64]];
+    // quads: 4 per metatile, frames and request key each
+    mut quad_frames: vector::vector[vector::vector[vector::vector[i64]]];
+    mut quad_keys:   vector::vector[str];
+    // events: warps, triggers, objects, scripts (tuples flattened)
+    mut ev_warp:    vector::vector[i64];
+    mut ev_trigger: vector::vector[i64];
+    mut ev_object:  vector::vector[i64];
+    mut ev_script:  vector::vector[i64];
+    // build
+    mut ntiles:     i64;
+    mut tile_slots: i64;
+    mut map_slots:  i64;
+    mut size_code:  i64;
+    mut dynamic:    bool;
+    mut start:      i64;
+    mut char_block: i64;
+    mut sblocks:    vector::vector[i64];
+    mut gfx:        i64;
+    mut meta_blob:  i64;
+    mut attr_blob:  i64;
+    mut grid_blobs: vector::vector[i64];
+    mut grid_addr:  vector::vector[i64]; // -1: read from ROM
+    mut meta_ewram: i64;
+    // animated metatiles: first tile, frames, bytes, data blob, clip blob (5 each)
+    mut anims: vector::vector[i64];
+}
+
+export func new[c: ctx::Ctx, idx: i64, spec: i64, base_dir: str] return[TileMap!_] {
+    return Ok[TileMap[
+        r = ctx::res_new[c, idx, "map", spec, base_dir]?,
+        m = tiled::TiledMap[
+            w = 0,
+            h = 0,
+            tw = 0,
+            th = 0,
+            layers = vector::vector_new[tiled::Layer][heap::default_allocator[]],
+            tilesets = vector::vector_new[tiled::Tileset][heap::default_allocator[]],
+            props = tiled::props_new[],
+            orientation = "orthogonal",
+            staggeraxis = "y",
+            staggerindex = "odd",
+            hexside = 0,
+            infinite = false,
+            ox = 0,
+            oy = 0,
+        ],
+        layers = core::ivec[],
+        coll = 0 - 1,
+        coll_idx = 0,
+        an_gids = core::ivec[],
+        an_seqs = ivv[],
+        seg_start = core::ivec[],
+        seg_len = core::ivec[],
+        seg_state = ivv[],
+        seg_imgs = vector::vector_new[core::Img][heap::default_allocator[]],
+        iso_dy = 0,
+        wmt = 0,
+        hmt = 0,
+        cell_maps = vector::vector_new[core::Map][heap::default_allocator[]],
+        cell_gids = ivv[],
+        meta = vector::vector_new[Meta][heap::default_allocator[]],
+        grids = ivv[],
+        quad_frames = vector::vector_new[vector::vector[vector::vector[i64]]][heap::default_allocator[]],
+        quad_keys = vector::vector_new[str][heap::default_allocator[]],
+        ev_warp = core::ivec[],
+        ev_trigger = core::ivec[],
+        ev_object = core::ivec[],
+        ev_script = core::ivec[],
+        ntiles = 0,
+        tile_slots = 0,
+        map_slots = 0,
+        size_code = 0,
+        dynamic = false,
+        start = 0,
+        char_block = 0,
+        sblocks = core::ivec[],
+        gfx = 0 - 1,
+        meta_blob = 0 - 1,
+        attr_blob = 0 - 1,
+        grid_blobs = core::ivec[],
+        grid_addr = core::ivec[],
+        meta_ewram = 0 - 1,
+        anims = core::ivec[],
+    ]];
+}
+
+// _num: a property as a number (bools 0/1, strings as Python's int(s, 0))
+func num[t: TileMap, p: tiled::Props, key: str, dflt: i64] return[i64!_] {
+    if[!p.has[key]] {
+        return Ok[dflt];
+    };
+    expr v = p.get[key];
+    if[v.kind == tiled::P_STR] {
+        expr r = int0[v.s];
+        if[r.ok == 0] {
+            core::fail[core::cat[["property ", key, "=", core::repr[v.s]?[..], " must be a number"]]?[..]];
+            return Err[core::failed[]];
+        };
+        return Ok[r.v];
+    };
+    if[v.kind == tiled::P_FLOAT] {
+        return Ok[v.f as[truncate, i64]];
+    };
+    return Ok[v.i];
+}
+
+store IntRes {
+    mut v:  i64;
+    mut ok: i64;
+}
+
+// Python's int(s, 0): decimal, 0x / 0o / 0b prefixes, a sign, spaces, underscores
+func int0[s0: str] return[IntRes] {
+    expr s  = strings::trim[s0];
+    mut i   = 0;
+    mut neg = false;
+    if[core::slen[s] > 0 && (s[0] == 45 || s[0] == 43)] {
+        set neg = s[0] == 45;
+        set i   = 1;
+    };
+    mut base = 10;
+    if[i + 1 < core::slen[s] && s[i] == 48] {
+        expr x = strings::to_lower[s[i + 1]];
+        if[x == 120] {
+            set base = 16;
+        } elif[x == 111] {
+            set base = 8;
+        } elif[x == 98] {
+            set base = 2;
+        };
+        if[base != 10] {
+            set i += 2;
+        };
+    };
+    if[i >= core::slen[s]] {
+        return IntRes[v = 0, ok = 0];
+    };
+    mut v      = 0;
+    mut digits = 0;
+    limit[i < core::slen[s]][i += 1] {
+        expr c = strings::to_lower[s[i]];
+        if[c == 95] {
+            continue;
+        };
+        mut dv = 99;
+        if[c >= 48 && c <= 57] {
+            set dv = (c as i64) - 48;
+        } elif[c >= 97 && c <= 122] {
+            set dv = (c as i64) - 87;
+        };
+        if[dv >= base] {
+            return IntRes[v = 0, ok = 0];
+        };
+        set v = v * base + dv;
+        set digits += 1;
+    };
+    // a leading zero is only allowed for 0 itself in base 10
+    if[base == 10 && digits > 1 && s[strings::len[s] - digits] == 48 && v != 0] {
+        return IntRes[v = 0, ok = 0];
+    };
+    if[neg] {
+        set v = 0 - v;
+    };
+    return IntRes[v = v, ok = 1];
+}
+
+func layer_of[t: TileMap, k: i64] return[tiled::Layer] {
+    return t.m.layers.get[t.layers.get[k]];
+}
+
+func an_index[t: TileMap, gid: i64] return[i64] {
+    over[i = 0 until t.an_gids.count[]] {
+        if[t.an_gids.get[i] == gid] {
+            return i;
+        };
+    };
+    return 0 - 1;
+}
+
+export func analyse[c: ctx::Ctx, t: TileMap] return[i64!_] {
+    expr d      = c.d;
+    expr spec   = t.r.spec;
+    expr path   = ctx::path_of[c, t.r, "source"]?;
+    set t.m     = tiled::load[path[..]]?;
+    set t.r.bpp = ctx::bpp_of[c, t.r]?;
+    expr m      = t.m;
+    if[m.infinite] {
+        ctx::warn[
+            c,
+            core::cat[[
+                "map ",
+                t.r.name,
+                ": infinite map flattened to ",
+                m.w,
+                "x",
+                m.h,
+                " tiles from tile (",
+                m.ox,
+                ",",
+                m.oy,
+                ")",
+            ]]?[..],
+        ]?;
+    };
+    mut tls = core::ivec[];
+    over[i = 0 until m.layers.count[]] {
+        if[core::eq[m.layers.get[i].kind, "tilelayer"]] {
+            tls.push[i];
+        };
+    };
+    expr coll_name = ctx::sstr[d, spec, "collision_layer", ""];
+    set t.coll     = 0 - 1;
+    if[core::slen[coll_name] > 0] {
+        over[i = 0 until tls.count[]] {
+            if[t.coll < 0 && core::eq[m.layers.get[tls.get[i]].name, coll_name]] {
+                set t.coll = tls.get[i];
+            };
+        };
+        if[t.coll < 0] {
+            core::fail[core::cat[["map ", t.r.name, ": no collision layer named ", core::repr[coll_name]?[..]]]?[..]];
+            return Err[core::failed[]];
+        };
+    };
+    expr want = ctx::sget[d, spec, "layers"];
+    mut sel   = core::ivec[];
+    if[want >= 0 && ctx::truthy[d, want]] {
+        mut x = d.first[want];
+        limit[x >= 0][x = d.next[x]] {
+            expr nme  = d.text_of[x];
+            mut found = 0 - 1;
+            over[i = 0 until tls.count[]] {
+                if[found < 0 && core::eq[m.layers.get[tls.get[i]].name, nme]] {
+                    set found = tls.get[i];
+                };
+            };
+            if[found < 0] {
+                mut have = core::builder[];
+                over[i = 0 until tls.count[]] {
+                    if[i > 0] {
+                        have.append[", "]?;
+                    };
+                    have.append[m.layers.get[tls.get[i]].name]?;
+                };
+                core::fail[core::cat[[
+                    "map ",
+                    t.r.name,
+                    ": no tile layer named ",
+                    core::repr[nme]?[..],
+                    " (have: ",
+                    have.as_str[],
+                    ")",
+                ]]?[..]];
+                return Err[core::failed[]];
+            };
+            sel.push[found];
+        };
+    } else {
+        over[i = 0 until tls.count[]] {
+            expr l = m.layers.get[tls.get[i]];
+            if[tls.get[i] != t.coll && !strings::starts_with[l.name, "_"]] {
+                sel.push[tls.get[i]];
+            };
+        };
+    };
+    if[sel.count[] == 0] {
+        core::fail[core::cat[["map ", t.r.name, " has no tile layers to build"]]?[..]];
+        return Err[core::failed[]];
+    };
+    if[sel.count[] > 4] {
+        core::fail[core::cat[["map ", t.r.name, " has ", sel.count[], " layers; the hardware has 4 backgrounds"]]?[..]];
+        return Err[core::failed[]];
+    };
+    set t.layers = sel;
+    find_animated[t]?;
+    timeline[t]?;
+    // every layer drawn once per distinct state of the animations that touch it
+    mut cache  = core::smap_new[];
+    mut cached = vector::vector_new[core::Img][heap::default_allocator[]];
+    over[k = 0 until sel.count[]] {
+        expr l   = layer_of[t, k];
+        mut used = core::ivec[];
+        mut seen = core::map_new[];
+        over[i = 0 until l.gids.count[]] {
+            expr g = l.gids.get[i];
+            if[!seen.has[g] && an_index[t, g] >= 0] {
+                seen.put[g, 1];
+                used.push[g];
+            };
+        };
+        core::ivec_sort_big[used];
+        over[s = 0 until t.seg_start.count[]] {
+            expr st = t.seg_state.get[s];
+            mut key = core::builder[];
+            mut fr  = core::map_new[];
+            core::put[key, [k, ":"]]?;
+            over[i = 0 until used.count[]] {
+                expr g   = used.get[i];
+                expr tid = st.get[an_index[t, g]];
+                core::put[key, [g, "=", tid, ","]]?;
+                fr.put[g, tid];
+            };
+            mut at = cache.get_or[key.as_str[], 0 - 1];
+            if[at < 0] {
+                set at = cached.count[];
+                cached.push[tiled::render_layer[m, l, fr]?];
+                cache.put[key.as_str[], at]?;
+            };
+            t.seg_imgs.push[cached.get[at]];
+        };
+    };
+    expr ps      = tiled::pixel_size[m]?;
+    set t.iso_dy = ps.get[2];
+    set t.wmt    = (ps.get[0] + 15) / 16;
+    set t.hmt    = (ps.get[1] + 15) / 16;
+    over[k = 0 until sel.count[]] {
+        cells_of[t, layer_of[t, k]];
+    };
+    if[t.coll >= 0] {
+        cells_of[t, m.layers.get[t.coll]];
+    };
+    expr ct        = ctx::sstr[d, spec, "collision_target", ""];
+    set t.coll_idx = 0;
+    if[core::slen[ct] > 0] {
+        mut found = 0 - 1;
+        over[k = 0 until sel.count[]] {
+            if[found < 0 && core::eq[layer_of[t, k].name, ct]] {
+                set found = k;
+            };
+        };
+        if[found < 0] {
+            core::fail[core::cat[[
+                "map ",
+                t.r.name,
+                ": collision_target ",
+                core::repr[ct]?[..],
+                " is not a built layer",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        set t.coll_idx = found;
+    };
+
+    // 16x16 cells -> metatile ids, de-duplicated by (pixels, attributes, animation)
+    t.meta.push[Meta[
+        px = core::ivec_n[
+            256,
+            0 - 1,
+        ],
+        attr = 0,
+        anim = false,
+        order = core::ivec[],
+        frames = ivv[],
+        ticks = core::ivec[],
+    ]];
+    mut seen       = core::smap_new[];
+    expr blank_key = meta_key[t.meta.get[0]]?;
+    seen.put[blank_key[..], 0]?;
+    expr n = sel.count[];
+    over[k = 0 until n] {
+        expr layer = layer_of[t, k];
+        expr prio  = num[t, layer.props, "priority", n - 1 - k]?;
+        mut grid   = core::ivec[];
+        over[cy = 0 until t.hmt] {
+            over[cx = 0 until t.wmt] {
+                mut mt      = cell[t, k, cx, cy, prio]?;
+                mut present = mt.attr >= 0;
+                if[!present] {
+                    set mt.attr = 0;
+                };
+                if[k == t.coll_idx && t.coll >= 0] {
+                    expr cv = collision_at[t, cx, cy]?;
+                    if[cv != 0] {
+                        set mt.attr = (mt.attr & (0 - 256)) | core::imax[mt.attr & 255, cv];
+                        set present = true;
+                    };
+                };
+                mut blank = !present;
+                if[present && (mt.attr & 16777215) == 0 && !mt.anim] {
+                    mut empty = true;
+                    over[i = 0 until 256] {
+                        if[mt.px.get[i] >= 0] {
+                            set empty = false;
+                        };
+                    };
+                    set blank = empty;
+                };
+                mut mid = 0;
+                if[!blank] {
+                    expr key = meta_key[mt]?;
+                    set mid  = seen.get_or[key[..], 0 - 1];
+                    if[mid < 0] {
+                        set mid = t.meta.count[];
+                        if[mid > 65535] {
+                            core::fail[core::cat[["map ", t.r.name, " has more than 65535 distinct metatiles"]]?[..]];
+                            return Err[core::failed[]];
+                        };
+                        t.meta.push[mt];
+                        seen.put[key[..], mid]?;
+                    };
+                };
+                grid.push[mid];
+            };
+        };
+        t.grids.push[grid];
+    };
+
+    // the 8x8 tiles of every metatile quadrant need palette banks
+    over[mi = 0 until t.meta.count[]] {
+        expr mt = t.meta.get[mi];
+        over[qy = 0 until 2] {
+            over[qx = 0 until 2] {
+                mut frames = ivv[];
+                if[!mt.anim] {
+                    expr f = ctx::fit_tile[c, t.r, quad[mt.px, qx, qy], t.r.bpp, 0]?;
+                    frames.push[f.t];
+                    t.quad_frames.push[frames];
+                    t.quad_keys.push[f.key];
+                    continue;
+                };
+                // an animated quadrant needs one palette bank for all its frames
+                mut counts = core::counts_new[];
+                over[fi = 0 until mt.frames.count[]] {
+                    expr q = quad[mt.frames.get[fi], qx, qy];
+                    counts.add_all[q];
+                    frames.push[q];
+                };
+                if[t.r.bpp == 4 && counts.count[] > 15] {
+                    if[!ctx::sbool[d, spec, "quantize", true]] {
+                        core::fail[core::cat[[
+                            "map ",
+                            t.r.name,
+                            ": an animated tile uses ",
+                            counts.count[],
+                            " colours in one 8x8 quarter",
+                        ]]?[..]];
+                        return Err[core::failed[]];
+                    };
+                    expr mp    = gfx::remap_to[counts, gfx::reduce_colours[counts, 15]];
+                    mut f2     = ivv[];
+                    set counts = core::counts_new[];
+                    over[fi = 0 until frames.count[]] {
+                        expr q = frames.get[fi];
+                        mut x  = core::ivec[];
+                        over[i = 0 until q.count[]] {
+                            if[q.get[i] >= 0] {
+                                x.push[mp.get[q.get[i]]];
+                            } else {
+                                x.push[0 - 1];
+                            };
+                        };
+                        counts.add_all[x];
+                        f2.push[x];
+                    };
+                    set frames = f2;
+                };
+                t.quad_frames.push[frames];
+                t.quad_keys.push[ctx::req[c, t.r, 0, t.r.bpp, counts]?];
+            };
+        };
+    };
+    events[c, t]?;
+    return Ok[0];
+}
+
+func quad[px: vector::vector[i64], qx: i64, qy: i64] return[vector::vector[i64]] {
+    mut q = core::ivec[];
+    over[y = 0 until 8] {
+        over[x = 0 until 8] {
+            q.push[px.get[(qy * 8 + y) * 16 + qx * 8 + x]];
+        };
+    };
+    return q;
+}
+
+// a metatile's identity: pixels, attribute, animation
+func meta_key[mt: Meta] return[own str!_] {
+    mut b = core::builder[];
+    over[i = 0 until 256] {
+        core::put16[b, mt.px.get[i] + 1]?;
+    };
+    core::put32[b, mt.attr]?;
+    if[mt.anim] {
+        core::put8[b, 1]?;
+        core::put16[b, mt.order.count[]]?;
+        over[i = 0 until mt.order.count[]] {
+            core::put16[b, mt.order.get[i]]?;
+            core::put32[b, mt.ticks.get[i]]?;
+        };
+        core::put16[b, mt.frames.count[]]?;
+        over[f = 0 until mt.frames.count[]] {
+            expr fr = mt.frames.get[f];
+            over[i = 0 until 256] {
+                core::put16[b, fr.get[i] + 1]?;
+            };
+        };
+    };
+    return b.to_owned[];
+}
+
+// {gid: [(tile id, ticks)]} for the animated tiles the built layers use
+func find_animated[t: TileMap] return[i64!_] {
+    expr m = t.m;
+    over[k = 0 until t.layers.count[]] {
+        expr l = layer_of[t, k];
+        over[i = 0 until l.gids.count[]] {
+            expr g = l.gids.get[i];
+            if[(g & tiled::GID_MASK) == 0 || an_index[t, g] >= 0] {
+                continue;
+            };
+            expr r  = m.lookup[g]?;
+            expr ts = m.tilesets.get[r & 65535];
+            expr a  = ts.anim_of[r >> 16];
+            if[a < 0] {
+                continue;
+            };
+            expr pairs = ts.anims.get[a];
+            mut seq    = core::ivec[];
+            mut j      = 0;
+            limit[j < pairs.count[]][j += 2] {
+                seq.push[pairs.get[j]];
+                seq.push[core::ticks_of_ms[pairs.get[j + 1]]];
+            };
+            t.an_gids.push[g];
+            t.an_seqs.push[seq];
+        };
+    };
+    return Ok[0];
+}
+
+func gcd[a: i64, b: i64] return[i64] {
+    mut x = a;
+    mut y = b;
+    limit[y != 0] {
+        expr r = x % y;
+        set x  = y;
+        set y  = r;
+    };
+    return x;
+}
+
+// all animated tiles on one clock: over one common period (the least common
+// multiple of the cycle lengths), cut wherever any tile changes frame
+func timeline[t: TileMap] return[i64!_] {
+    if[t.an_gids.count[] == 0] {
+        t.seg_start.push[0];
+        t.seg_len.push[1];
+        t.seg_state.push[core::ivec[]];
+        return Ok[0];
+    };
+    mut totals = core::ivec[];
+    over[i = 0 until t.an_gids.count[]] {
+        expr seq = t.an_seqs.get[i];
+        mut s    = 0;
+        mut j    = 1;
+        limit[j < seq.count[]][j += 2] {
+            set s += seq.get[j];
+        };
+        totals.push[s];
+    };
+    mut period = 1;
+    over[i = 0 until totals.count[]] {
+        set period = period * totals.get[i] / gcd[period, totals.get[i]];
+        if[period > 1000000000] {
+            break;
+        };
+    };
+    if[period > 3600] {
+        mut u = core::ivec_copy[totals];
+        core::ivec_sort[u];
+        mut list = core::builder[];
+        over[i = 0 until u.count[]] {
+            if[i > 0 && u.get[i] == u.get[i - 1]] {
+                continue;
+            };
+            if[list.count[] > 0] {
+                list.append[", "]?;
+            };
+            core::put[list, [u.get[i]]]?;
+        };
+        core::fail[core::cat[[
+            "map ",
+            t.r.name,
+            ": the animations' cycles (",
+            list.as_str[],
+            " ticks) combine to a period of ",
+            period,
+            " ticks; give them lengths with a common multiple under 3600",
+        ]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut cut = core::ivec_n[period + 1, 0];
+    cut.put[0, 1];
+    over[i = 0 until t.an_gids.count[]] {
+        expr seq = t.an_seqs.get[i];
+        expr tot = totals.get[i];
+        mut acc  = 0;
+        mut j    = 0;
+        limit[j < seq.count[]][j += 2] {
+            over[k = 0 until period / tot] {
+                cut.put[k * tot + acc, 1];
+            };
+            set acc += seq.get[j + 1];
+        };
+    };
+    mut cuts = core::ivec[];
+    over[x = 0 until period] {
+        if[cut.get[x] == 1] {
+            cuts.push[x];
+        };
+    };
+    cuts.push[period];
+    over[s = 0 until cuts.count[] - 1] {
+        expr a    = cuts.get[s];
+        expr b    = cuts.get[s + 1];
+        mut state = core::ivec[];
+        over[i = 0 until t.an_gids.count[]] {
+            expr seq = t.an_seqs.get[i];
+            expr pos = a % totals.get[i];
+            mut acc  = 0;
+            mut tid  = 0;
+            mut j    = 0;
+            limit[j < seq.count[]][j += 2] {
+                if[pos < acc + seq.get[j + 1]] {
+                    set tid = seq.get[j];
+                    break;
+                };
+                set acc += seq.get[j + 1];
+            };
+            state.push[tid];
+        };
+        t.seg_start.push[a];
+        t.seg_len.push[b - a];
+        t.seg_state.push[state];
+    };
+    return Ok[0];
+}
+
+// which tiles belong to each 16x16 cell: an orthogonal tile to every cell it
+// covers, a diamond or hexagon to the cell holding its centre
+func cells_of[t: TileMap, layer: tiled::Layer] {
+    expr m    = t.m;
+    mut cells = core::map_new[];
+    mut lists = ivv[];
+    over[ty = 0 until m.h] {
+        over[tx = 0 until m.w] {
+            expr gid = layer.gids.get[ty * m.w + tx];
+            if[(gid & tiled::GID_MASK) == 0] {
+                continue;
+            };
+            if[m.shaped[]] {
+                expr X = core::pdiv[tiled::tile_centre_x[m, tx, ty, t.iso_dy], 16];
+                expr Y = core::pdiv[tiled::tile_centre_y[m, tx, ty, t.iso_dy], 16];
+                add_cell[cells, lists, X, Y, gid];
+            } else {
+                over[cy = (ty * m.th) / 16 to ((ty + 1) * m.th - 1) / 16] {
+                    over[cx = (tx * m.tw) / 16 to ((tx + 1) * m.tw - 1) / 16] {
+                        add_cell[cells, lists, cx, cy, gid];
+                    };
+                };
+            };
+        };
+    };
+    // the lists go to one shared vector; gids_at finds a map's base
+    over[i = 0 until lists.count[]] {
+        t.cell_gids.push[lists.get[i]];
+    };
+    t.cell_maps.push[cells];
+}
+
+func cell_key[cx: i64, cy: i64] return[i64] {
+    return ((cx + 1048576) << 21) | (cy + 1048576);
+}
+
+func add_cell[cells: core::Map, lists: vector::vector[vector::vector[i64]], cx: i64, cy: i64, gid: i64] {
+    expr k = cell_key[cx, cy];
+    mut i  = cells.get_or[k, 0 - 1];
+    if[i < 0] {
+        set i = lists.count[];
+        cells.put[k, i];
+        lists.push[core::ivec[]];
+    };
+    mut l = lists.get[i];
+    l.push[gid];
+    lists.put[i, l];
+}
+
+// the gids of cell (cx, cy) of cell map `which` (built layer k, or the collision layer)
+func gids_at[t: TileMap, which: i64, cx: i64, cy: i64] return[vector::vector[i64]] {
+    mut base = 0;
+    over[i = 0 until which] {
+        set base += t.cell_maps.get[i].at.count[];
+    };
+    expr i = t.cell_maps.get[which].get_or[cell_key[cx, cy], 0 - 1];
+    if[i < 0] {
+        return core::ivec[];
+    };
+    return t.cell_gids.get[base + i];
+}
+
+// pixels, attribute word (-1: nothing here) and animation of one 16x16 cell
+func cell[t: TileMap, k: i64, cx: i64, cy: i64, prio: i64] return[Meta!_] {
+    expr m     = t.m;
+    expr layer = layer_of[t, k];
+    expr nseg  = t.seg_start.count[];
+    expr img   = t.seg_imgs.get[k * nseg].crop[cx * 16, cy * 16, 16, 16];
+    expr gids  = gids_at[t, k, cx, cy];
+    mut mt     = Meta[px = img.px, attr = 0 - 1, anim = false, order = core::ivec[], frames = ivv[], ticks = core::ivec[]];
+    if[gids.count[] == 0 && img.is_blank[]] {
+        return Ok[mt];
+    };
+    mut coll  = 0;
+    mut terr  = 0;
+    mut enc   = 0;
+    mut above = false;
+    over[i = 0 until gids.count[]] {
+        expr p    = m.tile_props[gids.get[i]]?;
+        set coll  = core::imax[coll, num[t, p, "collision", num[t, layer.props, "collision", 0]?]?];
+        set terr  = core::imax[terr, num[t, p, "terrain", num[t, layer.props, "terrain", 0]?]?];
+        set enc   = core::imax[enc, num[t, p, "encounter", num[t, layer.props, "encounter", 0]?]?];
+        set above = above || num[t, p, "above_objects", num[t, layer.props, "above_objects", 0]?]? != 0;
+    };
+    mut render = (k & 15) | ((prio & 3) << 4);
+    if[above] {
+        set render = render | 128;
+    };
+    if[nseg > 1] {
+        mut crops = ivv[];
+        mut diff  = false;
+        over[s = 0 until nseg] {
+            expr cr = t.seg_imgs.get[k * nseg + s].crop[cx * 16, cy * 16, 16, 16].px;
+            if[s > 0 && !core::ivec_eq[cr, crops.get[0]]] {
+                set diff = true;
+            };
+            crops.push[cr];
+        };
+        if[diff] {
+            cell_clip[t, crops, mt];
+            set mt.px = core::ivec_copy[mt.frames.get[0]];
+        };
+    };
+    set mt.attr = coll | (terr << 8) | (enc << 16) | (render << 24);
+    return Ok[mt];
+}
+
+// the (order, frames, ticks) of a cell that changes: its distinct pictures in
+// the order shown, the picture and length of each step, over the shortest
+// repeating part of the period
+func cell_clip[t: TileMap, crops: vector::vector[vector::vector[i64]], mt: Meta] {
+    mut sc = ivv[];
+    mut sl = core::ivec[];
+    over[i = 0 until crops.count[]] {
+        expr cr = crops.get[i];
+        expr ln = t.seg_len.get[i];
+        if[sc.count[] > 0 && core::ivec_eq[sc.get[sc.count[] - 1], cr]] {
+            sl.put[sl.count[] - 1, sl.get[sl.count[] - 1] + ln];
+        } else {
+            sc.push[cr];
+            sl.push[ln];
+        };
+    };
+    expr n   = sc.count[];
+    mut keep = n;
+    over[k = 1 to n] {
+        if[n % k != 0] {
+            continue;
+        };
+        mut same = true;
+        over[i = 0 until n] {
+            if[same && (!core::ivec_eq[sc.get[i], sc.get[i % k]] || sl.get[i] != sl.get[i % k])] {
+                set same = false;
+            };
+        };
+        if[same] {
+            set keep = k;
+            break;
+        };
+    };
+    set mt.anim = true;
+    over[i = 0 until keep] {
+        expr cr = sc.get[i];
+        mut at  = 0 - 1;
+        over[f = 0 until mt.frames.count[]] {
+            if[at < 0 && core::ivec_eq[mt.frames.get[f], cr]] {
+                set at = f;
+            };
+        };
+        if[at < 0] {
+            set at = mt.frames.count[];
+            mt.frames.push[cr];
+        };
+        mt.order.push[at];
+        mt.ticks.push[sl.get[i]];
+    };
+}
+
+func collision_at[t: TileMap, cx: i64, cy: i64] return[i64!_] {
+    mut v     = 0;
+    expr gids = gids_at[t, t.layers.count[], cx, cy];
+    over[i = 0 until gids.count[]] {
+        expr p = t.m.tile_props[gids.get[i]]?;
+        set v  = core::imax[v, num[t, p, "collision", 1]?];
+    };
+    return Ok[core::imin[v, 255]];
+}
+
+func iround[x: f64] return[i64] {
+    return core::pyround[x];
+}
+
+func events[c: ctx::Ctx, t: TileMap] return[i64!_] {
+    expr m = t.m;
+    over[li = 0 until m.layers.count[]] {
+        expr layer = m.layers.get[li];
+        if[!core::eq[layer.kind, "objectgroup"]] {
+            continue;
+        };
+        over[oi = 0 until layer.objects.count[]] {
+            expr o   = layer.objects.get[oi];
+            expr cls = core::cat[[o.cls]]?;
+            mut low  = core::builder[];
+            over[i = 0 until core::slen[cls[..]]] {
+                low.append[core::byte_str[strings::to_lower[cls[i]] as i64]]?;
+            };
+            expr kind = low.as_str[];
+            expr p    = o.props;
+            mut x     = iround[o.x];
+            mut y     = iround[o.y];
+            mut ow    = o.w;
+            mut oh    = o.h;
+            if[o.gid != 0] {
+                set y -= iround[o.h];
+            };
+            if[m.staggered[]] {
+                set y += t.iso_dy;
+            };
+            if[m.isometric[]] {
+                // objects are placed in "tile space": their screen position is the
+                // bounding box of the rotated rectangle
+                expr xs       = [o.x, o.x + o.w, o.x, o.x + o.w];
+                expr ys       = [o.y, o.y, o.y + o.h, o.y + o.h];
+                mut minx: f64 = 0.0;
+                mut maxx: f64 = 0.0;
+                mut miny: f64 = 0.0;
+                mut maxy: f64 = 0.0;
+                over[i = 0 until 4] {
+                    expr tx = xs[i] / (m.th as f64);
+                    expr ty = ys[i] / (m.th as f64);
+                    expr px = (tx - ty) * (m.tw as f64) / 2.0 + ((m.h * m.tw) as f64) / 2.0;
+                    expr py = (tx + ty) * (m.th as f64) / 2.0 + (t.iso_dy as f64);
+                    if[i == 0 || px < minx] {
+                        set minx = px;
+                    };
+                    if[i == 0 || px > maxx] {
+                        set maxx = px;
+                    };
+                    if[i == 0 || py < miny] {
+                        set miny = py;
+                    };
+                    if[i == 0 || py > maxy] {
+                        set maxy = py;
+                    };
+                };
+                set x  = iround[minx];
+                set y  = iround[miny];
+                set ow = maxx - minx;
+                set oh = maxy - miny;
+            };
+            if[core::eq[kind, "warp"]] {
+                t.ev_warp.push[x];
+                t.ev_warp.push[y];
+                t.ev_warp.push[num[t, p, "dest_map", 0]?];
+                t.ev_warp.push[num[t, p, "dest_x", 0]?];
+                t.ev_warp.push[num[t, p, "dest_y", 0]?];
+                t.ev_warp.push[num[t, p, "flags", 0]?];
+            } elif[core::eq[kind, "trigger"]] {
+                t.ev_trigger.push[x];
+                t.ev_trigger.push[y];
+                t.ev_trigger.push[iround[ow]];
+                t.ev_trigger.push[iround[oh]];
+                t.ev_trigger.push[num[t, p, "script", 0]?];
+                t.ev_trigger.push[num[t, p, "flags", 0]?];
+            } elif[core::eq[kind, "object"]] {
+                t.ev_object.push[num[t, p, "id", t.ev_object.count[] / 7]?];
+                t.ev_object.push[x];
+                t.ev_object.push[y];
+                t.ev_object.push[num[t, p, "sprite", 0]?];
+                t.ev_object.push[num[t, p, "script", 0]?];
+                t.ev_object.push[num[t, p, "movement", 0]?];
+                t.ev_object.push[num[t, p, "flags", 0]?];
+            } elif[core::eq[kind, "script"]] {
+                mut kv = 0;
+                if[p.has["kind"]] {
+                    expr v = p.get["kind"];
+                    if[v.kind == tiled::P_STR] {
+                        expr r     = int0[v.s];
+                        mut digits = core::slen[v.s] > 0;
+                        mut i0     = 0;
+                        limit[i0 < core::slen[v.s] && v.s[i0] == 45][i0 += 1] {};
+                        if[i0 >= core::slen[v.s]] {
+                            set digits = false;
+                        };
+                        over[i = i0 until core::slen[v.s]] {
+                            if[!strings::is_digit[v.s[i]]] {
+                                set digits = false;
+                            };
+                        };
+                        if[digits] {
+                            set kv = r.v;
+                        } else {
+                            mut lk = core::builder[];
+                            over[i = 0 until core::slen[v.s]] {
+                                lk.append[core::byte_str[strings::to_lower[v.s[i]] as i64]]?;
+                            };
+                            expr names = ["load", "frame", "warp", "trigger", "talk"];
+                            mut found  = 0 - 1;
+                            over[i = 0 until 5] {
+                                if[core::eq[lk.as_str[], names[i]]] {
+                                    set found = i;
+                                };
+                            };
+                            if[found < 0] {
+                                core::fail[core::cat[[
+                                    "map ",
+                                    t.r.name,
+                                    ": script kind ",
+                                    core::repr[v.s]?[..],
+                                    " (use load, frame, warp, trigger, talk)",
+                                ]]?[..]];
+                                return Err[core::failed[]];
+                            };
+                            set kv = found;
+                        };
+                    } elif[v.kind == tiled::P_FLOAT] {
+                        set kv = v.f as[truncate, i64];
+                    } else {
+                        set kv = v.i;
+                    };
+                };
+                t.ev_script.push[kv];
+                t.ev_script.push[num[t, p, "script", 0]?];
+            } elif[core::slen[kind] > 0] {
+                ctx::warn[
+                    c,
+                    core::cat[[
+                        "map ",
+                        t.r.name,
+                        ": object ",
+                        core::repr[o.name]?[..],
+                        " has unknown class ",
+                        core::repr[o.cls]?[..],
+                        " (use warp, trigger, object or script)",
+                    ]]?[..],
+                ]?;
+            };
+        };
+    };
+    return Ok[0];
+}
+
+export func build[c: ctx::Ctx, t: TileMap] return[i64!_] {
+    mut ts  = gfx::tileset_new[ctx::sbool[c.d, t.r.spec, "flips", true]]?;
+    mut per = 1;
+    if[t.r.bpp == 8] {
+        set per = 2;
+    };
+    expr nm      = t.meta.count[];
+    mut ents     = core::ivec_n[nm * 8, 0]; // per quad: tile | flips, bank
+    mut animated = core::ivec[];
+    over[mid = 0 until nm] {
+        if[t.meta.get[mid].anim] {
+            animated.push[mid];
+            continue;
+        };
+        over[qi = 0 until 4] {
+            expr k  = mid * 4 + qi;
+            expr sb = ctx::slots_for[c, t.r, 0, t.r.bpp, t.quad_keys.get[k]]?;
+            expr ix = gfx::index_tile[t.quad_frames.get[k].get[0], sb.m]?;
+            ents.put[k * 2, ts.add[ix[..], sb.bank]?];
+            ents.put[k * 2 + 1, sb.bank];
+        };
+    };
+    // animated metatiles: four private consecutive tiles whose graphics are replaced frame by frame
+    over[ai = 0 until animated.count[]] {
+        expr mid  = animated.get[ai];
+        expr mt   = t.meta.get[mid];
+        mut first = 0 - 1;
+        mut perf  = vector::vector_new[vector::vector[str]][heap::default_allocator[]];
+        over[qi = 0 until 4] {
+            expr k      = mid * 4 + qi;
+            expr sb     = ctx::slots_for[c, t.r, 0, t.r.bpp, t.quad_keys.get[k]]?;
+            expr frames = t.quad_frames.get[k];
+            expr ix0    = gfx::index_tile[frames.get[0], sb.m]?;
+            expr tid    = ts.add_unique[ix0[..], sb.bank]?;
+            if[first < 0] {
+                set first = tid;
+            };
+            ents.put[k * 2, tid];
+            ents.put[k * 2 + 1, sb.bank];
+            mut tb = vector::vector_new[str][heap::default_allocator[]];
+            over[f = 0 until frames.count[]] {
+                expr ix = gfx::index_tile[frames.get[f], sb.m]?;
+                tb.push[gfx::tile_bytes[ix[..], t.r.bpp]?];
+            };
+            perf.push[tb];
+        };
+        expr nframes = mt.frames.count[];
+        mut data     = core::builder[];
+        over[f = 0 until nframes] {
+            over[qi = 0 until 4] {
+                data.append[perf.get[qi].get[f]]?;
+            };
+        };
+        mut w   = core::ivec[];
+        mut sum = 0;
+        over[i = 0 until mt.ticks.count[]] {
+            set sum += mt.ticks.get[i];
+        };
+        w.push[mt.ticks.count[] | (1 << 16)];
+        w.push[sum];
+        over[i = 0 until mt.order.count[]] {
+            w.push[mt.order.get[i] | (mt.ticks.get[i] << 16)];
+        };
+        expr n  = t.anims.count[] / 5;
+        expr db = ctx::res_blob_mode[c, t.r, core::cat[[t.r.name, "_anim", n, "_frames"]]?[..], data.as_str[], "none"]?;
+        expr cb = ctx::res_blob_mode[
+            c,
+            t.r,
+            core::cat[[t.r.name, "_anim", n, "_clip"]]?[..],
+            gfx::pack_u32[w]?[..],
+            "none",
+        ]?;
+        t.anims.push[first];
+        t.anims.push[nframes];
+        t.anims.push[128 * per];
+        t.anims.push[db];
+        t.anims.push[cb];
+    };
+    set t.ntiles     = ts.count[];
+    expr slots_n     = ts.count[] * per;
+    set t.tile_slots = slots_n;
+    if[ts.count[] > 1024] {
+        core::fail[core::cat[["map ", t.r.name, " needs ", ts.count[], " tiles; a character block takes 1024"]]?[..]];
+        return Err[core::failed[]];
+    };
+    set t.dynamic = ctx::sbool[c.d, t.r.spec, "dynamic", false];
+    mut w         = 32;
+    mut h         = 32;
+    if[t.wmt * 16 > 256] {
+        set w = 64;
+    };
+    if[t.hmt * 16 > 256] {
+        set h = 64;
+    };
+    set t.size_code = 0;
+    if[w == 64] {
+        set t.size_code += 1;
+    };
+    if[h == 64] {
+        set t.size_code += 2;
+    };
+    set t.map_slots = 64 * (w / 32) * (h / 32);
+    set t.sblocks   = core::ivec[];
+    if[t.dynamic] {
+        set t.start      = 0;
+        set t.char_block = 0;
+        set t.sblocks    = core::ivec_n[t.layers.count[], 0];
+    } else {
+        // map::load copies the tileset to the start of its character block
+        mut fits = 0;
+        if[ts.count[] <= 1024] {
+            set fits = 1;
+        };
+        set t.start      = c.bgmem.alloc[slots_n, t.r.name, 512, 0, gfx::ACCEPT_ALWAYS, fits, 0]?;
+        set t.char_block = t.start / 512;
+        over[i = 0 until t.layers.count[]] {
+            expr owner = core::cat[[t.r.name, " layer ", i]]?;
+            t.sblocks.push[c.bgmem.alloc[t.map_slots, owner[..], 64, 0, 0, 0, 0]? / 64];
+        };
+    };
+    mut meta = core::ivec[];
+    over[k = 0 until nm * 4] {
+        expr e = ents.get[k * 2];
+        meta.push[gfx::entry[e & 1048575, (e >> 20) & 1, (e >> 21) & 1, ents.get[k * 2 + 1]]?];
+    };
+    mut attrs = core::ivec[];
+    over[i = 0 until nm] {
+        attrs.push[t.meta.get[i].attr];
+    };
+    set t.gfx = ctx::res_blob[c, t.r, core::cat[[t.r.name, "_tiles"]]?[..], ts.bytes[t.r.bpp]?[..]]?;
+    set t.meta_blob = ctx::res_blob_mode[
+        c,
+        t.r,
+        core::cat[[t.r.name, "_metatiles"]]?[..],
+        gfx::pack_u16[meta]?[..],
+        "none",
+    ]?;
+    set t.attr_blob = ctx::res_blob_mode[
+        c,
+        t.r,
+        core::cat[[t.r.name, "_attributes"]]?[..],
+        gfx::pack_u32[attrs]?[..],
+        "none",
+    ]?;
+    mut gmode = "none";
+    expr gv   = ctx::sget[c.d, t.r.spec, "grid_compress"];
+    if[gv >= 0 && c.d.kind[gv] == 4] {
+        set gmode = c.d.text_of[gv];
+    };
+    over[i = 0 until t.grids.count[]] {
+        expr label = core::cat[[t.r.name, "_layer", i]]?;
+        t.grid_blobs.push[ctx::res_blob_mode[c, t.r, label[..], gfx::pack_u16[t.grids.get[i]]?[..], gmode]?];
+    };
+    // a compressed grid is unpacked into EWRAM when the map is opened
+    over[i = 0 until t.grid_blobs.count[]] {
+        expr gb = c.blobs.get[t.grid_blobs.get[i]];
+        if[gb.method == compress::NONE] {
+            t.grid_addr.push[0 - 1];
+        } else {
+            expr owner = core::cat[[t.r.name, " layer ", i]]?;
+            expr at    = c.ewram.alloc[(core::slen[gb.raw] + 3) / 4, owner[..], 1, 0, 0, 0, 0]?;
+            t.grid_addr.push[c.ewram_start + at * 4];
+        };
+    };
+    // with a dynamic palette the metatile table is copied to EWRAM and its banks rewritten
+    set t.meta_ewram = 0 - 1;
+    if[t.r.dpal && t.r.bpp == 4] {
+        expr owner       = core::cat[[t.r.name, " metatiles"]]?;
+        expr mb          = c.blobs.get[t.meta_blob];
+        expr at          = c.ewram.alloc[(core::slen[mb.raw] + 3) / 4, owner[..], 1, 0, 0, 0, 0]?;
+        set t.meta_ewram = c.ewram_start + at * 4;
+    };
+    mut bl = core::ivec[];
+    bl.push[t.gfx];
+    bl.push[t.meta_blob];
+    bl.push[t.attr_blob];
+    over[i = 0 until t.grid_blobs.count[]] {
+        bl.push[t.grid_blobs.get[i]];
+    };
+    mut a = 0;
+    limit[a < t.anims.count[]][a += 5] {
+        bl.push[t.anims.get[a + 3]];
+        bl.push[t.anims.get[a + 4]];
+    };
+    set t.r.blobs = bl;
+    ctx::finish_dpal[c, t.r]?;
+    return Ok[0];
+}
+
+func ev_count[v: vector::vector[i64], per: i64] return[i64] {
+    return v.count[] / per;
+}
+
+export func sigma[c: ctx::Ctx, t: TileMap, L: text::builder] return[i64!_] {
+    expr N        = t.r.big;
+    expr n        = t.r.name;
+    expr m        = t.m;
+    expr nl       = t.layers.count[];
+    expr dyn      = t.dynamic;
+    expr dpal     = t.r.dpal;
+    expr ret_bool = dyn || dpal;
+    mut extra     = core::builder[];
+    if[!core::eq[m.orientation, "orthogonal"]] {
+        core::put[extra, [", ", m.orientation]]?;
+    };
+    if[t.anims.count[] > 0] {
+        core::put[extra, [", ", t.anims.count[] / 5, " animated"]]?;
+    };
+    core::line[
+        L,
+        [f"// map {n}: {t.wmt}x{t.hmt} metatiles ({t.wmt * 16}x{t.hmt * 16} pixels), {nl} layer(s), {t.meta.count[]} metatiles, {t.ntiles} tiles{extra.as_str[]}"],
+    ]?;
+    core::line[L, [f"const {N}_WIDTH: u32 = {t.wmt};      // metatiles"]]?;
+    core::line[L, [f"const {N}_HEIGHT: u32 = {t.hmt};"]]?;
+    core::line[L, [f"const {N}_LAYERS: u32 = {nl};"]]?;
+    core::line[L, [f"const {N}_METATILES: u32 = {t.meta.count[]};"]]?;
+    if[dyn] {
+        core::line[L, [f"const {N}_TILE_SLOTS: u32 = {t.tile_slots};"]]?;
+        core::line[L, [f"const {N}_MAP_SLOTS: u32 = {t.map_slots};"]]?;
+        core::line[L, [f"mut {n}_char_block: u32;      // set by {n}_open[]"]]?;
+    } else {
+        core::line[L, [f"const {N}_CHAR_BLOCK: u32 = {t.char_block};"]]?;
+    };
+    mut mask = 0;
+    over[k = 0 until nl] {
+        set mask = mask | (1 << (nl - 1 - k));
+        core::line[L, [f"const {N}_LAYER{k}_BG: u32 = {nl - 1 - k};"]]?;
+    };
+    core::line[L, [f"const {N}_BG_MASK: u16 = {mask};   // for video::mode0"]]?;
+    if[m.isometric[]] {
+        core::line[L, [f"const {N}_TILE_W: i32 = {m.tw};        // isometric: the diamond's size"]]?;
+        core::line[L, [f"const {N}_TILE_H: i32 = {m.th};"]]?;
+        core::line[L, [f"const {N}_TILES_W: i32 = {m.w};       // the map in isometric tiles"]]?;
+        core::line[L, [f"const {N}_TILES_H: i32 = {m.h};"]]?;
+        core::line[L, [f"const {N}_ISO_TOP: i32 = {t.iso_dy};       // pixels tall tiles reach above the grid"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// pixel position of the top vertex of isometric tile (tx, ty), and the tile under a pixel"]]?;
+        core::line[L, [f"func {n}_iso_x[tx: i32, ty: i32] return[i32] {{"]]?;
+        core::line[L, [f"    return map::iso_top_x[tx, ty, {N}_TILE_W, {N}_TILES_H];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [f"func {n}_iso_y[tx: i32, ty: i32] return[i32] {{"]]?;
+        core::line[L, [f"    return map::iso_top_y[tx, ty, {N}_TILE_H, {N}_ISO_TOP];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [f"func {n}_iso_tile_x[px: i32, py: i32] return[i32] {{"]]?;
+        core::line[L, [f"    return map::iso_tile_x[px, py, {N}_TILE_W, {N}_TILE_H, {N}_TILES_H, {N}_ISO_TOP];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [f"func {n}_iso_tile_y[px: i32, py: i32] return[i32] {{"]]?;
+        core::line[L, [f"    return map::iso_tile_y[px, py, {N}_TILE_W, {N}_TILE_H, {N}_TILES_H, {N}_ISO_TOP];"]]?;
+        core::line[L, ["}"]]?;
+    };
+    if[m.staggered[]] {
+        mut side = 0;
+        if[core::eq[m.orientation, "hexagonal"]] {
+            set side = m.hexside;
+        };
+        mut ax = "false";
+        if[core::eq[m.staggeraxis, "x"]] {
+            set ax = "true";
+        };
+        mut od = "false";
+        if[core::eq[m.staggerindex, "odd"]] {
+            set od = "true";
+        };
+        core::line[L, [f"const {N}_TILE_W: i32 = {m.tw};        // the cell of one tile"]]?;
+        core::line[L, [f"const {N}_TILE_H: i32 = {m.th};"]]?;
+        core::line[L, [f"const {N}_TILES_W: i32 = {m.w};       // the map in tiles"]]?;
+        core::line[L, [f"const {N}_TILES_H: i32 = {m.h};"]]?;
+        core::line[L, [f"const {N}_SIDE: i32 = {side};          // hexagon side length (0: staggered diamonds)"]]?;
+        core::line[L, [f"const {N}_TOP: i32 = {t.iso_dy};           // pixels tall tiles reach above the grid"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// the top-left of tile (tx, ty)'s cell in the map picture, and the tile under a pixel"]]?;
+        core::line[L, [f"func {n}_tile_x[tx: i32, ty: i32] return[i32] {{"]]?;
+        core::line[L, [f"    return map::stagger_box_x[tx, ty, {N}_TILE_W, {N}_SIDE, {ax}, {od}];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [f"func {n}_tile_y[tx: i32, ty: i32] return[i32] {{"]]?;
+        core::line[L, [f"    return map::stagger_box_y[tx, ty, {N}_TILE_H, {N}_SIDE, {ax}, {od}, {N}_TOP];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [f"func {n}_tile_at_x[px: i32, py: i32] return[i32] {{"]]?;
+        core::line[
+            L,
+            [f"    return map::stagger_tile[px, py, {N}_TILE_W, {N}_TILE_H, {N}_SIDE, {ax}, {od}, {N}_TOP, false];"],
+        ]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [f"func {n}_tile_at_y[px: i32, py: i32] return[i32] {{"]]?;
+        core::line[
+            L,
+            [f"    return map::stagger_tile[px, py, {N}_TILE_W, {N}_TILE_H, {N}_SIDE, {ax}, {od}, {N}_TOP, true];"],
+        ]?;
+        core::line[L, ["}"]]?;
+    };
+    core::line[L, [""]]?;
+    if[dpal] {
+        ctx::dpal_sigma[c, t.r, false, L]?;
+    };
+    core::line[L, [f"mut {n}_layers: array[map::map_layer, {nl}];"]]?;
+    if[t.anims.count[] > 0] {
+        core::line[L, [f"mut {n}_anim_last: array[u32, {t.anims.count[] / 5}];"]]?;
+    };
+    expr kinds = ["warp", "trigger", "object", "script"];
+    expr types = ["warp", "trigger_event", "object_event", "map_script"];
+    expr sizes = [6, 6, 7, 2];
+    over[i = 0 until 4] {
+        expr v = ev_list[t, i];
+        if[v.count[] > 0] {
+            core::line[L, [f"mut {n}_{kinds[i]}s: array[map::{types[i]}, {v.count[] / sizes[i]}];"]]?;
+        };
+    };
+    core::line[L, [f"mut {n}_map: map::game_map;"]]?;
+    core::line[L, [""]]?;
+    if[ret_bool] {
+        mut also = "";
+        if[dpal] {
+            set also = " or palette banks";
+        };
+        core::line[
+            L,
+            [f"// build the map value in {n}_map (false if there is no room: video memory{also}); call map::load[...] on it to program the backgrounds"],
+        ]?;
+        core::line[L, [f"func {n}_open[] return[bool] {{"]]?;
+    } else {
+        core::line[L, ["// build the map value; call map::load[...] on it to program the backgrounds"]]?;
+        core::line[L, [f"func {n}_open[] return[map::game_map] {{"]]?;
+    };
+    if[dpal] {
+        core::line[L, [f"    if[{n}_pal_load[] == false] {{"]]?;
+        core::line[L, ["        return false;"]]?;
+        core::line[L, ["    };"]]?;
+    };
+    mut sbs = vector::vector_new[str][heap::default_allocator[]];
+    mut cb  = core::builder[];
+    if[dyn] {
+        core::line[L, [f"    expr t: i32 = vram::alloc_bg[{N}_TILE_SLOTS, 512];"]]?;
+        core::line[L, ["    if[t < 0] {"]]?;
+        if[dpal] {
+            core::line[L, [f"        {n}_pal_free[];"]]?;
+        };
+        core::line[L, ["        return false;"]]?;
+        core::line[L, ["    };"]]?;
+        core::line[L, [f"    set {n}_char_block = (t as u32) / 512;"]]?;
+        over[k = 0 until nl] {
+            core::line[L, [f"    expr s{k}: i32 = vram::alloc_bg[{N}_MAP_SLOTS, 64];"]]?;
+            core::line[L, [f"    if[s{k} < 0] {{"]]?;
+            core::line[L, [f"        vram::free_bg[t as u32, {N}_TILE_SLOTS];"]]?;
+            over[j = 0 until k] {
+                core::line[L, [f"        vram::free_bg[(s{j} as u32), {N}_MAP_SLOTS];"]]?;
+            };
+            if[dpal] {
+                core::line[L, [f"        {n}_pal_free[];"]]?;
+            };
+            core::line[L, ["        return false;"]]?;
+            core::line[L, ["    };"]]?;
+            sbs.push[core::cat[["(s", k, " as u32) / 64"]]?];
+        };
+        core::put[cb, [n, "_char_block"]]?;
+    } else {
+        over[k = 0 until nl] {
+            sbs.push[core::cat[[t.sblocks.get[k]]]?];
+        };
+        core::put[cb, [t.char_block]]?;
+    };
+    mut vram_gfx = core::cat[[t.start * 32]]?;
+    if[dyn] {
+        set vram_gfx = core::cat[[n, "_char_block * 16384"]]?;
+    };
+    expr dpal8 = dpal && t.r.bpp == 8;
+    expr g     = c.blobs.get[t.gfx];
+    mut gaddr  = core::builder[];
+    if[g.method != 0 || dyn || dpal8] {
+        core::line[L, [f"    packed::unpack[{g.off}, {g.method}, {core::slen[g.raw]}, regs::VRAM + {vram_gfx[..]}];"]]?;
+        if[dpal8] {
+            core::line[
+                L,
+                [f"    packed::remap_pixels8[regs::VRAM + {vram_gfx[..]}, {core::slen[g.raw]}, {n}_pal_table[]];"],
+            ]?;
+        };
+        core::put[gaddr, ["regs::VRAM + ", vram_gfx[..]]]?;
+    } else {
+        core::put[gaddr, ["packed::blob[] + ", g.off]]?;
+    };
+    expr mb   = c.blobs.get[t.meta_blob];
+    mut maddr = core::builder[];
+    if[dpal && t.r.bpp == 4] {
+        core::line[L, [f"    packed::copy[{mb.off}, {core::slen[mb.raw]}, {t.meta_ewram}];"]]?;
+        core::line[L, [f"    packed::remap_banks[{t.meta_ewram}, {core::slen[mb.raw] / 2}, {n}_pal_table[]];"]]?;
+        core::put[maddr, [t.meta_ewram]]?;
+    } else {
+        core::put[maddr, ["packed::blob[] + ", mb.off]]?;
+    };
+    core::line[
+        L,
+        [f"    expr ts: tileset::tileset = tileset::tileset_new[{gaddr.as_str[]}, {t.ntiles}, {maddr.as_str[]}, {t.meta.count[]}, packed::blob[] + {c.blobs.get[t.attr_blob].off}];"],
+    ]?;
+    mut bppk = "tile::BPP_4";
+    if[t.r.bpp == 8] {
+        set bppk = "tile::BPP_8";
+    };
+    over[k = 0 until nl] {
+        expr gb = c.blobs.get[t.grid_blobs.get[k]];
+        mut ga  = core::builder[];
+        if[t.grid_addr.get[k] < 0] {
+            core::put[ga, ["packed::blob[] + ", gb.off]]?;
+        } else {
+            core::line[
+                L,
+                [f"    packed::unpack[{gb.off}, {gb.method}, {core::slen[gb.raw]}, {t.grid_addr.get[k]}];   // layer {k}'s grid, into EWRAM"],
+            ]?;
+            core::put[ga, [t.grid_addr.get[k]]]?;
+        };
+        core::line[
+            L,
+            [f"    set {n}_layers[{k}] = map::layer_new[{nl - 1 - k}, {nl - 1 - k}, {cb.as_str[]}, {sbs.get[k]}, {t.size_code}, {bppk}, ts, {ga.as_str[]}];"],
+        ]?;
+    };
+    over[i = 0 until t.anims.count[] / 5] {
+        core::line[L, [f"    set {n}_anim_last[{i}] = 0;"]]?;
+    };
+    core::line[L, ["    @unsafe {"]]?;
+    core::line[
+        L,
+        [f"        set {n}_map = map::map_new[{N}_WIDTH, {N}_HEIGHT, {N}_LAYERS, bitcast[addr[{n}_layers[0]], u32]];"],
+    ]?;
+    core::line[L, ["    };"]]?;
+    expr ctors = ["warp_new", "trigger_new", "object_new", "script_new"];
+    expr withs = ["with_warps", "with_triggers", "with_objects", "with_scripts"];
+    over[i = 0 until 4] {
+        expr v = ev_list[t, i];
+        if[v.count[] == 0] {
+            continue;
+        };
+        expr per = sizes[i];
+        over[e = 0 until v.count[] / per] {
+            mut args = core::builder[];
+            over[j = 0 until per] {
+                if[j > 0] {
+                    args.append[", "]?;
+                };
+                core::put[args, [v.get[e * per + j]]]?;
+            };
+            core::line[L, [f"    set {n}_{kinds[i]}s[{e}] = map::{ctors[i]}[{args.as_str[]}];"]]?;
+        };
+        core::line[L, ["    @unsafe {"]]?;
+        core::line[
+            L,
+            [f"        set {n}_map = map::{withs[i]}[{n}_map, bitcast[addr[{n}_{kinds[i]}s[0]], u32], {v.count[] / per}];"],
+        ]?;
+        core::line[L, ["    };"]]?;
+    };
+    if[ret_bool] {
+        core::line[L, ["    return true;"]]?;
+    } else {
+        core::line[L, [f"    return {n}_map;"]]?;
+    };
+    core::line[L, ["}"]]?;
+    core::line[L, [""]]?;
+    if[dyn || dpal] {
+        core::line[L, [f"// give back what {n}_open[] took"]]?;
+        core::line[L, [f"func {n}_close[] {{"]]?;
+        if[dyn] {
+            core::line[L, [f"    vram::free_bg[{n}_char_block * 512, {N}_TILE_SLOTS];"]]?;
+            over[k = 0 until nl] {
+                core::line[L, [f"    vram::free_bg[{n}_layers[{k}].screen_block * 64, {N}_MAP_SLOTS];"]]?;
+            };
+        };
+        if[dpal] {
+            core::line[L, [f"    {n}_pal_free[];"]]?;
+        };
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    };
+    if[t.anims.count[] > 0] {
+        core::line[
+            L,
+            ["// Animated tiles: call once per frame in the vertical blank with a tick counter (frames since"],
+        ]?;
+        core::line[
+            L,
+            ["// the start); the tiles that change copy their next frame into VRAM. Safe to call every frame."],
+        ]?;
+        core::line[L, [f"func {n}_animate[ticks: u32] {{"]]?;
+        mut vb = core::cat[["regs::VRAM + ", t.char_block * 16384]]?;
+        if[dyn] {
+            set vb = core::cat[["regs::VRAM + ", n, "_char_block * 16384"]]?;
+        };
+        mut tsz = 32;
+        if[t.r.bpp == 8] {
+            set tsz = 64;
+        };
+        over[i = 0 until t.anims.count[] / 5] {
+            expr first = t.anims.get[i * 5];
+            expr bytes = t.anims.get[i * 5 + 2];
+            expr data  = c.blobs.get[t.anims.get[i * 5 + 3]].off;
+            expr clip  = c.blobs.get[t.anims.get[i * 5 + 4]].off;
+            core::line[L, [f"    expr f{i}: u32 = packed::anim_tile[{clip}, ticks];"]]?;
+            core::line[L, [f"    if[f{i} != {n}_anim_last[{i}]] {{"]]?;
+            core::line[L, [f"        set {n}_anim_last[{i}] = f{i};"]]?;
+            core::line[L, [f"        packed::copy[{data} + f{i} * {bytes}, {bytes}, {vb[..]} + {first * tsz}];"]]?;
+            core::line[L, ["    };"]]?;
+        };
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    };
+    return Ok[0];
+}
+
+func ev_list[t: TileMap, i: i64] return[vector::vector[i64]] {
+    if[i == 0] {
+        return t.ev_warp;
+    };
+    if[i == 1] {
+        return t.ev_trigger;
+    };
+    if[i == 2] {
+        return t.ev_object;
+    };
+    return t.ev_script;
+}
+
+export func info[c: ctx::Ctx, t: TileMap, d: document::document, o: i64] return[i64!_] {
+    json::put_int[d, o, "width_metatiles", t.wmt]?;
+    json::put_int[d, o, "height_metatiles", t.hmt]?;
+    expr la = json::put_arr[d, o, "layers"]?;
+    over[k = 0 until t.layers.count[]] {
+        json::push_str[d, la, layer_of[t, k].name]?;
+    };
+    json::put_int[d, o, "metatiles", t.meta.count[]]?;
+    json::put_int[d, o, "tiles", t.ntiles]?;
+    json::put_int[d, o, "bpp", t.r.bpp]?;
+    json::put_int[d, o, "char_block", t.char_block]?;
+    json::put_ints[d, o, "screen_blocks", t.sblocks]?;
+    json::put_str[d, o, "bg_size", bg::size_name[t.size_code]]?;
+    json::put_str[d, o, "orientation", t.m.orientation]?;
+    json::put_int[d, o, "animated_tiles", t.anims.count[] / 5]?;
+    json::put_bool[d, o, "dynamic", t.dynamic]?;
+    json::put_bool[d, o, "dynamic_palette", t.r.dpal]?;
+    expr ev = json::put_obj[d, o, "events"]?;
+    json::put_int[d, ev, "warp", t.ev_warp.count[] / 6]?;
+    json::put_int[d, ev, "trigger", t.ev_trigger.count[] / 6]?;
+    json::put_int[d, ev, "object", t.ev_object.count[] / 7]?;
+    json::put_int[d, ev, "script", t.ev_script.count[] / 2]?;
+    return Ok[0];
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>name</key>
+	<string>Sigma</string>
+	<key>uuid</key>
+	<string>6E4C9A3B-6F2E-4D19-9E2A-7B1D3C5A8F04</string>
+	<key>description</key>
+	<string>Sigma syntax highlighting for JetBrains IDEs</string>
+	<key>mainMenu</key>
+	<dict>
+		<key>items</key>
+		<array>
+			<string>9B3E1D72-4C8A-4E61-8F0D-2A6C5B7E9D31</string>
+		</array>
+	</dict>
+	<key>ordering</key>
+	<array>
+		<string>9B3E1D72-4C8A-4E61-8F0D-2A6C5B7E9D31</string>
+	</array>
+	<key>uuids</key>
+	<array>
+		<string>9B3E1D72-4C8A-4E61-8F0D-2A6C5B7E9D31</string>
+	</array>
+</dict>
+</plist>

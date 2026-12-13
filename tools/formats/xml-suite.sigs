@@ -1,0 +1,177 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/formats/xml-suite.sigs [-v] — run build/fmtcheck xml over the W3C XML
+ * conformance suite (build/external/formats/xmlconf, xmlts20130923).
+ *
+ * A non-validating XML 1.0 (5th edition) processor must accept every "valid"
+ * and "invalid" case and reject every "not-wf" case. Skipped and counted:
+ * XML 1.1 and Namespaces cases (not namespace-aware), cases limited to
+ * earlier editions, "error" cases, not-wf cases whose error may sit in an
+ * external entity (never loaded), and documents not in UTF-8. -v lists
+ * failures. Exit 1 on any failure.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[std::fs::path as fpath];
+
+const ROOT: str = "build/external/formats/xmlconf";
+
+// the attributes of a tag's text: name -> value
+func attrs[s: str, into: script::table, re: regex::regex, m: regex::captures] return[i64!_] {
+    mut at = 0;
+    limit[re.search[s, at, m]] {
+        set at = m.next[];
+        mut v = re.group[s, m, 2];
+        if[m.start[2] < 0] {
+            set v = re.group[s, m, 3];
+        };
+        into.put[re.group[s, m, 1], v]?;
+    };
+    return Ok[0];
+}
+
+// is the document UTF-8 (or ASCII): no UTF-16 BOM, and any declared
+// encoding one of those
+func utf8_ok[path: str, re: regex::regex, m: regex::captures] return[bool!_] {
+    expr data = script::read[path]?;
+    expr d    = data[..];
+    if[strings::len[d] >= 2 && ((d[0] == 255 && d[1] == 254) || (d[0] == 254 && d[1] == 255))] {
+        return Ok[false];
+    };
+    if[re.search[d, 0, m] && m.start[0] == 0] {
+        mut enc = text::builder_new[heap::default_allocator[]];
+        expr e       = re.group[d, m, 2];
+        over[i = 0 until strings::len[e]] {
+            expr c = strings::to_lower[e[i]];
+            enc.append[d[0 until 0] as str]?;
+            if[c == e[i]] {
+                enc.append[e[i until i + 1] as str]?;
+            } else {
+                enc.append[["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"][(e[i] as i64) - 65]]?;
+            };
+        };
+        expr el = enc.to_owned[]?;
+        expr ok = strings::equal[el[..], "utf-8"] || strings::equal[el[..], "utf8"] || strings::equal[el[..], "us-ascii"] || strings::equal[el[..], "ascii"];
+        return Ok[ok];
+    };
+    return Ok[true];
+}
+
+func ok_rec[r: str] return[bool] {
+    return strings::equal[r, "XML1.0"] || strings::equal[r, "XML1.0-errata2e"] || strings::equal[r, "XML1.0-errata3e"] || strings::equal[r, "XML1.0-errata4e"] || strings::equal[r, "XML1.0-5e"];
+}
+
+expr verbose = script::arg_count[] > 0 && strings::equal[script::arg[0], "-v"];
+mut bin: str = script::env["FMTCHECK"];
+if[strings::len[bin] == 0] {
+    set bin = "build/fmtcheck";
+};
+mut are  = regex::compile["([\\w:]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", 0]?;
+mut ere  = regex::compile["^(\\xef\\xbb\\xbf)?<\\?xml[^>]*encoding\\s*=\\s*[\"']([^\"']+)", 0]?;
+mut cre  = regex::compile["<!ENTITY\\s+\\S+\\s+SYSTEM\\s+\"([^\"]+)\"", 0]?;
+mut bre  = regex::compile["<TESTCASES[^>]*xml:base=\"([^\"]*)\"", 0]?;
+mut tre  = regex::compile["<TEST\\s([^>]*)>", 0]?;
+mut m    = regex::captures_new[];
+mut m2   = regex::captures_new[];
+mut pass = 0;
+mut fail = 0;
+mut skip = 0;
+mut enc  = 0;
+mut fails = text::builder_new[heap::default_allocator[]];
+expr top      = script::read["build/external/formats/xmlconf/xmlconf.xml"]?;
+mut ci   = 0;
+limit[cre.search[top[..], ci, m]] {
+    set ci   = m.next[];
+    expr cat = script::join[ROOT, cre.group[top[..], m, 1]]?;
+    if[!script::exists[cat[..]]] {
+        continue;
+    };
+    expr tx       = script::read[cat[..]]?;
+    expr t        = tx[..];
+    mut base = text::concat[script::dirname[cat[..]], ""]?;
+    if[bre.search[t, 0, m2]] {
+        set base = script::join[base[..], bre.group[t, m2, 1]]?;
+    };
+    mut ti = 0;
+    limit[tre.search[t, ti, m2]] {
+        set ti      = m2.next[];
+        mut a  = script::table_new[];
+        mut am = regex::captures_new[];
+        attrs[tre.group[t, m2, 1], a, are, am]?;
+        expr typ = a.get["TYPE"];
+        mut version: str = "1.0";
+        if[a.has["VERSION"]] {
+            set version = a.get["VERSION"];
+        };
+        mut rec: str = "XML1.0";
+        if[a.has["RECOMMENDATION"]] {
+            set rec = a.get["RECOMMENDATION"];
+        };
+        mut edition_bad = false;
+        if[a.has["EDITION"]] {
+            set edition_bad = true;
+            expr ed = a.get["EDITION"];
+            over[k = 0 until script::ws_count[ed]] {
+                if[strings::equal[script::ws_field[ed, k], "5"]] {
+                    set edition_bad = false;
+                };
+            };
+        };
+        mut ents: str = "none";
+        if[a.has["ENTITIES"]] {
+            set ents = a.get["ENTITIES"];
+        };
+        if[(!strings::equal[version, "1.0"] && !strings::contains[version, "1.0"]) || !ok_rec[rec] || edition_bad
+            || strings::equal[typ, "error"] || (strings::equal[typ, "not-wf"] && !strings::equal[ents, "none"])] {
+            set skip += 1;
+            continue;
+        };
+        expr joined = script::join[base[..], a.get["URI"]]?;
+        expr path   = fpath::normalize[joined[..]]?;
+        if[!script::exists[path[..]]] {
+            set skip += 1;
+            continue;
+        };
+        if[!utf8_ok[path[..], ere, am]?] {
+            set enc += 1;
+            continue;
+        };
+        mut c = cmd::new[];
+        c.args_from[["timeout", "10", bin, "xml", path[..]]];
+        c.stderr["/dev/null"];
+        expr out    = c.output_any[]?;
+        mut rc = c.exit_code[];
+        if[rc == 124] {
+            set rc = 3;
+        };
+        mut ok = rc == 0;
+        if[strings::equal[typ, "not-wf"]] {
+            set ok = rc == 1;
+        };
+        if[ok] {
+            set pass += 1;
+        } else {
+            set fail += 1;
+            mut what: str = "accepted";
+            if[rc != 0] {
+                set what = strings::trim[out[..]];
+            };
+            expr l = text::join[["FAIL ", typ, " ", a.get["ID"], " ", path[..], ": ", what, "\n"], ""]?;
+            fails.append[l[..]]?;
+        };
+    };
+};
+if[verbose] {
+    expr ft = fails.to_owned[]?;
+    io::print[ft[..]];
+};
+io::print[f"xml: {pass} passed, {fail} failed; skipped {skip} (1.1/namespaces/edition/external/error) + {enc} non-UTF-8\n"];
+if[fail > 0] {
+    return 1;
+};

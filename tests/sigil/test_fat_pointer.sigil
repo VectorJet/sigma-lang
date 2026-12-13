@@ -1,0 +1,103 @@
+// Fat pointers (book 29.1.2, 32.5 item 3): a container pointer is the pair
+// { address, length }, passed and returned by value as one 16-byte
+// aggregate, which every target's ABI carries in two integer registers
+// (rdi:rsi / x0:x1 / a0:a1). Store-op instance passing (32.5 item 4) is an
+// explicit first argument (@Counter here). Exit 29 + 2 = 31.
+type @Slice = { ptr(i64), i64 };
+type @Counter = { i64 };
+
+// sum of a slice, with a frontend-style index check before each access
+func i64 @sum(@Slice %s) {
+@entry:
+    %pf = field ptr(@Slice) %s, i32 0
+    %base = load ptr(i64), ptr(ptr(i64)) %pf
+    %lf = field ptr(@Slice) %s, i32 1
+    %len = load i64, ptr(i64) %lf
+    chk bounds ptr(i64) %base, i64 %len
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @body %i1
+    %acc = phi i64 @entry 0, @body %acc1
+    %more = cslt i64 %i, %len
+    jnz %more, @check, @done
+@check:
+    %oob = cuge i64 %i, %len
+    jnz %oob, @oob, @body
+@oob:
+    halt
+@body:
+    %off = mul i64 %i, 8
+    %base8 = bitcast ptr(i64) %base to ptr(u8)
+    %ep = offset ptr(u8) %base8, i64 %off
+    %ep_i64 = bitcast ptr(u8) %ep to ptr(i64)
+    %v = load i64, ptr(i64) %ep_i64
+    %acc1 = add i64 %acc, %v
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    ret i64 %acc
+}
+
+// the slice without its first element, returned by value
+func @Slice @tail(@Slice %s) {
+@entry:
+    %pf = field ptr(@Slice) %s, i32 0
+    %base = load ptr(i64), ptr(ptr(i64)) %pf
+    %lf = field ptr(@Slice) %s, i32 1
+    %len = load i64, ptr(i64) %lf
+    %r = alloca @Slice
+    %base8 = bitcast ptr(i64) %base to ptr(u8)
+    %nb = offset ptr(u8) %base8, i64 8
+    %nb_i64 = bitcast ptr(u8) %nb to ptr(i64)
+    %rp = field ptr(@Slice) %r, i32 0
+    store ptr(i64) %nb_i64, ptr(ptr(i64)) %rp
+    %nl = sub i64 %len, 1
+    %rl = field ptr(@Slice) %r, i32 1
+    store i64 %nl, ptr(i64) %rl
+    ret @Slice %r
+}
+
+// a store op: the instance is an explicit first argument
+func void @Counter.bump(ptr(@Counter) %self, i64 %by) {
+@entry:
+    %f = field ptr(@Counter) %self, i32 0
+    %v = load i64, ptr(i64) %f
+    %n = add i64 %v, %by
+    store i64 %n, ptr(i64) %f
+    ret void
+}
+
+pub func i64 @main() {
+@entry:
+    %arr = alloca i64, i64 5
+    %arr8 = bitcast ptr(i64) %arr to ptr(u8)
+    store i64 1, ptr(i64) %arr
+    %a1 = offset ptr(u8) %arr8, i64 8
+    %a1_i64 = bitcast ptr(u8) %a1 to ptr(i64)
+    store i64 2, ptr(i64) %a1_i64
+    %a2 = offset ptr(u8) %arr8, i64 16
+    %a2_i64 = bitcast ptr(u8) %a2 to ptr(i64)
+    store i64 3, ptr(i64) %a2_i64
+    %a3 = offset ptr(u8) %arr8, i64 24
+    %a3_i64 = bitcast ptr(u8) %a3 to ptr(i64)
+    store i64 4, ptr(i64) %a3_i64
+    %a4 = offset ptr(u8) %arr8, i64 32
+    %a4_i64 = bitcast ptr(u8) %a4 to ptr(i64)
+    store i64 5, ptr(i64) %a4_i64
+    %s = alloca @Slice
+    %sp = field ptr(@Slice) %s, i32 0
+    store ptr(i64) %arr, ptr(ptr(i64)) %sp
+    %sl = field ptr(@Slice) %s, i32 1
+    store i64 5, ptr(i64) %sl
+    %all = call i64 @sum(@Slice %s)
+    %t = call @Slice @tail(@Slice %s)
+    %rest = call i64 @sum(@Slice %t)
+    %c = alloca @Counter
+    %cf = field ptr(@Counter) %c, i32 0
+    store i64 0, ptr(i64) %cf
+    call void @Counter.bump(ptr(@Counter) %c, i64 2)
+    %cv = load i64, ptr(i64) %cf
+    %x = add i64 %all, %rest
+    %y = add i64 %x, %cv
+    ret i64 %y
+}

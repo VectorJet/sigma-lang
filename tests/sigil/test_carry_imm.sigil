@@ -1,0 +1,21 @@
+// arm64 fuses an add with the carry test after it into adds + cset cs.
+// With an immediate operand (y + 1 < 1) it used to print the constant's
+// index as a register number, so the sum was wrong (docs/security/AUDIT.md).
+// Exit 42.
+data @g = { i64 40, i64 7 }
+
+pub func i32 @main() {
+@entry:
+    %p = addr @g
+    %y = load i64, ptr(i64) %p
+    %q = offset ptr(i64) %p, i64 8
+    %z = load i64, ptr(i64) %q
+    %s = add i64 %y, 1
+    %c = cult i64 %s, 1
+    %cz = zext bool %c to i64
+    %t = add i64 %s, %cz
+    %u = add i64 %t, %z
+    %v = sub i64 %u, 6
+    %r = trunc i64 %v to i32
+    ret i32 %r
+}

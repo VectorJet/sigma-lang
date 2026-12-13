@@ -1,0 +1,7 @@
+build
+output os.bootloader: program
+output os.kernel: program
+output os: image disk.img
+size-multiple disk.img 512
+build
+output os: up to date

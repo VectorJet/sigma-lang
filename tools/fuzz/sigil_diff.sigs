@@ -1,0 +1,617 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/fuzz/sigil_diff.sigs SIGIL OUTDIR RUNS SEED — sigil differential
+ * fuzzer (docs/security/AUDIT.md, item 15).
+ *
+ * Random QBE-style IL functions mixing w (32-bit) and l (64-bit)
+ * arithmetic, casts, compares and guard-shaped branches, compiled at -O0 and
+ * -O2 and run on edge-value inputs; a different exit code is a miscompile.
+ * Every result a branch computes flows into its return value, so nothing is
+ * dead code. TGT=arm64|amd64_sysv|rv64 picks the target (amd64_sysv and
+ * rv64 need the cross gcc and qemu-user). Failing programs are kept in
+ * OUTDIR/bad (diff*.ssa: mismatch, fail*.ssa: a tool failed);
+ * tools/fuzz/sigil_shrink.sigs makes a mismatch smaller. The draws are
+ * Python's random.seed(SEED) stream, so a seed gives the programs the
+ * original Python tool made.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[tools::lib::pyrandom];
+
+const NEDGE: i64 = 32;
+
+func edge_l[i: i64] return[str] {
+    return [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "7",
+        "8",
+        "31",
+        "32",
+        "63",
+        "64",
+        "127",
+        "128",
+        "255",
+        "256",
+        "32767",
+        "32768",
+        "65535",
+        "65536",
+        "2147483647",
+        "2147483648",
+        "4294967295",
+        "4294967296",
+        "4294967299",
+        "8589934591",
+        "9223372036854775807",
+        "9223372036854775808",
+        "18446744073709551615",
+        "18446744073709551614",
+        "18446744071562067968",
+        "81985529216486895",
+    ][i];
+}
+
+// the edge values masked to 32 bits
+func edge_w[i: i64] return[str] {
+    return [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "7",
+        "8",
+        "31",
+        "32",
+        "63",
+        "64",
+        "127",
+        "128",
+        "255",
+        "256",
+        "32767",
+        "32768",
+        "65535",
+        "65536",
+        "2147483647",
+        "2147483648",
+        "4294967295",
+        "0",
+        "3",
+        "4294967295",
+        "4294967295",
+        "0",
+        "4294967295",
+        "4294967294",
+        "2147483648",
+        "2309737967",
+    ][i];
+}
+
+func bin_op[i: i64] return[str] {
+    return ["add", "sub", "mul", "and", "or", "xor", "shl", "shr", "sar", "udiv", "urem"][i];
+}
+
+func cmp_op[i: i64] return[str] {
+    return ["ceq", "cne", "cult", "cule", "cugt", "cuge", "cslt", "csle", "csgt", "csge"][i];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func eq[a: str, b: str] return[bool] {
+    return strings::equal[a, b];
+}
+
+// item i of a list (lines)
+func item[list: str, i: i64] return[str] {
+    mut at = 0;
+    over[k = 0 until i] {
+        set at = script::line_end[list, at] + 1;
+    };
+    return list[at until script::line_end[list, at]] as str;
+}
+
+func count[list: str] return[i64] {
+    return strings::count_byte[list, 10];
+}
+
+func has[list: str, v: str] return[bool] {
+    over[i = 0 until count[list]] {
+        if[eq[item[list, i], v]] {
+            return true;
+        };
+    };
+    return false;
+}
+
+// the generator's state: the w and l values so far (lists), the w copies
+store gen_state {
+    mut rng:    pyrandom::mt;
+    mut vl:     own str;
+    mut vw:     own str;
+    mut k:      i64;
+    mut copies: script::table;
+}
+
+func vals[g: gen_state, c: str] return[str] {
+    if[eq[c, "w"]] {
+        return g.vw[..];
+    };
+    return g.vl[..];
+}
+
+func new_val[g: gen_state, c: str] return[own str!_] {
+    set g.k += 1;
+    expr v = cat[["%v", script::pad_num[g.k, 0]?[..]]]?;
+    if[eq[c, "w"]] {
+        set g.vw = cat[[g.vw[..], v[..], "\n"]]?;
+    } else {
+        set g.vl = cat[[g.vl[..], v[..], "\n"]]?;
+    };
+    return Ok[v];
+}
+
+func edge[g: gen_state, c: str] return[str] {
+    expr i = pyrandom::below[g.rng, NEDGE];
+    if[eq[c, "w"]] {
+        return edge_w[i];
+    };
+    return edge_l[i];
+}
+
+func pick[g: gen_state, c: str] return[own str!_] {
+    expr list = vals[g, c];
+    if[count[list] > 0 && pyrandom::random[g.rng] < 0.85] {
+        return Ok[text::concat[item[list, pyrandom::below[g.rng, count[list]]], ""]?];
+    };
+    return Ok[text::concat[edge[g, c], ""]?];
+}
+
+func lw[g: gen_state] return[str] {
+    return ["l", "w"][pyrandom::below[g.rng, 2]];
+}
+
+func ins[g: gen_state, blk: text::builder] return[i64!_] {
+    expr r = pyrandom::random[g.rng];
+    if[r < 0.45] {
+        expr c     = lw[g];
+        expr opn   = bin_op[pyrandom::below[g.rng, 11]];
+        expr x     = pick[g, c]?;
+        mut y = pick[g, c]?;
+        if[eq[opn, "udiv"] || eq[opn, "urem"]] {
+            expr t = new_val[g, c]?;
+            expr l = cat[["\t", t[..], " =", c, " or ", y[..], ", 1\n"]]?;
+            blk.append[l[..]]?;
+            set y = t;
+        };
+        expr v = new_val[g, c]?;
+        expr l = cat[["\t", v[..], " =", c, " ", opn, " ", x[..], ", ", y[..], "\n"]]?;
+        blk.append[l[..]]?;
+    } elif[r < 0.6] {
+        expr src = pick[g, "l"]?;
+        expr t   = new_val[g, "w"]?;
+        expr l   = cat[["\t", t[..], " =w copy ", src[..], "\n"]]?;
+        blk.append[l[..]]?;
+        if[strings::starts_with[src[..], "%"]] {
+            g.copies.put[t[..], src[..]]?;
+        };
+    } elif[r < 0.72] {
+        expr opn = ["extsw", "extuw", "extsb", "extub", "extsh", "extuh"][pyrandom::below[g.rng, 6]];
+        expr src = pick[g, "w"]?;
+        expr v   = new_val[g, "l"]?;
+        expr l   = cat[["\t", v[..], " =l ", opn, " ", src[..], "\n"]]?;
+        blk.append[l[..]]?;
+    } else {
+        expr c            = lw[g];
+        expr cc           = cmp_op[pyrandom::below[g.rng, 10]];
+        mut src: str = "l";
+        if[eq[c, "w"]] {
+            set src = lw[g];
+        };
+        expr x = pick[g, src]?;
+        expr y = pick[g, c]?;
+        expr v = new_val[g, "w"]?;
+        expr l = cat[["\t", v[..], " =w ", cc, c, " ", x[..], ", ", y[..], "\n"]]?;
+        blk.append[l[..]]?;
+    };
+    return Ok[0];
+}
+
+func gen[g: gen_state] return[own str!_] {
+    set g.vl     = text::concat["%a\n%b\n", ""]?;
+    set g.vw     = text::concat["", ""]?;
+    set g.k      = 0;
+    set g.copies = script::table_new[];
+    mut o   = text::builder_new[heap::default_allocator[]];
+    o.append["function l $f(l %a, l %b) {\n@s\n"]?;
+    over[k = 0 until pyrandom::randint[g.rng, 2, 6]] {
+        ins[g, o]?;
+    };
+    expr nb = pyrandom::randint[g.rng, 1, 4];
+    over[j = 0 until nb] {
+        expr js            = script::pad_num[j, 0]?;
+        expr c             = lw[g];
+        expr cc            = cmp_op[pyrandom::below[g.rng, 10]];
+        mut srcc: str = "l";
+        if[eq[c, "w"]] {
+            set srcc = lw[g];
+        };
+        expr x     = pick[g, srcc]?;
+        mut y = pick[g, c]?;
+        if[pyrandom::random[g.rng] < 0.6] {
+            // a guard: compare a value (or a w copy of one) with a bound
+            set y = text::concat[edge[g, c], ""]?;
+        };
+        expr cv = new_val[g, "w"]?;
+        expr l1 = cat[[
+            "\t",
+            cv[..],
+            " =w ",
+            cc,
+            c,
+            " ",
+            x[..],
+            ", ",
+            y[..],
+            "\n\tjnz ",
+            cv[..],
+            ", @y",
+            js[..],
+            ", @n",
+            js[..],
+            "\n",
+        ]]?;
+        o.append[l1[..]]?;
+        expr gx      = text::concat[x[..], ""]?;
+        expr gcopy   = text::concat[g.copies.get[x[..]], ""]?;
+        expr saved_l = text::concat[g.vl[..], ""]?;
+        expr saved_w = text::concat[g.vw[..], ""]?;
+        over[si = 0 until 2] {
+            expr side = ["y", "n"][si];
+            set g.vl  = text::concat[saved_l[..], ""]?;
+            set g.vw  = text::concat[saved_w[..], ""]?;
+            expr hd   = cat[["@", side, js[..], "\n"]]?;
+            o.append[hd[..]]?;
+            mut blk = text::builder_new[heap::default_allocator[]];
+            over[k = 0 until pyrandom::randint[g.rng, 1, 4]] {
+                ins[g, blk]?;
+            };
+            // re-test the guarded value (and what it was copied from) the
+            // way a bounds check would
+            over[gi = 0 until 2] {
+                mut gv: str = gx[..];
+                if[gi == 1] {
+                    set gv = gcopy[..];
+                };
+                if[slen[gv] > 0 && strings::starts_with[gv, "%"]] {
+                    mut gc: str = "w";
+                    if[has[g.vl[..], gv] || eq[gv, "%a"] || eq[gv, "%b"]] {
+                        set gc = "l";
+                    };
+                    over[t = 0 until 2] {
+                        expr cc2 = cmp_op[pyrandom::below[g.rng, 10]];
+                        expr bnd = edge[g, gc];
+                        expr nv  = new_val[g, "w"]?;
+                        expr l   = cat[["\t", nv[..], " =w ", cc2, gc, " ", gv, ", ", bnd, "\n"]]?;
+                        blk.append[l[..]]?;
+                    };
+                };
+            };
+            expr bt = blk.to_owned[]?;
+            o.append[bt[..]]?;
+            mut last = text::concat["%b", ""]?;
+            if[pyrandom::random[g.rng] < 0.5] {
+                set last = text::concat[item[g.vl[..], count[g.vl[..]] - 1], ""]?;
+            };
+            expr rnd = script::pad_num[pyrandom::randint[g.rng, 1, 999], 0]?;
+            expr pre = cat[[side, js[..]]]?;
+            expr l0  = cat[["\t%r", pre[..], "_0 =l xor ", last[..], ", ", rnd[..], "\n"]]?;
+            o.append[l0[..]]?;
+            // everything the branch computed flows out through its result
+            mut acc = cat[["%r", pre[..], "_0"]]?;
+            mut q   = 0;
+            over[i = count[saved_w[..]] until count[g.vw[..]]] {
+                set q += 1;
+                expr qs = script::pad_num[q, 0]?;
+                expr v  = item[g.vw[..], i];
+                expr l = cat[[
+                    "\t%x",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    " =l extuw ",
+                    v,
+                    "\n\t%s",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    " =l mul ",
+                    acc[..],
+                    ", 31\n\t%r",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    " =l add %s",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    ", %x",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    "\n",
+                ]]?;
+                o.append[l[..]]?;
+                set acc = cat[["%r", pre[..], "_", qs[..]]]?;
+            };
+            over[i = count[saved_l[..]] until count[g.vl[..]]] {
+                set q += 1;
+                expr qs = script::pad_num[q, 0]?;
+                expr v  = item[g.vl[..], i];
+                expr l = cat[[
+                    "\t%s",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    " =l mul ",
+                    acc[..],
+                    ", 31\n\t%r",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    " =l add %s",
+                    pre[..],
+                    "_",
+                    qs[..],
+                    ", ",
+                    v,
+                    "\n",
+                ]]?;
+                o.append[l[..]]?;
+                set acc = cat[["%r", pre[..], "_", qs[..]]]?;
+            };
+            expr lr = cat[["\t%r", pre[..], " =l copy ", acc[..], "\n\tjmp @m", js[..], "\n"]]?;
+            o.append[lr[..]]?;
+        };
+        set g.vl = text::concat[saved_l[..], ""]?;
+        set g.vw = text::concat[saved_w[..], ""]?;
+        expr lm = cat[[
+            "@m",
+            js[..],
+            "\n\t%p",
+            js[..],
+            " =l phi @y",
+            js[..],
+            " %ry",
+            js[..],
+            ", @n",
+            js[..],
+            " %rn",
+            js[..],
+            "\n",
+        ]]?;
+        o.append[lm[..]]?;
+        set g.vl = cat[[g.vl[..], "%p", js[..], "\n"]]?;
+    };
+    // checksum of everything live in the last block
+    expr lastp = script::pad_num[nb - 1, 0]?;
+    expr h0    = cat[["\t%h0 =l copy %p", lastp[..], "\n"]]?;
+    o.append[h0[..]]?;
+    mut i    = 0;
+    expr nw       = count[g.vw[..]];
+    mut from = nw - 10;
+    if[from < 0] {
+        set from = 0;
+    };
+    over[x = from until nw] {
+        expr is = script::pad_num[i, 0]?;
+        expr i1 = script::pad_num[i + 1, 0]?;
+        expr l = cat[[
+            "\t%e",
+            is[..],
+            " =l extuw ",
+            item[g.vw[..], x],
+            "\n\t%h",
+            i1[..],
+            " =l add %h",
+            is[..],
+            ", %e",
+            is[..],
+            "\n",
+        ]]?;
+        o.append[l[..]]?;
+        set i += 1;
+    };
+    expr lret = cat[["\tret %h", script::pad_num[i, 0]?[..], "\n}"]]?;
+    o.append[lret[..]]?;
+    return Ok[o.to_owned[]?];
+}
+
+// random.sample(EDGE, 3) as Python draws it for a population of 32: set selection
+func sample3[g: gen_state, out: text::builder] return[i64!_] {
+    mut picked = text::builder_new[heap::default_allocator[]];
+    mut sel    = script::table_new[];
+    over[i = 0 until 3] {
+        mut j = pyrandom::below[g.rng, NEDGE];
+        limit[sel.has[script::pad_num[j, 0]?[..]]] {
+            set j = pyrandom::below[g.rng, NEDGE];
+        };
+        sel.put[script::pad_num[j, 0]?[..], ""]?;
+        out.append[script::pad_num[j, 0]?[..]]?;
+        out.append["\n"]?;
+    };
+    return Ok[0];
+}
+
+func mainsrc[g: gen_state] return[own str!_] {
+    mut data  = text::builder_new[heap::default_allocator[]];
+    mut first = true;
+    over[x = 0 until NEDGE] {
+        mut ys = text::builder_new[heap::default_allocator[]];
+        sample3[g, ys]?;
+        expr yt = ys.to_owned[]?;
+        over[k = 0 until 3] {
+            if[!first] {
+                data.append[", "]?;
+            };
+            set first = false;
+            expr y    = strings::parse_i64[item[yt[..], k]]?;
+            expr l    = cat[["l ", edge_l[x], ", l ", edge_l[y]]]?;
+            data.append[l[..]]?;
+        };
+    };
+    expr dt     = data.to_owned[]?;
+    expr npairs = script::pad_num[NEDGE * 3, 0]?;
+    return Ok[cat[[
+        "data $tab = { ",
+        dt[..],
+        " }\nexport function w $main() {\n@s\n\t%i0 =l copy 0\n\t%h0 =l copy 1469598103934665603\n\tjmp @loop\n@loop\n",
+        "\t%i =l phi @s %i0, @body %i1\n\t%h =l phi @s %h0, @body %h2\n\t%c =w cultl %i, ",
+        npairs[..],
+        "\n\tjnz %c, @body, @done\n@body\n",
+        "\t%o =l mul %i, 16\n\t%p =l add $tab, %o\n\t%x =l loadl %p\n\t%q =l add %p, 8\n\t%y =l loadl %q\n\t%r =l call $f(l %x, l %y)\n",
+        "\t%hx =l xor %h, %r\n\t%h2 =l mul %hx, 1099511628211\n\t%i1 =l add %i, 1\n\tjmp @loop\n@done\n",
+        "\t%s1 =l shr %h, 32\n\t%s2 =l xor %h, %s1\n\t%s3 =l shr %s2, 16\n\t%s4 =l xor %s2, %s3\n\t%s5 =l shr %s4, 8\n\t%s6 =l xor %s4, %s5\n",
+        "\t%e =l and %s6, 255\n\t%ew =w copy %e\n\tret %ew\n}",
+    ]]?];
+}
+
+// compile at -O level o, link, run: "ok CODE", or what failed
+func run_at[sigil: str, outdir: str, tgt: str, cc: str, src: str, o: str] return[own str!_] {
+    expr p = cat[[outdir, "/t.ssa"]]?;
+    script::write[p[..], src]?;
+    expr asm   = cat[[outdir, "/t", o, ".s"]]?;
+    expr exe   = cat[[outdir, "/t", o]]?;
+    expr ol    = cat[["-O", o]]?;
+    mut c = cmd::new[];
+    c.args_from[["timeout", "30", sigil, "-t", tgt, ol[..], "-e", "main", p[..], "-o", asm[..]]];
+    c.stdout["/dev/null"];
+    c.stderr["/dev/null"];
+    if[c.status[]? != 0] {
+        return Ok[text::concat["sigil-fail", ""]?];
+    };
+    // sigil's _start (-e main): assembled by the target gcc, linked by sigld alone
+    expr obj   = cat[[exe[..], ".o"]]?;
+    mut l = cmd::new[];
+    l.args_from[[cc, "-c", asm[..], "-o", obj[..]]];
+    l.stdout["/dev/null"];
+    l.stderr["/dev/null"];
+    if[l.status[]? != 0] {
+        return Ok[text::concat["as-fail", ""]?];
+    };
+    l.args_from[["build/sigld", obj[..], "-o", exe[..]]];
+    l.stdout["/dev/null"];
+    l.stderr["/dev/null"];
+    if[l.status[]? != 0] {
+        return Ok[text::concat["link-fail", ""]?];
+    };
+    mut r = cmd::new[];
+    r.args_from[["timeout", "20"]];
+    if[eq[tgt, "amd64_sysv"]] {
+        r.arg["qemu-x86_64"];
+    } elif[eq[tgt, "rv64"]] {
+        r.arg["qemu-riscv64"];
+    };
+    r.arg[exe[..]];
+    r.stdout["/dev/null"];
+    r.stderr["/dev/null"];
+    expr code = r.status[]?;
+    if[code == 124] {
+        return Ok[text::concat["timeout", ""]?];
+    };
+    return Ok[cat[["ok ", script::pad_num[code, 0]?[..]]]?];
+}
+
+if[script::arg_count[] < 4] {
+    io::eprint[["usage: sigil_diff.sigs SIGIL OUTDIR RUNS SEED\n"]];
+    return 2;
+};
+
+expr sigil        = script::arg[0];
+expr outdir       = script::arg[1];
+expr n            = strings::parse_i64[script::arg[2]]?;
+expr seed         = strings::parse_i64[script::arg[3]]?;
+mut tgt: str = script::env["TGT"];
+if[slen[tgt] == 0] {
+    set tgt = "arm64";
+};
+
+mut cc: str = "gcc";
+if[eq[tgt, "amd64_sysv"]] {
+    set cc = "x86_64-linux-gnu-gcc";
+} elif[eq[tgt, "rv64"]] {
+    set cc = "riscv64-linux-gnu-gcc";
+};
+
+expr badd = cat[[outdir, "/bad"]]?;
+script::run[["mkdir", "-p", badd[..]]]?;
+mut g = gen_state[
+    rng = pyrandom::new[seed],
+    vl = text::concat["", ""]?,
+    vw = text::concat["", ""]?,
+    k = 0,
+    copies = script::table_new[],
+];
+mut bad   = 0;
+mut fails = script::table_new[];
+over[it = 0 until n] {
+    expr f   = gen[g]?;
+    expr m   = mainsrc[g]?;
+    expr src = cat[[f[..], "\n", m[..]]]?;
+    expr a   = run_at[sigil, outdir, tgt, cc, src[..], "0"]?;
+    expr b   = run_at[sigil, outdir, tgt, cc, src[..], "2"]?;
+    expr its = script::pad_num[it, 0]?;
+    if[!strings::starts_with[a[..], "ok "] || !strings::starts_with[b[..], "ok "]] {
+        expr key   = cat[["(", a[..], ", ", b[..], ")"]]?;
+        mut k = 0;
+        if[fails.has[key[..]]] {
+            set k = strings::parse_i64[fails.get[key[..]]]?;
+        };
+        set k += 1;
+        fails.put[key[..], script::pad_num[k, 0]?[..]]?;
+        if[k <= 3] {
+            expr fp = cat[[badd[..], "/fail", its[..], ".ssa"]]?;
+            script::write[fp[..], src[..]]?;
+            io::print[f"FAIL {key[..]}\n"];
+        };
+        continue;
+    };
+    if[!strings::equal[a[..], b[..]]] {
+        set bad += 1;
+        if[bad <= 20] {
+            expr fp = cat[[badd[..], "/diff", its[..], ".ssa"]]?;
+            script::write[fp[..], src[..]]?;
+        };
+    };
+};
+
+mut fb = text::builder_new[heap::default_allocator[]];
+over[i = 0 until fails.count[]] {
+    if[i > 0] {
+        fb.append[", "]?;
+    };
+    fb.append[fails.key_at[i]]?;
+    fb.append[": "]?;
+    fb.append[fails.value_at[i]]?;
+};
+
+expr ft = fb.to_owned[]?;
+io::print[f"runs {n} mismatches {bad} failures {{{ft[..]}}}\n"];

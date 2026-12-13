@@ -1,0 +1,44 @@
+func void @takes_bool(bool %flag) {
+@entry:
+    ret void
+}
+
+func i8 @takes_i8(i8 %byte) {
+@entry:
+    ret i8 %byte
+}
+
+func i32 @takes_i32(i32 %word) {
+@entry:
+    ret i32 %word
+}
+
+func i64 @takes_i64(i64 %wide) {
+@entry:
+    ret i64 %wide
+}
+
+func void @takes_ptr(ptr(i8) %p) {
+@entry:
+    ret void
+}
+
+func void @bad_consts() {
+@entry:
+    call void @takes_bool(bool 2)
+    call void @takes_bool(bool 1)
+    call void @takes_bool(bool true)
+    call void @takes_bool(bool false)
+    %t = call i32 @takes_i32(i32 true)
+    %f = call i32 @takes_i32(i32 false)
+    %b = call i8 @takes_i8(i8 300)
+    %b2 = call i8 @takes_i8(i8 255)
+    %w = call i32 @takes_i32(i32 7)
+    %big = call i32 @takes_i32(i32 4294967296)
+    %wide = call i64 @takes_i64(i64 5000000000)
+    call void @takes_ptr(ptr(i8) 0)
+    call void @takes_ptr(ptr(i8) null)
+    call void @takes_ptr(ptr(i8) 5)
+    call void @takes_bool(bool null)
+    ret void
+}

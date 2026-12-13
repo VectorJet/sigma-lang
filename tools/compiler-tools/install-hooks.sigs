@@ -1,0 +1,23 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/install-hooks.sigs — install the versioned pre-commit
+ * and pre-push hooks for this repository (core.hooksPath). Run from the
+ * repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+
+const HOOKS: str = "tools/compiler-tools/hooks";
+
+over[i = 0 until 2] {
+    expr hook = ["pre-commit", "pre-push"][i];
+    expr p    = script::join[HOOKS, hook]?;
+    if[!script::exists[p[..]]] {
+        io::eprint[[f"missing hook: {p[..]}\n"]];
+        return 1;
+    };
+    script::run[["chmod", "+x", p[..]]]?;
+};
+script::run[["git", "config", "core.hooksPath", HOOKS]]?;
+io::print["git hooks installed: pre-commit, pre-push\n"];

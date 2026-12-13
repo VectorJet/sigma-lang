@@ -1,0 +1,652 @@
+/*
+ * tools/gba/pack/aseprite.sigs — Aseprite (.ase / .aseprite) reader:
+ * composited frames, durations, tags and slices.
+ *
+ * Handles RGBA, grayscale and indexed colour depth, layers (visibility,
+ * opacity, groups), raw / linked / zlib cels, tilemap layers with their
+ * tilesets (also ones kept in another file), the new palette chunk and tags.
+ * Blend modes other than normal are drawn as normal.
+ */
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+
+const FORWARD: i64          = 0;
+const REVERSE: i64          = 1;
+const PINGPONG: i64         = 2;
+const PINGPONG_REVERSE: i64 = 3;
+
+store Tag {
+    mut name:      str;
+    mut first:     i64;
+    mut last:      i64;
+    mut direction: i64;
+    mut repeat:    i64;
+}
+
+// a named rectangle; keys change over frames, frame 0's is kept
+store Slice {
+    mut name:       str;
+    mut x:          i64;
+    mut y:          i64;
+    mut w:          i64;
+    mut h:          i64;
+    mut has_center: bool;
+    mut cx:         i64;
+    mut cy:         i64;
+    mut cw:         i64;
+    mut ch:         i64;
+    mut has_pivot:  bool;
+    mut px:         i64;
+    mut py:         i64;
+}
+
+export func slice_new[name: str, x: i64, y: i64, w: i64, h: i64] return[Slice] {
+    return Slice[
+        name = name,
+        x = x,
+        y = y,
+        w = w,
+        h = h,
+        has_center = false,
+        cx = 0,
+        cy = 0,
+        cw = 0,
+        ch = 0,
+        has_pivot = false,
+        px = 0,
+        py = 0,
+    ];
+}
+
+store Tileset {
+    mut id:       i64;
+    mut w:        i64;
+    mut h:        i64;
+    mut empty0:   bool;
+    mut tiles:    vector::vector[str]; // RGBA, w * h pixels each
+    mut ext:      bool;
+    mut ext_file: i64;
+    mut ext_id:   i64;
+}
+
+store Sprite {
+    mut w:           i64;
+    mut h:           i64;
+    mut frames:      vector::vector[core::Img];
+    mut durations:   vector::vector[i64];
+    mut tags:        vector::vector[Tag];
+    mut slices:      vector::vector[Slice];
+    mut layer_names: vector::vector[str];
+    mut tilesets:    vector::vector[Tileset];
+
+    op tileset[self: Sprite, id: i64] return[i64] {
+        over[i = 0 until self.tilesets.count[]] {
+            if[self.tilesets.get[i].id == id] {
+                return i;
+            };
+        };
+        return 0 - 1;
+    }
+}
+
+// one cel: rgba pixels, or a tilemap (vals and masks)
+store Cel {
+    mut layer: i64;
+    mut x:     i64;
+    mut y:     i64;
+    mut opa:   i64;
+    mut px:    str;
+    mut cw:    i64;
+    mut ch:    i64;
+    mut map:   bool;
+    mut wt:    i64;
+    mut ht:    i64;
+    mut vals:  vector::vector[i64];
+    mut idm:   i64;
+    mut xm:    i64;
+    mut ym:    i64;
+    mut dm:    i64;
+}
+
+func u8v[s: str, i: i64] return[i64] {
+    return s[i] as i64;
+}
+
+// RGBA bytes of w*h pixels of cel data in the file's colour depth
+func cel_pixels[depth: i64, data: str, w: i64, h: i64, palette: vector::vector[i64], trans: i64] return[own str!_] {
+    mut out = core::builder[];
+    if[depth == 32] {
+        expr n = core::imin[w * h * 4, core::slen[data]];
+        out.append[data[0 until n] as str]?;
+        core::zeros[out, w * h * 4 - n]?;
+        return out.to_owned[];
+    };
+    over[i = 0 until w * h] {
+        if[depth == 16] {
+            expr v = u8v[data, i * 2];
+            core::put8[out, v]?;
+            core::put8[out, v]?;
+            core::put8[out, v]?;
+            core::put8[out, u8v[data, i * 2 + 1]]?;
+        } else {
+            expr idx = u8v[data, i];
+            if[idx == trans || idx >= palette.count[]] {
+                core::put32[out, 0]?;
+            } else {
+                core::put32[out, palette.get[idx]]?;
+            };
+        };
+    };
+    return out.to_owned[];
+}
+
+// a length-prefixed string at p: the text, and the position after it in *next
+func str_at[body: str, p: i64] return[str] {
+    expr n = core::le16[body, p];
+    return body[p + 2 until p + 2 + n] as str;
+}
+
+func str_end[body: str, p: i64] return[i64] {
+    return p + 2 + core::le16[body, p];
+}
+
+func inflate[path: str, data: str] return[own str!_] {
+    match script::zlib_decompress[data] {
+        Ok[r] => { return Ok[r]; },
+        Err[e] => {
+            core::fail[core::cat[[path, ": corrupt zlib data"]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return Err[core::failed[]];
+}
+
+func tilemap_pixels[c: Cel, ts: Tileset] return[own str!_] {
+    expr tw = ts.w;
+    expr th = ts.h;
+    mut out = core::ivec_n[c.wt * tw * c.ht * th, 0];
+    over[ty = 0 until c.ht] {
+        over[tx = 0 until c.wt] {
+            expr v   = c.vals.get[ty * c.wt + tx];
+            expr tid = v & c.idm;
+            if[tid == 0 && ts.empty0] {
+                continue;
+            };
+            if[tid >= ts.tiles.count[]] {
+                core::fail[core::cat[["tilemap uses tile ", tid, " but the tileset has ", ts.tiles.count[]]]?[..]];
+                return Err[core::failed[]];
+            };
+            expr src = ts.tiles.get[tid];
+            over[y = 0 until th] {
+                over[x = 0 until tw] {
+                    mut sx = x;
+                    mut sy = y;
+                    if[(v & c.dm) != 0] {
+                        set sx = y;
+                        set sy = x;
+                    };
+                    if[(v & c.xm) != 0] {
+                        set sx = tw - 1 - sx;
+                    };
+                    if[(v & c.ym) != 0] {
+                        set sy = th - 1 - sy;
+                    };
+                    expr o = (sy * tw + sx) * 4;
+                    out.put[(ty * th + y) * c.wt * tw + tx * tw + x, core::le32[src, o]];
+                };
+            };
+        };
+    };
+    mut b = core::builder[];
+    over[i = 0 until out.count[]] {
+        core::put32[b, out.get[i]]?;
+    };
+    return b.to_owned[];
+}
+
+export func load[path: str, only_layer: str, has_only: bool] return[Sprite!_] {
+    mut d: str = "";
+    match script::read[path] {
+        Ok[x] => { set d = x; },
+        Err[e] => {
+            core::fail[core::cat[[
+                "cannot read ",
+                path,
+                ": [Errno 2] No such file or directory: ",
+                core::repr[path]?[..],
+            ]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    if[core::slen[d] < 128 || core::le16[d, 4] != 42464] {
+        core::fail[core::cat[[path, ": not an Aseprite file"]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr nframes = core::le16[d, 6];
+    expr w       = core::le16[d, 8];
+    expr h       = core::le16[d, 10];
+    expr depth   = core::le16[d, 12];
+    if[depth != 8 && depth != 16 && depth != 32] {
+        core::fail[core::cat[[path, ": unsupported colour depth ", depth]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr trans = u8v[d, 28];
+    mut spr = Sprite[
+        w = w,
+        h = h,
+        frames = vector::vector_new[core::Img][heap::default_allocator[]],
+        durations = core::ivec[],
+        tags = vector::vector_new[Tag][heap::default_allocator[]],
+        slices = vector::vector_new[Slice][heap::default_allocator[]],
+        layer_names = vector::vector_new[str][heap::default_allocator[]],
+        tilesets = vector::vector_new[Tileset][heap::default_allocator[]],
+    ];
+    mut palette   = core::ivec[]; // r | g << 8 | b << 16 | a << 24
+    mut lflags    = core::ivec[];
+    mut ltype     = core::ivec[];
+    mut lopacity  = core::ivec[];
+    mut llevel    = core::ivec[];
+    mut ltileset  = core::ivec[]; // tileset id of a tilemap layer, or -1
+    mut ext_ids   = core::ivec[];
+    mut ext_names = vector::vector_new[str][heap::default_allocator[]];
+    mut cels      = vector::vector_new[Cel][heap::default_allocator[]];
+    mut cel_frame = core::ivec[];
+    mut pos       = 128;
+    over[fi = 0 until nframes] {
+        if[pos + 16 > core::slen[d]] {
+            core::fail[core::cat[[path, ": truncated"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr fsize = core::le32[d, pos];
+        if[core::le16[d, pos + 4] != 61946] {
+            core::fail[core::cat[[path, ": bad frame header"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr old_n  = core::le16[d, pos + 6];
+        expr dur    = core::le16[d, pos + 8];
+        expr new_n  = core::le32[d, pos + 12];
+        mut nchunks = old_n;
+        if[new_n != 0] {
+            set nchunks = new_n;
+        };
+        if[dur != 0] {
+            spr.durations.push[dur];
+        } else {
+            spr.durations.push[100];
+        };
+        mut cp = pos + 16;
+        over[ci = 0 until nchunks] {
+            expr csize = core::le32[d, cp];
+            expr ctype = core::le16[d, cp + 4];
+            expr body  = d[cp + 6 until cp + csize] as str;
+            set cp += csize;
+            if[ctype == 8196] {
+                // layer
+                lflags.push[core::le16[body, 0]];
+                ltype.push[core::le16[body, 2]];
+                llevel.push[core::le16[body, 4]];
+                lopacity.push[u8v[body, 12]];
+                spr.layer_names.push[str_at[body, 16]];
+                if[core::le16[body, 2] == 2] {
+                    ltileset.push[core::le32[body, str_end[body, 16]]];
+                } else {
+                    ltileset.push[0 - 1];
+                };
+            } elif[ctype == 8217] {
+                // palette
+                expr size  = core::le32[body, 0];
+                expr first = core::le32[body, 4];
+                expr last  = core::le32[body, 8];
+                limit[palette.count[] < size] {
+                    palette.push[255 << 24];
+                };
+                mut p = 20;
+                over[i = first to last] {
+                    expr fl = core::le16[body, p];
+                    expr v  = core::le32[body, p + 2];
+                    limit[palette.count[] <= i] {
+                        palette.push[255 << 24];
+                    };
+                    palette.put[i, v];
+                    set p += 6;
+                    if[(fl & 1) != 0] {
+                        set p = str_end[body, p];
+                    };
+                };
+            } elif[ctype == 8197] {
+                // cel
+                expr layer = core::le16[body, 0];
+                expr x     = core::sle16[body, 2];
+                expr y     = core::sle16[body, 4];
+                expr opa   = u8v[body, 6];
+                expr ctyp  = core::le16[body, 7];
+                if[ctyp == 1] {
+                    // linked: the cel of another frame
+                    expr src = core::le16[body, 16];
+                    mut k    = 0 - 1;
+                    over[j = 0 until cels.count[]] {
+                        if[cel_frame.get[j] == src && cels.get[j].layer == layer] {
+                            set k = j;
+                        };
+                    };
+                    if[k >= 0] {
+                        mut c     = cels.get[k];
+                        set c.opa = opa;
+                        cels.push[c];
+                        cel_frame.push[fi];
+                    };
+                } elif[ctyp == 3] {
+                    expr wt   = core::le16[body, 16];
+                    expr ht   = core::le16[body, 18];
+                    expr nb   = core::le16[body, 20] / 8;
+                    expr traw = inflate[path, body[48 until core::slen[body]] as str]?;
+                    mut vals  = core::ivec[];
+                    over[i = 0 until wt * ht] {
+                        mut v = 0;
+                        over[k = 0 until nb] {
+                            set v = v | (u8v[traw[..], i * nb + k] << (8 * k));
+                        };
+                        vals.push[v];
+                    };
+                    cels.push[Cel[
+                        layer = layer,
+                        x = x,
+                        y = y,
+                        opa = opa,
+                        px = "",
+                        cw = 0,
+                        ch = 0,
+                        map = true,
+                        wt = wt,
+                        ht = ht,
+                        vals = vals,
+                        idm = core::le32[body, 22],
+                        xm = core::le32[body, 26],
+                        ym = core::le32[body, 30],
+                        dm = core::le32[body, 34],
+                    ]];
+                    cel_frame.push[fi];
+                } elif[ctyp == 0 || ctyp == 2] {
+                    expr cw      = core::le16[body, 16];
+                    expr ch      = core::le16[body, 18];
+                    mut raw: str = body[20 until core::slen[body]] as str;
+                    if[ctyp == 2] {
+                        set raw = inflate[path, raw]?;
+                    };
+                    expr px = cel_pixels[depth, raw, cw, ch, palette, trans]?;
+                    cels.push[Cel[
+                        layer = layer,
+                        x = x,
+                        y = y,
+                        opa = opa,
+                        px = px,
+                        cw = cw,
+                        ch = ch,
+                        map = false,
+                        wt = 0,
+                        ht = 0,
+                        vals = core::ivec[],
+                        idm = 0,
+                        xm = 0,
+                        ym = 0,
+                        dm = 0,
+                    ]];
+                    cel_frame.push[fi];
+                };
+            } elif[ctype == 8200] {
+                // external files
+                expr n = core::le32[body, 0];
+                mut p  = 12;
+                over[k = 0 until n] {
+                    ext_ids.push[core::le32[body, p]];
+                    ext_names.push[str_at[body, p + 12]];
+                    set p = str_end[body, p + 12];
+                };
+            } elif[ctype == 8227] {
+                // tileset
+                expr tid    = core::le32[body, 0];
+                expr flags  = core::le32[body, 4];
+                expr ntiles = core::le32[body, 8];
+                expr tw     = core::le16[body, 12];
+                expr th     = core::le16[body, 14];
+                mut p       = str_end[body, 32];
+                mut ext     = false;
+                mut efile   = 0;
+                mut eid     = 0;
+                if[(flags & 1) != 0] {
+                    set ext   = true;
+                    set efile = core::le32[body, p];
+                    set eid   = core::le32[body, p + 4];
+                    set p += 8;
+                };
+                mut ts = Tileset[
+                    id = tid,
+                    w = tw,
+                    h = th,
+                    empty0 = (flags & 4) != 0,
+                    tiles = vector::vector_new[str][heap::default_allocator[]],
+                    ext = false,
+                    ext_file = efile,
+                    ext_id = eid,
+                ];
+                if[(flags & 2) == 0] {
+                    if[!ext] {
+                        core::fail[core::cat[["tileset ", tid, " has no tiles"]]?[..]];
+                        return Err[core::failed[]];
+                    };
+                    set ts.ext = true;
+                } else {
+                    expr n   = core::le32[body, p];
+                    expr raw = inflate[path, body[p + 4 until p + 4 + n] as str]?;
+                    expr one = tw * th * (depth / 8);
+                    over[i = 0 until ntiles] {
+                        expr a = core::imin[i * one, core::slen[raw[..]]];
+                        expr b = core::imin[(i + 1) * one, core::slen[raw[..]]];
+                        ts.tiles.push[cel_pixels[depth, raw[a until b] as str, tw, th, palette, trans]?];
+                    };
+                };
+                spr.tilesets.push[ts];
+            } elif[ctype == 8226] {
+                // slice
+                expr n     = core::le32[body, 0];
+                expr flags = core::le32[body, 4];
+                expr name  = str_at[body, 12];
+                mut p      = str_end[body, 12];
+                over[k = 0 until n] {
+                    mut s = slice_new[
+                        name,
+                        core::sle32[body, p + 4],
+                        core::sle32[body, p + 8],
+                        core::sle32[body, p + 12],
+                        core::sle32[body, p + 16],
+                    ];
+                    set p += 20;
+                    if[(flags & 1) != 0] {
+                        set s.has_center = true;
+                        set s.cx         = core::sle32[body, p];
+                        set s.cy         = core::sle32[body, p + 4];
+                        set s.cw         = core::le32[body, p + 8];
+                        set s.ch         = core::le32[body, p + 12];
+                        set p += 16;
+                    };
+                    if[(flags & 2) != 0] {
+                        set s.has_pivot = true;
+                        set s.px        = core::sle32[body, p];
+                        set s.py        = core::sle32[body, p + 4];
+                        set p += 8;
+                    };
+                    if[k == 0] {
+                        spr.slices.push[s];
+                    };
+                };
+            } elif[ctype == 8216] {
+                // tags
+                expr n = core::le16[body, 0];
+                mut p  = 10;
+                over[t = 0 until n] {
+                    expr first = core::le16[body, p];
+                    expr last  = core::le16[body, p + 2];
+                    expr dir   = u8v[body, p + 4];
+                    expr rep   = core::le16[body, p + 5];
+                    set p += 17;
+                    spr.tags.push[Tag[
+                        name = str_at[body, p],
+                        first = first,
+                        last = last,
+                        direction = dir,
+                        repeat = rep,
+                    ]];
+                    set p = str_end[body, p];
+                };
+            };
+        };
+        set pos += fsize;
+    };
+
+    // tilesets kept in other files: take the tiles from there
+    over[i = 0 until spr.tilesets.count[]] {
+        mut ts = spr.tilesets.get[i];
+        if[!ts.ext] {
+            continue;
+        };
+        mut name: str = "";
+        mut found     = false;
+        over[k = 0 until ext_ids.count[]] {
+            if[ext_ids.get[k] == ts.ext_file] {
+                set name  = ext_names.get[k];
+                set found = true;
+            };
+        };
+        if[!found] {
+            core::fail[core::cat[[path, ": tileset ", ts.id, " names an external file that is not listed"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr other = script::join[script::dirname[path], name]?;
+        expr ext   = load[other[..], "", false]?;
+        expr k     = ext.tileset[ts.ext_id];
+        if[k < 0] {
+            core::fail[core::cat[[path, ": no tileset ", ts.ext_id, " in ", name]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr src = ext.tilesets.get[k];
+        if[src.w != ts.w || src.h != ts.h] {
+            core::fail[core::cat[[path, ": tile size differs from the tileset in ", name]]?[..]];
+            return Err[core::failed[]];
+        };
+        set ts.tiles = src.tiles;
+        set ts.ext   = false;
+        spr.tilesets.put[i, ts];
+    };
+
+    expr nl = lflags.count[];
+    over[fi = 0 until nframes] {
+        mut img = core::img_new[w, h];
+        // this frame's cels by layer (stable)
+        mut order = core::ivec[];
+        over[j = 0 until cels.count[]] {
+            if[cel_frame.get[j] == fi] {
+                expr lj = cels.get[j].layer;
+                mut at  = order.count[];
+                order.push[j];
+                limit[at > 0 && cels.get[order.get[at - 1]].layer > lj][at -= 1] {
+                    order.put[at, order.get[at - 1]];
+                };
+                order.put[at, j];
+            };
+        };
+        over[oi = 0 until order.count[]] {
+            mut c      = cels.get[order.get[oi]];
+            expr layer = c.layer;
+            if[layer >= nl || (ltype.get[layer] != 0 && ltype.get[layer] != 2) || !visible[layer, lflags, ltype, llevel]] {
+                continue;
+            };
+            if[has_only && !strings::equal[spr.layer_names.get[layer], only_layer]] {
+                continue;
+            };
+            mut px: str = c.px;
+            mut cw      = c.cw;
+            mut ch      = c.ch;
+            if[c.map] {
+                expr k = spr.tileset[ltileset.get[layer]];
+                if[ltileset.get[layer] < 0 || k < 0] {
+                    core::fail[core::cat[[path, ": tilemap layer without a tileset"]]?[..]];
+                    return Err[core::failed[]];
+                };
+                expr ts = spr.tilesets.get[k];
+                set px  = tilemap_pixels[c, ts]?;
+                set cw  = c.wt * ts.w;
+                set ch  = c.ht * ts.h;
+            };
+            expr lop = lopacity.get[layer];
+            over[yy = 0 until ch] {
+                expr ty = c.y + yy;
+                if[ty < 0 || ty >= h] {
+                    continue;
+                };
+                over[xx = 0 until cw] {
+                    expr tx = c.x + xx;
+                    if[tx < 0 || tx >= w] {
+                        continue;
+                    };
+                    expr o = (yy * cw + xx) * 4;
+                    expr a = u8v[px, o + 3];
+                    if[a * c.opa * lop / (255 * 255) >= 128] {
+                        img.px.put[ty * w + tx, core::rgb555[u8v[px, o], u8v[px, o + 1], u8v[px, o + 2]]];
+                    };
+                };
+            };
+        };
+        spr.frames.push[img];
+    };
+    return Ok[spr];
+}
+
+// a layer shows only if it and all its group parents are visible
+func visible[
+    li: i64,
+    flags: vector::vector[i64],
+    types: vector::vector[i64],
+    levels: vector::vector[i64],
+] return[bool] {
+    if[(flags.get[li] & 1) == 0] {
+        return false;
+    };
+    mut want = levels.get[li];
+    mut j    = li - 1;
+    limit[j >= 0][j -= 1] {
+        if[levels.get[j] < want && types.get[j] == 1] {
+            if[(flags.get[j] & 1) == 0] {
+                return false;
+            };
+            set want = levels.get[j];
+        };
+    };
+    return true;
+}
+
+// the frame sequence a tag plays once, pingpong ends excluded on the way back
+export func tag_frames[t: Tag] return[vector::vector[i64]] {
+    mut seq = core::ivec[];
+    over[f = t.first to t.last] {
+        seq.push[f];
+    };
+    if[t.direction == REVERSE || t.direction == PINGPONG_REVERSE] {
+        mut r = core::ivec[];
+        mut i = seq.count[] - 1;
+        limit[i >= 0][i -= 1] {
+            r.push[seq.get[i]];
+        };
+        set seq = r;
+    };
+    if[(t.direction == PINGPONG || t.direction == PINGPONG_REVERSE) && seq.count[] > 2] {
+        mut i = seq.count[] - 2;
+        limit[i >= 1][i -= 1] {
+            seq.push[seq.get[i]];
+        };
+    };
+    return seq;
+}

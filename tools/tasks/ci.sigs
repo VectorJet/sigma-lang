@@ -1,0 +1,56 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/ci.sigs — the repository-wide gate CI and the pre-push hook
+ * run (`make ci`, after the toolchain is built): every suite side by side,
+ * CI_JOBS at a time (default 4), longest first (by measured wall time:
+ * a long suite started late is the run's tail), with the bootstrap compiler's
+ * own suite beside them. Each suite keeps to its own scratch and the module
+ * caches take concurrent builds, so the order does not matter.
+ *
+ * tools/tasks/test.sigs (`make test`) is this plus the suites CI leaves out.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[std::core::strings];
+use[std::process::cmd];
+
+script::set_echo[false];
+const SUITES: array[str, 16] = [
+    "sigma",
+    "fe-tools",
+    "sigil",
+    "fe-core",
+    "fe-term",
+    "fe-unit",
+    "fe-libsig",
+    "project",
+    "zork",
+    "fe-examples",
+    "gba-pack",
+    "gba-build",
+    "sigcc",
+    "book-corpus",
+    "book-semantic",
+    "reference",
+];
+mut jobs: str = script::env["CI_JOBS"];
+if[strings::len[jobs] == 0] {
+    set jobs = "4";
+};
+
+mut c = cmd::new[];
+// gba-pack is a gate of its own here, so gba-build skips its copy
+c.args_from[["env", "GBA_PACK_GATE=1", "bash", "tools/compiler-tools/gates.sh", "--side", "bootstrap", "ci", jobs]];
+c.args_from[SUITES[..]];
+// test.sigs adds its extra suites after "--"
+mut extra = false;
+over[i = 0 until script::arg_count[]] {
+    if[extra] {
+        c.arg[script::arg[i]];
+    };
+    if[strings::equal[script::arg[i], "--"]] {
+        set extra = true;
+    };
+};
+
+c.run[]?;

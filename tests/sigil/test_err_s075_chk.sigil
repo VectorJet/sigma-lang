@@ -1,0 +1,8 @@
+// S075 — chk on a non-pointer (book 28.7): %x is an i32 value, not a
+// pointer, so the null check is meaningless.
+func i64 @main() {
+@start:
+  %x = add i32 1, 2
+  chk null %x
+  ret i64 0
+}

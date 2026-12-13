@@ -1,0 +1,5 @@
+// test: unterminated string literal — no closing "
+// The string "hello is missing its closing quote, so scan_string
+// should set tok = TT_ERROR instead of TT_STR.
+
+data @msg = { b "hello

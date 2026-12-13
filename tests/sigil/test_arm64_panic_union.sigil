@@ -1,0 +1,12 @@
+// __panic_union (R003): chk union with a mismatched tag must call the
+// runtime handler, which exits with the Zork error digit 3.
+type @Res = union { char, i64 };
+
+pub func i64 @main() {
+@entry:
+    %r = alloca @Res
+    %tagp = bitcast ptr(@Res) %r to ptr(i64)
+    store i64 2, ptr(i64) %tagp
+    chk union ptr(@Res) %r, i64 1
+    ret i64 42
+}

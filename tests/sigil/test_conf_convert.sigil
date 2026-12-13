@@ -1,0 +1,127 @@
+// Ch29 29.4.7 conversions: all nine plus bitcast.
+// Exit 0 = all checks pass; K = check K failed.
+pub func i64 @main() {
+@entry:
+    %err = alloca i64
+    store i64 0, ptr(i64) %err
+    // check 1
+    %t1_a = copy i8 -56
+    %v1 = zext i8 %t1_a to i32
+    %n1 = cne i32 %v1, 200
+    jnz %n1, @bad1, @ok1
+@bad1:
+    store i64 1, ptr(i64) %err
+    jmp @ok1
+@ok1:
+    // check 2
+    %t2_a = copy i8 -56
+    %v2 = sext i8 %t2_a to i32
+    %n2 = cne i32 %v2, -56
+    jnz %n2, @bad2, @ok2
+@bad2:
+    store i64 2, ptr(i64) %err
+    jmp @ok2
+@ok2:
+    // check 3
+    %t3_a = copy i32 -1
+    %v3 = zext i32 %t3_a to i64
+    %n3 = cne i64 %v3, 4294967295
+    jnz %n3, @bad3, @ok3
+@bad3:
+    store i64 3, ptr(i64) %err
+    jmp @ok3
+@ok3:
+    // check 4
+    %t4_a = copy i32 -1
+    %v4 = sext i32 %t4_a to i64
+    %n4 = cne i64 %v4, -1
+    jnz %n4, @bad4, @ok4
+@bad4:
+    store i64 4, ptr(i64) %err
+    jmp @ok4
+@ok4:
+    // check 5
+    %t5_a = copy i64 0x100000007
+    %v5 = trunc i64 %t5_a to i32
+    %n5 = cne i32 %v5, 7
+    jnz %n5, @bad5, @ok5
+@bad5:
+    store i64 5, ptr(i64) %err
+    jmp @ok5
+@ok5:
+    // check 6
+    %t6_a = copy i32 0x1ff
+    %v6 = trunc i32 %t6_a to u8
+    %t6_z = zext u8 %v6 to i32
+    %n6 = cne i32 %v6, 255
+    jnz %n6, @bad6, @ok6
+@bad6:
+    store i64 6, ptr(i64) %err
+    jmp @ok6
+@ok6:
+    // check 7
+    %t7_a = copy f64 -3.75
+    %v7 = fptosi f64 %t7_a to i32
+    %n7 = cne i32 %v7, -3
+    jnz %n7, @bad7, @ok7
+@bad7:
+    store i64 7, ptr(i64) %err
+    jmp @ok7
+@ok7:
+    // check 8
+    %t8_a = copy f64 3000000000.0
+    %v8 = fptoui f64 %t8_a to i64
+    %n8 = cne i64 %v8, 3000000000
+    jnz %n8, @bad8, @ok8
+@bad8:
+    store i64 8, ptr(i64) %err
+    jmp @ok8
+@ok8:
+    // check 9
+    %t9_a = copy i32 -5
+    %v9 = sitofp i32 %t9_a to f64
+    %n9 = cne f64 %v9, -5.0
+    jnz %n9, @bad9, @ok9
+@bad9:
+    store i64 9, ptr(i64) %err
+    jmp @ok9
+@ok9:
+    // check 10
+    %t10_a = copy u32 4000000000
+    %v10 = uitofp u32 %t10_a to f64
+    %n10 = cne f64 %v10, 4000000000.0
+    jnz %n10, @bad10, @ok10
+@bad10:
+    store i64 10, ptr(i64) %err
+    jmp @ok10
+@ok10:
+    // check 11
+    %t11_a = copy f32 2.5
+    %v11 = fext f32 %t11_a to f64
+    %n11 = cne f64 %v11, 2.5
+    jnz %n11, @bad11, @ok11
+@bad11:
+    store i64 11, ptr(i64) %err
+    jmp @ok11
+@ok11:
+    // check 12
+    %t12_a = copy f64 0.5
+    %v12 = ftrunc f64 %t12_a to f32
+    %n12 = cne f32 %v12, 0.5
+    jnz %n12, @bad12, @ok12
+@bad12:
+    store i64 12, ptr(i64) %err
+    jmp @ok12
+@ok12:
+    // check 13
+    %t13_a = copy f64 1.0
+    %v13 = bitcast f64 %t13_a to i64
+    %n13 = cne i64 %v13, 4607182418800017408
+    jnz %n13, @bad13, @ok13
+@bad13:
+    store i64 13, ptr(i64) %err
+    jmp @ok13
+@ok13:
+    %r = load i64, ptr(i64) %err
+    ret i64 %r
+}

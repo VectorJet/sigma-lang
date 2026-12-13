@@ -1,0 +1,130 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/errors.sigs — sigil's compile-time diagnostics:
+ * C080-C085, the SSA verifier (S070-S079, book 28.7), int<N, s> widths,
+ * exact pointee typing, indirect call targets and UTF-8 escapes; plus the
+ * per-target syscall tables and two codegen spot checks.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+
+func t[name: str] return[own str!_] {
+    return check::cat[["tests/sigil/", name, ".sigil"]];
+}
+
+// tests/sigil/NAME.sigil must be rejected on arm64 with pattern
+func rej[name: str, pattern: str, what: str] return[i64!_] {
+    expr f = t[name]?;
+    return Ok[sigil::rejects[["-t", "arm64", f[..]], pattern, what]?];
+}
+
+func accepts[target: str, name: str, what: str] return[i64!_] {
+    expr f = t[name]?;
+    sigil::text_of[["-t", target, f[..]]]?;
+    return Ok[0];
+}
+
+func asm_has[target: str, name: str, pattern: str, what: str] return[i64!_] {
+    expr f = t[name]?;
+    expr s = sigil::text_of[["-t", target, f[..]]]?;
+    return Ok[check::expect[s[..], pattern, what]?];
+}
+
+// a spilled 32-bit value is a 4-byte access: C083 must not count it as 8 (arm64)
+accepts["arm64", "test_arm64_w_spill_align", "C083 rejected an aligned 4-byte spill reload"]?;
+// alias groups: a store through a differently tagged pointer must not block store-to-load forwarding
+expr prov = sigil::text_of[["-t", "amd64_sysv", "tests/sigil/test_prov_groups.sigil"]]?;
+expr mix  = sigil::section[prov[..], "^mix:", "^same:"]?;
+check::expect[mix[..], "movl \\$42, %eax", "prov groups no longer forward across groups"]?;
+// the syscall table is musl's, per target (tools/platform/gen_syscalls.sigs)
+asm_has["amd64_sysv", "test_syscall_names", "movl \\$110, %eax", "amd64 syscall numbers"]?;
+asm_has["amd64_sysv", "test_syscall_names", "movl \\$291, %eax", "amd64 syscall numbers"]?;
+asm_has["arm64", "test_syscall_names", "mov\tx8, #173", "arm64 syscall numbers"]?;
+asm_has["arm64", "test_syscall_names", "mov\tx8, #85", "arm64 syscall numbers"]?;
+asm_has["rv64", "test_syscall_names", "li a7, 173", "rv64 syscall numbers"]?;
+asm_has["rv64", "test_syscall_names", "li a7, 20", "rv64 syscall numbers"]?;
+rej["test_err_syscall_missing", ".", "pipe must be an error on arm64"]?;
+accepts["amd64_sysv", "test_err_syscall_missing", "pipe exists on amd64"]?;
+// an unknown data item is rejected (it used to be skipped: `{ z 4096 }` was empty)
+rej[
+    "test_err_data_unknown_item",
+    "unexpected 'z' in a data initializer",
+    "expected an error for an unknown data item",
+]?;
+asm_has["arm64", "test_data_skip", "fill 4096", "skip 4096 must reserve 4096 bytes"]?;
+rej["test_err_syscall_num", "error\\[C085\\]", "expected error[C085] for unknown syscall number"]?;
+// int<N, signed> needs N >= 1 and signed in {0, 1} (book 29.1.1)
+rej["test_err_int_zero_width", "needs a positive width N", "expected int<0, s> rejection"]?;
+rej["test_err_int_sign", "needs signed = 0 or 1", "expected int<N, 2> rejection"]?;
+// indirect call targets must be ptr(func) (book 28.4.9)
+rej[
+    "test_err_indirect_call",
+    "indirect call target must be ptr\\(func\\)",
+    "expected ptr(func) indirect call target rejection",
+]?;
+// SSA verifier diagnostics (book 28.7, table 28.10)
+rej["test_err_s070_dominance", "error\\[S070\\]", "expected error[S070] dominance violation"]?;
+rej["test_err_s071_types", "error\\[S071\\]", "expected error[S071] type mismatch"]?;
+rej["test_err_s072_terminator", "error\\[S072\\]", "expected error[S072] missing terminator"]?;
+rej["test_err_s073_phi", "error\\[S073\\]", "expected error[S073] incomplete phi"]?;
+rej["test_err_s074_ldst", "error\\[S074\\]", "expected error[S074] load/store type mismatch"]?;
+// exact pointee typing: same-size mismatches, recursive types, SSA uses,
+// explicit casts, aliases, phis, calls, and function/data pointer separation
+const S074: array[str, 8] = [
+    "test_err_ptr_signed_load",
+    "test_err_ptr_signed_store",
+    "test_err_ptr_char",
+    "test_err_ptr_narrow_width",
+    "test_err_ptr_float",
+    "test_err_ptr_aggregate",
+    "test_err_ptr_array",
+    "test_err_ptr_nested",
+];
+const S071: array[str, 7] = [
+    "test_err_ptr_temp",
+    "test_err_ptr_copy",
+    "test_err_ptr_prov",
+    "test_err_ptr_phi",
+    "test_err_ptr_ssa_phi_types",
+    "test_err_ptr_call",
+    "test_err_ptr_function",
+];
+over[i = 0 until 8] {
+    rej[S074[i], "error\\[S074\\]", check::cat[[S074[i], " expected error[S074]"]]?[..]]?;
+};
+
+over[i = 0 until 7] {
+    rej[S071[i], "error\\[S071\\]", check::cat[[S071[i], " expected error[S071]"]]?[..]]?;
+};
+
+accepts["arm64", "test_ptr_exact_positive", "exact typed-pointer positive fixture rejected"]?;
+const TS: array[str, 3] = ["amd64_sysv", "arm64", "rv64"];
+const PHI: array[str, 4] = [
+    "test_ptr_ssa_phi_positive",
+    "test_ptr_ssa_phi_opaque",
+    "test_ptr_ssa_promoted_slot_positive",
+    "test_ptr_ssa_promoted_slot_opaque",
+];
+over[i = 0 until 3] {
+    over[j = 0 until 4] {
+        accepts[TS[i], PHI[j], "rejected by SSA pointer verification"]?;
+    };
+};
+
+rej["test_err_s075_chk", "error\\[S075\\]", "expected error[S075] chk on non-pointer"]?;
+// S076-S079 (frontend + verifier): undefined temps, duplicate block labels,
+// ret-type mismatches and duplicate top-level symbols
+rej["test_err_s076_undef", "error\\[S076\\]", "expected error[S076] undefined temp"]?;
+rej["test_err_s077_block", "error\\[S077\\]", "expected error[S077] duplicate block label"]?;
+rej["test_err_s078_rettype", "error\\[S078\\]", "expected error[S078] return type mismatch"]?;
+rej["test_err_s079_dupsym", "error\\[S079\\]", "expected error[S079] duplicate top-level symbol"]?;
+// UTF-8 char/string (book 28.6, 4.5): malformed escapes are clean parse errors
+rej["test_err_bad_escape", "unknown escape", "expected unknown-escape error"]?;
+rej["test_err_utf8_range", "out of range", "expected codepoint-range error"]?;
+io::print["OK: sigil errors (C080-C085, S070-S079) + int widths + exact pointer types + indirect calls + UTF-8 escapes\n"];

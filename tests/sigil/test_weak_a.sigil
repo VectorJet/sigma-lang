@@ -1,0 +1,12 @@
+// weak linkage (book 29.3): this object and test_weak_b.sigil both define
+// @twice; the linker keeps one. main = from_a() + twice(1) = 12.
+weak func i64 @twice(i64 %x) {
+@start:
+    %r = mul i64 %x, 2
+    ret i64 %r
+}
+pub func i64 @from_a() {
+@start:
+    %r = call i64 @twice(i64 5)
+    ret i64 %r
+}

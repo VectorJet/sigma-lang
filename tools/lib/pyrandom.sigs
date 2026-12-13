@@ -1,0 +1,137 @@
+/*
+ * tools/lib/pyrandom.sigs — Python's random.Random, for the tools that
+ * replaced Python ones and must draw the same numbers (`use[tools::lib::pyrandom]`).
+ *
+ *   mut r = pyrandom::new[20261118];   // random.Random(20261118), seed < 2^32
+ *   pyrandom::randint[r, 1, 14];  pyrandom::below[r, n];  pyrandom::random[r];
+ *   pyrandom::getrandbits[r, 600];          // a bigint
+ *
+ * MT19937 seeded by init_by_array([seed]); random() is 53 bits from two
+ * draws; getrandbits(k) takes ceil(k / 32) draws, least significant word
+ * first, the last one shifted down to its k mod 32 bits; _randbelow(n)
+ * draws getrandbits(bit_length(n)) until it is below n. randint, randrange
+ * and choice are built on _randbelow, as CPython's are.
+ */
+use[std::alloc::heap];
+use[std::collections::vector];
+use[std::num::bigint];
+
+const MASK: i64 = 4294967295;
+
+store mt {
+    mut st:  vector::vector[i64];
+    mut idx: i64;
+}
+
+func init_genrand[m: mt, s: i64] {
+    m.st.put[0, s & MASK];
+    over[i = 1 until 624] {
+        expr p = m.st.get[i - 1];
+        m.st.put[i, (1812433253 *% (p ^^ (p >> 30)) +% i) & MASK];
+    };
+    set m.idx = 624;
+}
+
+// random.Random(seed) for 0 <= seed < 2^32
+export func new[seed: i64] return[mt] {
+    mut m = mt[st = vector::vector_new[i64][heap::default_allocator[]], idx = 624];
+    over[i = 0 until 624] {
+        m.st.push[0];
+    };
+    init_genrand[m, 19650218];
+    mut i = 1;
+    over[k = 0 until 624] {
+        expr p = m.st.get[i - 1];
+        m.st.put[i, ((m.st.get[i] ^^ ((p ^^ (p >> 30)) *% 1664525)) +% seed) & MASK];
+        set i += 1;
+        if[i >= 624] {
+            m.st.put[0, m.st.get[623]];
+            set i = 1;
+        };
+    };
+    over[k = 0 until 623] {
+        expr p = m.st.get[i - 1];
+        m.st.put[i, ((m.st.get[i] ^^ ((p ^^ (p >> 30)) *% 1566083941)) -% i) & MASK];
+        set i += 1;
+        if[i >= 624] {
+            m.st.put[0, m.st.get[623]];
+            set i = 1;
+        };
+    };
+    m.st.put[0, 2147483648];
+    set m.idx = 624;
+    return m;
+}
+
+// the next 32 bits
+export func genrand[m: mt] return[i64] {
+    if[m.idx >= 624] {
+        over[k = 0 until 624] {
+            expr y     = (m.st.get[k] & 2147483648) | (m.st.get[(k + 1) % 624] & 2147483647);
+            mut v = m.st.get[(k + 397) % 624] ^^ (y >> 1);
+            if[(y & 1) != 0] {
+                set v = v ^^ 2567483615;
+            };
+            m.st.put[k, v];
+        };
+        set m.idx = 0;
+    };
+    mut y = m.st.get[m.idx];
+    set m.idx += 1;
+    set y = y ^^ (y >> 11);
+    set y = y ^^ ((y << 7) & 2636928640);
+    set y = y ^^ ((y << 15) & 4022730752);
+    set y = y ^^ (y >> 18);
+    return y & MASK;
+}
+
+export func bit_length[n: i64] return[i64] {
+    mut k = 0;
+    limit[(n >> k) != 0][k += 1] {};
+    return k;
+}
+
+// getrandbits(k) for k <= 32
+export func bits32[m: mt, k: i64] return[i64] {
+    if[k <= 0] {
+        return 0;
+    };
+    return genrand[m] >> (32 - k);
+}
+
+// getrandbits(k) of any width, as a bigint
+export func getrandbits[m: mt, k: i64] return[bigint::big] {
+    mut w    = vector::vector_new[i64][heap::default_allocator[]];
+    mut left = k;
+    limit[left > 0][left -= 32] {
+        mut r = genrand[m];
+        if[left < 32] {
+            set r = r >> (32 - left);
+        };
+        w.push[r];
+    };
+    return bigint::from_u32_words[w];
+}
+
+// _randbelow(n), n >= 1
+export func below[m: mt, n: i64] return[i64] {
+    expr k = bit_length[n];
+    limit {
+        expr r = bits32[m, k];
+        if[r < n] {
+            return r;
+        };
+    };
+    return 0;
+}
+
+export func randint[m: mt, a: i64, b: i64] return[i64] {
+    return a + below[m, b - a + 1];
+}
+
+// random(): 53 bits in [0, 1)
+export func random[m: mt] return[f64] {
+    expr a = genrand[m] >> 5;
+    expr b = genrand[m] >> 6;
+    return ((a as f64) * 67108864.0 + (b as f64)) * (1.0 / 9007199254740992.0);
+}

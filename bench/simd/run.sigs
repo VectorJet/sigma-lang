@@ -1,0 +1,273 @@
+#!/usr/bin/env -S sigc run
+/*
+ * bench/simd/run.sigs — SIMD benchmarks: Sigma simd[T, N] and scalar Sigma
+ * against clang -O3.
+ *
+ * Builds each kernel natively for the host (arm64), runs every variant RUNS
+ * times pinned to one big core, keeps the fastest time (the host is noisy),
+ * and checks that all variants of a kernel print the same checksum. Run from
+ * the repository root after `make build/sigc`:
+ *
+ *     build/sigc run bench/simd/run.sigs [--runs N] [--core C]
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::process::cmd];
+use[std::core::strings];
+use[std::core::floatconv];
+use[std::collections::text];
+use[std::alloc::heap];
+
+const SRC: str = "bench/simd";
+const OUT: str = "build/bench/simd";
+
+// kernel, label, kind (simd, scalar or c), extra clang flags (space separated)
+const NV: i64 = 14;
+const VARIANTS: array[str, 56] = [
+    "saxpy",
+    "sigma simd",
+    "simd",
+    "",
+    "saxpy",
+    "sigma scalar",
+    "scalar",
+    "",
+    "saxpy",
+    "clang -O3",
+    "c",
+    "-O3",
+    "dot",
+    "sigma simd",
+    "simd",
+    "",
+    "dot",
+    "sigma scalar",
+    "scalar",
+    "",
+    "dot",
+    "clang -O3",
+    "c",
+    "-O3",
+    "dot",
+    "clang -O3 -ffast-math",
+    "c",
+    "-O3 -ffast-math",
+    "clamp",
+    "sigma simd",
+    "simd",
+    "",
+    "clamp",
+    "sigma scalar",
+    "scalar",
+    "",
+    "clamp",
+    "clang -O3",
+    "c",
+    "-O3",
+    "addchk",
+    "sigma simd (checked)",
+    "simd",
+    "",
+    "addchk",
+    "sigma scalar (checked)",
+    "scalar",
+    "",
+    "addchk",
+    "clang -O3 (unchecked)",
+    "c",
+    "-O3",
+    "addchk",
+    "clang -O3 (checked)",
+    "c",
+    "-O3 -DCHECKED",
+];
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func num[s: str] return[i64] {
+    match strings::parse_i64[s] {
+        Ok[v] => { return v; },
+        Err[e] => { return 0 - 1; },
+    };
+    return 0 - 1;
+}
+
+// variant v's executable, built
+func build[v: i64, idx: i64] return[own str!_] {
+    expr kernel = VARIANTS[v * 4];
+    expr kind   = VARIANTS[v * 4 + 2];
+    expr flags  = VARIANTS[v * 4 + 3];
+    expr exe    = cat[[OUT, "/", kernel, "_", kind, script::pad_num[idx, 0]?[..]]]?;
+    mut c       = cmd::new[];
+    if[strings::equal[kind, "c"]] {
+        c.arg["clang"];
+        over[i = 0 until script::ws_count[flags]] {
+            c.arg[script::ws_field[flags, i]];
+        };
+        c.args_from[[cat[[SRC, "/", kernel, ".c"]]?[..], "-o", exe[..]]];
+    } else {
+        c.args_from[[
+            "build/sigc",
+            cat[[SRC, "/", kernel, "_", kind, ".sig"]]?[..],
+            "-t",
+            "arm64",
+            "-O2",
+            "-o",
+            exe[..],
+        ]];
+    };
+    expr cmdline = c.render[]?;
+    c.stderr_to_stdout[];
+    expr log = c.output_any[]?;
+    if[c.exit_code[] != 0] {
+        io::eprint[["build failed: ", cmdline[..], "\n", log[..]]];
+        return Err[script::ProcError.Failed];
+    };
+    return Ok[exe];
+}
+
+store result {
+    mut ns: i64;
+    mut lo: f64;
+    mut hi: f64;
+}
+
+// the fastest of runs runs of exe on core, and the range of its checksums
+func run[exe: str, runs: i64, core: str, r: result] return[i64!_] {
+    set r.ns = 0 - 1;
+    over[k = 0 until runs] {
+        mut c = cmd::new[];
+        c.args_from[["taskset", "-c", core, exe]];
+        c.stderr_to_stdout[];
+        expr out = c.output_any[]?;
+        expr s   = out[..];
+        // "sum S ns N"
+        expr at      = strings::find[s, "sum "];
+        mut ns       = 0 - 1;
+        mut sum: f64 = 0.0;
+        mut ok       = false;
+        if[at >= 0] {
+            expr l = s[at until script::line_end[s, at]] as str;
+            if[script::ws_count[l] >= 4 && strings::equal[script::ws_field[l, 2], "ns"]] {
+                set ns = num[script::ws_field[l, 3]];
+                match floatconv::parse_f64[script::ws_field[l, 1]] {
+                    Ok[v] => {
+                        set sum = v;
+                        set ok  = ns >= 0;
+                    },
+                    Err[e] => {},
+                };
+            };
+        };
+        if[c.exit_code[] != 0 || !ok] {
+            expr code = c.exit_code[];
+            io::eprint[[f"run failed: {exe} (exit {code})\n", s]];
+            return Err[script::ProcError.Failed];
+        };
+        if[r.ns < 0 || ns < r.ns] {
+            set r.ns = ns;
+        };
+        if[sum < r.lo] {
+            set r.lo = sum;
+        };
+        if[sum > r.hi] {
+            set r.hi = sum;
+        };
+    };
+    return Ok[0];
+}
+
+// v right-aligned in width columns, with `point` digits after a decimal
+// point (v is scaled by 10^point)
+func print_fixed[v: i64, point: i64, width: i64] return[i64!_] {
+    mut scale = 1;
+    over[i = 0 until point] {
+        set scale = scale * 10;
+    };
+    expr whole = script::pad_num[v / scale, 0]?;
+    expr frac  = script::pad_num[v % scale, point]?;
+    over[i = strings::len[whole[..]] + 1 + point until width] {
+        io::print[" "];
+    };
+    io::print[whole[..], ".", frac[..]];
+    return Ok[0];
+}
+
+func print_left[s: str, width: i64] {
+    io::print[s];
+    over[i = strings::len[s] until width] {
+        io::print[" "];
+    };
+}
+
+mut runs: i64 = 5;
+mut core: str = "7";
+mut ai        = 0;
+limit[ai < script::arg_count[]][ai += 1] {
+    expr a = script::arg[ai];
+    if[strings::equal[a, "--runs"] && ai + 1 < script::arg_count[]] {
+        set ai += 1;
+        set runs = num[script::arg[ai]];
+    } elif[strings::equal[a, "--core"] && ai + 1 < script::arg_count[]] {
+        set ai += 1;
+        set core = script::arg[ai];
+    } else {
+        io::eprint[["usage: run.sigs [--runs N] [--core C]\n"]];
+        return 2;
+    };
+};
+
+if[runs < 1] {
+    io::eprint[["run.sigs: --runs needs a positive number\n"]];
+    return 2;
+};
+
+script::set_echo[false];
+script::run[["mkdir", "-p", OUT]]?;
+io::print["kernel   variant                           ms  vs clang -O3\n"];
+mut v = 0;
+limit[v < NV] {
+    // one kernel: variants v until w
+    expr kernel = VARIANTS[v * 4];
+    mut w       = v;
+    limit[w < NV && strings::equal[VARIANTS[w * 4], kernel]][w += 1] {};
+    mut times = [0, 0, 0, 0];
+    mut r     = result[ns = 0, lo = 1.0e300, hi = 0.0 - 1.0e300];
+    mut base  = 0 - 1;
+    over[i = v until w] {
+        expr exe = build[i, i - v]?;
+        run[exe[..], runs, core, r]?;
+        set times[i - v] = r.ns;
+        if[base < 0 && strings::starts_with[VARIANTS[i * 4 + 1], "clang -O3"]] {
+            set base = r.ns;
+        };
+    };
+    over[i = v until w] {
+        expr ns = times[i - v];
+        print_left[kernel, 8];
+        io::print[" "];
+        print_left[VARIANTS[i * 4 + 1], 26];
+        io::print[" "];
+        print_fixed[(ns + 50000) / 100000, 1, 9]?;
+        io::print[" "];
+        print_fixed[(ns * 100 + base / 2) / base, 2, 12]?;
+        io::print["x\n"];
+    };
+    // reassociated float sums may differ in the last place
+    mut mag = r.hi;
+    if[0.0 - r.lo > mag] {
+        set mag = 0.0 - r.lo;
+    };
+    if[mag < 1.0] {
+        set mag = 1.0;
+    };
+    if[r.hi - r.lo > 0.000001 * mag] {
+        print_left[kernel, 8];
+        io::print[" CHECKSUM MISMATCH: ", r.lo, " .. ", r.hi, "\n"];
+    };
+    io::print["\n"];
+    set v = w;
+};

@@ -1,0 +1,27 @@
+// 32-bit pointer lowering (sigil -P 4): pointers are 4 bytes and class w,
+// so { i32, ptr } is 8 bytes with the pointer at offset 4. Checked by
+// `tools/tasks/sigil/ptr32.sigs`; no backend runs it yet.
+type @node = { i32, ptr(void) };
+
+pub func i32 @total(ptr(@node) %n) {
+@entry:
+    chk null ptr(@node) %n
+    %slot = alloca ptr(@node)
+    store ptr(@node) %n, ptr(ptr(@node)) %slot
+    jmp @loop
+@loop:
+    %acc = phi i32 @entry 0, @body %acc2
+    %p = load ptr(@node), ptr(ptr(@node)) %slot
+    %z = ceq ptr(@node) %p, null
+    jnz %z, @done, @body
+@body:
+    %vf = field ptr(@node) %p, i32 0
+    %v = load i32, ptr(i32) %vf
+    %acc2 = add i32 %acc, %v
+    %nf = field ptr(@node) %p, i32 1
+    %nx = load ptr(@node), ptr(ptr(@node)) %nf
+    store ptr(@node) %nx, ptr(ptr(@node)) %slot
+    jmp @loop
+@done:
+    ret i32 %acc
+}

@@ -1,0 +1,72 @@
+// switch: a jump table. The index is an i64 taken as unsigned; below the
+// number of targets it picks that target, otherwise the default. Targets
+// may repeat (holes share the default block) and carry phis at the join.
+// Exit 0 = all checks pass; K = check K failed.
+func i64 @pick(i64 %x) {
+@entry:
+    %i = sub i64 %x, 10
+    switch %i, @dflt, @c10, @c11, @c12, @dflt, @c10, @c14
+@c10:
+    %a = copy i64 100
+    jmp @join
+@c11:
+    %b = copy i64 110
+    jmp @join
+@c12:
+    %c = copy i64 120
+    jmp @join
+@c14:
+    %d = copy i64 140
+    jmp @join
+@dflt:
+    %e = copy i64 -1
+    jmp @join
+@join:
+    %r = phi i64 @c10 %a, @c11 %b, @c12 %c, @c14 %d, @dflt %e
+    ret i64 %r
+}
+
+func i64 @check(i64 %n, i64 %want, i64 %k) {
+@entry:
+    %got = call i64 @pick(i64 %n)
+    %ok = ceq i64 %got, %want
+    jnz %ok, @good, @bad
+@good:
+    ret i64 0
+@bad:
+    ret i64 %k
+}
+
+pub func i64 @main() {
+@entry:
+    %r1 = call i64 @check(i64 10, i64 100, i64 1)
+    jnz %r1, @fail, @n2
+@n2:
+    %r2 = call i64 @check(i64 11, i64 110, i64 2)
+    jnz %r2, @fail, @n3
+@n3:
+    %r3 = call i64 @check(i64 12, i64 120, i64 3)
+    jnz %r3, @fail, @n4
+@n4:
+    %r4 = call i64 @check(i64 13, i64 -1, i64 4)
+    jnz %r4, @fail, @n5
+@n5:
+    %r5 = call i64 @check(i64 14, i64 100, i64 5)
+    jnz %r5, @fail, @n6
+@n6:
+    %r6 = call i64 @check(i64 15, i64 140, i64 6)
+    jnz %r6, @fail, @n7
+@n7:
+    // below the table (negative index wraps to a huge unsigned value)
+    %r7 = call i64 @check(i64 9, i64 -1, i64 7)
+    jnz %r7, @fail, @n8
+@n8:
+    // just past the table
+    %r8 = call i64 @check(i64 16, i64 -1, i64 8)
+    jnz %r8, @fail, @n9
+@n9:
+    %r9 = call i64 @check(i64 1000000, i64 -1, i64 9)
+    ret i64 %r9
+@fail:
+    ret i64 %r1
+}

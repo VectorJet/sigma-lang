@@ -1,0 +1,6 @@
+// int<N, signed> needs signed = 0 or 1 (book 29.1.1)
+pub func i64 @main() {
+@entry:
+    %a = copy int<8, 2> 0
+    ret i64 0
+}

@@ -1,0 +1,3 @@
+build
+run kernel arm64 11
+output bare: program bare (x86_64-linux-gnu, debug)

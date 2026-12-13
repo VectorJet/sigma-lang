@@ -1,0 +1,8 @@
+// An unknown item in a data initializer is an error. `z` is QBE's spelling
+// of zero fill; sigIL says `skip`. It used to be ignored silently, which
+// turned `{ z 4096 }` into an empty object.
+data @buf = { z 4096 }
+pub func i64 @main() {
+@entry:
+    ret i64 0
+}

@@ -1,0 +1,15 @@
+// Conversions: zext/sext/trunc, fptosi/fptoui, sitofp/uitofp, fext/ftrunc.
+pub func i32 @main() {
+@entry:
+    %a = zext i8 200 to i32
+    %b = sext i8 200 to i32
+    %t = trunc i64 0x100000007 to i32
+    %f = fptosi f64 3.5 to i32
+    %u = uitofp i32 4 to f32
+    %k = fptoui f32 %u to i32
+    %s = add i32 %a, %b
+    %s2 = add i32 %s, %t
+    %s3 = add i32 %s2, %f
+    %s4 = add i32 %s3, %k
+    ret i32 %s4
+}

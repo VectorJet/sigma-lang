@@ -1,0 +1,5 @@
+// expect-exit: 3
+// expect-out: a
+// expect-out: b
+// bogus line
+code

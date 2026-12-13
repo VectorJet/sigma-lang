@@ -1,0 +1,13 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/book-semantic.sigs — the book's code samples through the
+ * semantic checker (`build/sigc -S`), compared with the baseline in
+ * tools/compiler-tools/book_semantic_baseline.txt: a block that newly fails,
+ * changes its diagnostic, or starts passing fails the gate.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigs["tools/compiler-tools/book_semantic.sigs", ""]?;

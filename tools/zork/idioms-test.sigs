@@ -1,0 +1,175 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/zork/idioms-test.sigs — the Z4 gate: every idiom in std/zork/idioms.sig
+ * has a corpus fixture (tests/diag/idioms/idiom_*.sig), and every fixture
+ * names the pattern it covers. Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[tools::zork::zorksrc];
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+mut problems = text::builder_new[heap::default_allocator[]];
+mut nprob    = 0;
+expr reg          = zorksrc::zpath["idioms"]?;
+
+// the patterns, in order
+mut patterns = script::table_new[];
+mut npat     = 0;
+mut dup      = false;
+{
+    expr rows   = zorksrc::legacy["idioms"]?;
+    expr rs     = rows[..];
+    mut at = 0;
+    limit[at < slen[rs]] {
+        expr e    = script::line_end[rs, at];
+        expr r    = rs[at until e] as str;
+        set at    = e + 1;
+        expr tab  = strings::find_byte[r, 9];
+        expr n    = r[0 until tab] as str;
+        expr line = r[tab + 1 until slen[r]] as str;
+        mut ok = strings::count_byte[line, 124] == 2;
+        mut pattern: str = "";
+        if[ok] {
+            expr b1   = strings::find_byte[line, 124];
+            expr rest = line[b1 + 1 until slen[line]] as str;
+            expr b2   = strings::find_byte[rest, 124];
+            set pattern = strings::trim[line[0 until b1] as str];
+            set ok = slen[pattern] > 0 && slen[strings::trim[rest[0 until b2] as str]] > 0
+                && slen[strings::trim[rest[b2 + 1 until slen[rest]] as str]] > 0;
+        };
+        if[!ok] {
+            problems.append[fmt3[reg[..], ":", n]?[..]]?;
+            problems.append[": expected PATTERN | WHY | FIX\n"]?;
+            set nprob += 1;
+            continue;
+        };
+        set npat += 1;
+        if[patterns.has[pattern]] {
+            set dup = true;
+        };
+        patterns.put[pattern, ""]?;
+    };
+};
+if[npat != 30] {
+    expr c = script::pad_num[npat, 0]?;
+    problems.append[fmt3[reg[..], ": expected 30 idioms, found ", c[..]]?[..]]?;
+    problems.append["\n"]?;
+    set nprob += 1;
+};
+if[dup] {
+    problems.append[reg[..]]?;
+    problems.append[": duplicate patterns\n"]?;
+    set nprob += 1;
+};
+
+// the fixtures and the idiom each names
+mut used  = script::table_new[];
+expr fixtures  = script::glob["tests/diag/idioms/idiom_*.sig"]?;
+expr fx        = fixtures[..];
+mut nfix  = 0;
+mut at    = 0;
+limit[at < slen[fx]] {
+    expr e = script::line_end[fx, at];
+    expr f = fx[at until e] as str;
+    set at = e + 1;
+    set nfix += 1;
+    expr src = script::read[f]?;
+    expr s   = src[..];
+    // ^// Idiom: (\S+)  (multiline)
+    mut name: str = "";
+    mut p         = 0;
+    limit[p < slen[s]] {
+        expr q    = script::line_end[s, p];
+        expr line = s[p until q] as str;
+        set p     = q + 1;
+        if[strings::starts_with[line, "// Idiom: "] && slen[line] > 10 && !strings::is_space[line[10]]] {
+            expr rest  = line[10 until slen[line]] as str;
+            mut k = 0;
+            limit[k < slen[rest] && !strings::is_space[rest[k]]][k += 1] {};
+            set name = rest[0 until k] as str;
+            break;
+        };
+    };
+    if[slen[name] == 0] {
+        problems.append[f]?;
+        problems.append[": no '// Idiom: PATTERN' marker\n"]?;
+        set nprob += 1;
+        continue;
+    };
+    used.put[name, f]?;
+    if[!strings::contains[s, "// expect-error:"]] {
+        problems.append[f]?;
+        problems.append[": no expect-error code\n"]?;
+        set nprob += 1;
+    };
+    if[!strings::contains[s, "// expect-diag:"]] {
+        problems.append[f]?;
+        problems.append[": no expect-diag text\n"]?;
+        set nprob += 1;
+    };
+};
+if[nfix != 30] {
+    expr c = script::pad_num[nfix, 0]?;
+    problems.append[fmt3["tests/diag/idioms: expected 30 fixtures, found ", c[..], ""]?[..]]?;
+    problems.append["\n"]?;
+    set nprob += 1;
+};
+// sorted(set(patterns) - set(used)), then the other way
+expr pk = keys_sorted[patterns]?;
+mut p = 0;
+limit[p < slen[pk[..]]] {
+    expr e = script::line_end[pk[..], p];
+    expr k = pk[p until e] as str;
+    set p  = e + 1;
+    if[!used.has[k]] {
+        problems.append[fmt3["idiom '", k, "' has no corpus fixture"]?[..]]?;
+        problems.append["\n"]?;
+        set nprob += 1;
+    };
+};
+expr uk = keys_sorted[used]?;
+set p = 0;
+limit[p < slen[uk[..]]] {
+    expr e = script::line_end[uk[..], p];
+    expr k = uk[p until e] as str;
+    set p  = e + 1;
+    if[!patterns.has[k]] {
+        problems.append[fmt3["fixture names idiom '", k, "', which is not in idioms.sig"]?[..]]?;
+        problems.append["\n"]?;
+        set nprob += 1;
+    };
+};
+if[nprob > 0] {
+    expr all    = problems.to_owned[]?;
+    expr a      = all[..];
+    mut q  = 0;
+    limit[q < slen[a]] {
+        expr e = script::line_end[a, q];
+        io::print["FAIL: ", a[q until e] as str, "\n"];
+        set q = e + 1;
+    };
+    return 1;
+};
+io::print["zork idioms: ok (30 patterns, 30 corpus fixtures)\n"];
+
+func fmt3[a: str, b: str, c: str] return[own str!_] {
+    return Ok[text::join[[a, b, c], ""]?];
+}
+
+func keys_sorted[t: script::table] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until t.count[]] {
+        b.append[t.key_at[i]]?;
+        b.append["\n"]?;
+    };
+    expr all = b.to_owned[]?;
+    return Ok[script::sort_lines[all[..]]?];
+}

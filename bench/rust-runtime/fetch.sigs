@@ -1,0 +1,39 @@
+#!/usr/bin/env -S sigc run
+/*
+ * bench/rust-runtime/fetch.sigs — fetch Rust's runtime benchmark suite
+ * (rustc-perf collector/runtime-benchmarks + benchlib) into build/external/rustc-perf
+ * (gitignored), pinned, and make benchlib build outside rustc-perf's cargo
+ * workspace. Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+
+const REV: str = "36cd9ca6f8e54be319c7e47f5494fb9674c95999";
+const DIR: str = "build/external/rustc-perf";
+
+if[script::is_dir["build/external/rustc-perf/collector/runtime-benchmarks"]] {
+    io::print["build/external/rustc-perf already present\n"];
+    return 0;
+};
+
+script::run[["git", "init", "-q", DIR]]?;
+script::run[["git", "-C", DIR, "remote", "add", "origin", "https://github.com/rust-lang/rustc-perf"]]?;
+script::run[["git", "-C", DIR, "sparse-checkout", "set", "collector/runtime-benchmarks", "collector/benchlib"]]?;
+script::run[["git", "-C", DIR, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", REV]]?;
+script::run[["git", "-C", DIR, "checkout", "-q", "FETCH_HEAD"]]?;
+
+// the cone checkout brings the workspace manifests; without them benchlib's
+// `workspace = true` dependencies need versions
+script::run[["rm", "-f", "build/external/rustc-perf/Cargo.toml", "build/external/rustc-perf/collector/Cargo.toml"]]?;
+expr toml = "build/external/rustc-perf/collector/benchlib/Cargo.toml";
+expr s0   = script::read[toml]?;
+expr s1   = script::replace[s0[..], "anyhow = { workspace = true }", "anyhow = \"1\""]?;
+expr s2   = script::replace[s1[..], "clap = { workspace = true,", "clap = { version = \"4\","]?;
+expr s3   = script::replace[s2[..], "env_logger = { workspace = true }", "env_logger = \"0.11\""]?;
+expr s4   = script::replace[s3[..], "log = { workspace = true }", "log = \"0.4\""]?;
+expr s5   = script::replace[s4[..], "serde = { workspace = true,", "serde = { version = \"1\","]?;
+expr s    = script::replace[s5[..], "serde_json = { workspace = true }", "serde_json = \"1\""]?;
+script::write[toml, s[..]]?;
+io::print["fetched rustc-perf ", REV, "\n"];
+return 0;

@@ -1,0 +1,84 @@
+# a w copy of a constant above INT32_MAX into a stack slot stores 4
+# bytes: amd64 once stored the high half too, zeroing the next slot.
+# More constant phis are live across calls than there are callee-saved
+# registers, so some phi edges copy their constant into a slot.
+
+export
+function w $f(w %c) {
+@start
+	jnz %c, @one, @two
+@one
+	call $clobber()
+	jmp @join
+@two
+	call $clobber()
+	jmp @join
+@join
+	%v0 =w phi @one 4294967295, @two 1
+	%v1 =w phi @one 4294967294, @two 2
+	%v2 =w phi @one 4294967293, @two 3
+	%v3 =w phi @one 4294967292, @two 4
+	%v4 =w phi @one 4294967291, @two 5
+	%v5 =w phi @one 4294967290, @two 6
+	%v6 =w phi @one 4294967289, @two 7
+	%v7 =w phi @one 4294967288, @two 8
+	%v8 =w phi @one 4294967287, @two 9
+	%v9 =w phi @one 4294967286, @two 10
+	call $clobber()
+	%s =w copy 0
+	%s =w xor %s, %v0
+	%s =w mul %s, 3
+	%s =w xor %s, %v1
+	%s =w mul %s, 3
+	%s =w xor %s, %v2
+	%s =w mul %s, 3
+	%s =w xor %s, %v3
+	%s =w mul %s, 3
+	%s =w xor %s, %v4
+	%s =w mul %s, 3
+	%s =w xor %s, %v5
+	%s =w mul %s, 3
+	%s =w xor %s, %v6
+	%s =w mul %s, 3
+	%s =w xor %s, %v7
+	%s =w mul %s, 3
+	%s =w xor %s, %v8
+	%s =w mul %s, 3
+	%s =w xor %s, %v9
+	%s =w mul %s, 3
+	call $clobber()
+	%s =w xor %s, %v0
+	%s =w mul %s, 5
+	%s =w xor %s, %v1
+	%s =w mul %s, 5
+	%s =w xor %s, %v2
+	%s =w mul %s, 5
+	%s =w xor %s, %v3
+	%s =w mul %s, 5
+	%s =w xor %s, %v4
+	%s =w mul %s, 5
+	%s =w xor %s, %v5
+	%s =w mul %s, 5
+	%s =w xor %s, %v6
+	%s =w mul %s, 5
+	%s =w xor %s, %v7
+	%s =w mul %s, 5
+	%s =w xor %s, %v8
+	%s =w mul %s, 5
+	%s =w xor %s, %v9
+	%s =w mul %s, 5
+	ret %s
+}
+
+# >>> driver
+# void clobber(void) {}
+# extern unsigned f(int);
+# static unsigned g(int c) {
+# 	unsigned v[10], s = 0;
+# 	for (int k = 0; k < 10; k++) v[k] = c ? 4294967295u - k : k + 1;
+# 	for (int k = 0; k < 10; k++) s = (s ^ v[k]) * 3;
+# 	for (int k = 0; k < 10; k++) s = (s ^ v[k]) * 5;
+# 	return s;
+# }
+# int main() { return !(f(1) == g(1) && f(0) == g(0)); }
+# <<<

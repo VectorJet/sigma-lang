@@ -1,0 +1,10 @@
+[Zork][Parse] error[P001]: Syntax error: a call is written with square brackets, found '('
+ --> tests/diag/first-hour/user_call_parens.sig:9:17
+   |
+ 9 |     return twice(21);
+   |                 ^
+   |
+   = why:  'twice' is called with parentheses, but Sigma calls a function with
+           square brackets.
+   = fix:  Write twice[x] instead of twice(x).
+   = book: 13.8

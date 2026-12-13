@@ -1,0 +1,38 @@
+// An i64 flag set from a u8 comparison (cond ? 1 : 0 through slots): copy
+// propagation may replace a w-class phi of 0/1 by the jnz's comparison,
+// but not an l-class one; rv64's instruction selection asserted on the
+// 32-bit value standing for an i64. The byte at index 4 is 0, so the flag
+// is 1 and main returns 42.
+pub func i64 @main() {
+@entry:
+    %buf = alloca [u8 x 64]
+    %flag = alloca i64
+    %i = alloca i64
+    store i64 0, ptr(i64) %i
+    jmp @fill
+@fill:
+    %n = load i64, ptr(i64) %i
+    %more = cslt i64 %n, 64
+    jnz %more, @put, @done
+@put:
+    %p = elem ptr([u8 x 64]) %buf, i64 %n
+    store u8 0, ptr(u8) %p
+    %n1 = add i64 %n, 1
+    store i64 %n1, ptr(i64) %i
+    jmp @fill
+@done:
+    store i64 0, ptr(i64) %flag
+    %q = elem ptr([u8 x 64]) %buf, i64 4
+    %b = load u8, ptr(u8) %q
+    %z = ceq u8 %b, 0
+    jnz %z, @set, @noset
+@set:
+    store i64 1, ptr(i64) %flag
+    jmp @skip
+@noset:
+    jmp @skip
+@skip:
+    %f = load i64, ptr(i64) %flag
+    %r = mul i64 %f, 42
+    ret i64 %r
+}

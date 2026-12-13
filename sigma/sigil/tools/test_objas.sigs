@@ -1,0 +1,347 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/test_objas.sigs TARGET [inputs...] — differential test
+ * for sigil's built-in assembler (--object).
+ *
+ * For each input, sigil writes assembly as usual and GNU as assembles it;
+ * sigil --object assembles the same text internally. A hand-written .s input
+ * (test/as, test/as/TARGET) is appended to an empty module's output with
+ * --append-assembly, so both assemblers see the same text. objdiff.sigs then
+ * requires the two objects to be equivalent (bytes, relocations, symbols).
+ *
+ *   TARGET: amd64_sysv | arm64 | rv64 | arm32
+ *   inputs default to the sigil and QBE test corpora.
+ * env: JOBS (parallelism), KEEP=1 keeps the work directory, VERBOSE=1,
+ * SHOW (failures shown, 40), QBEFLAGS (extra sigil flags for corpus inputs,
+ * e.g. -g). Run from the repository root.
+ *
+ * Internally: `--worker T TMP I N` handles every Nth input of TMP/list from
+ * the Ith, writing TMP/results.I.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[tools::lib::check];
+
+const QBE: str = "sigma/sigil/qbe";
+
+func gas_of[t: str] return[str] {
+    if[strings::equal[t, "amd64_sysv"]] {
+        return "x86_64-linux-gnu-as";
+    } elif[strings::equal[t, "arm64"]] {
+        return "aarch64-linux-gnu-as";
+    } elif[strings::equal[t, "rv64"]] {
+        return "riscv64-linux-gnu-as";
+    } elif[strings::equal[t, "arm32"]] {
+        return "arm-linux-gnueabihf-as";
+    };
+    return "";
+}
+
+func first_line[s: str] return[str] {
+    return s[0 until script::line_end[s, 0]] as str;
+}
+
+// the first line of path holding "sigil-as" (after it, when cut), else the first line
+func err_line[path: str, cut: bool] return[own str!_] {
+    expr s = script::read[path]?;
+    expr k = strings::find[s[..], "sigil-as"];
+    if[k < 0] {
+        return Ok[text::concat[first_line[s[..]], ""]?];
+    };
+    mut st = k;
+    limit[st > 0 && s[st - 1] != 10][st -= 1] {};
+    expr l = s[st until script::line_end[s[..], k]] as str;
+    if[cut] {
+        expr c = strings::find[l, "sigil-as: "];
+        if[c >= 0] {
+            return Ok[text::concat[l[c + 10 until strings::len[l]] as str, ""]?];
+        };
+    };
+    return Ok[text::concat[l, ""]?];
+}
+
+// run argv with stdout and stderr to files ("" = /dev/null); its exit code
+func run_to[argv: noescape slice[str], out: str, err: str] return[i64] {
+    mut c = cmd::new[];
+    c.args_from[argv];
+    mut o: str = "/dev/null";
+    if[strings::len[out] > 0] {
+        set o = out;
+    };
+    mut e: str = "/dev/null";
+    if[strings::len[err] > 0] {
+        set e = err;
+    };
+    c.stdout[o];
+    c.stderr[e];
+    return code_of[c];
+}
+
+func objdiff[ours: str, gas: str, diff: str] return[bool] {
+    return run_to[["build/sigc", "run", "sigma/sigil/tools/objdiff.sigs", ours, gas], diff, diff] == 0;
+}
+
+func rel[f: str] return[str] {
+    return f;
+}
+
+// one input: its result line
+func one[t: str, gas: str, tmp: str, f: str, flags: str] return[own str!_] {
+    expr b    = script::replace[f, "/", "_"]?;
+    expr d    = check::cat[[tmp, "/", b[..]]]?;
+    expr ds   = check::cat[[d[..], ".s"]]?;
+    expr gaso = check::cat[[d[..], ".gas.o"]]?;
+    expr gase = check::cat[[d[..], ".gas.err"]]?;
+    expr ouro = check::cat[[d[..], ".our.o"]]?;
+    expr ours = check::cat[[d[..], ".our.s"]]?;
+    expr errp = check::cat[[d[..], ".err"]]?;
+    expr diff = check::cat[[d[..], ".diff"]]?;
+    if[strings::ends_with[f, ".s"]] {
+        expr empty = check::cat[[d[..], ".empty.sigil"]]?;
+        script::write[empty[..], ""]?;
+        script::run[[QBE, "-t", t, "-o", ds[..], empty[..]]]?;
+        expr head = script::read[ds[..]]?;
+        expr body = script::read[f]?;
+        expr all  = check::cat[[head[..], body[..]]]?;
+        script::write[ds[..], all[..]]?;
+        if[run_to[[gas, "-o", gaso[..], ds[..]], "", gase[..]] != 0] {
+            expr ge = script::read[gase[..]]?;
+            return check::cat[["FAIL ", f, ": gas rejects: ", first_line[ge[..]]]];
+        };
+        if[run_to[[QBE, "-t", t, "--object", "--append-assembly", f, "-o", ouro[..], empty[..]], "", errp[..]] != 0] {
+            return check::cat[["FAIL ", f, ": ", err_line[errp[..], false]?[..]]];
+        };
+    } else {
+        // inputs the backend itself rejects are not assembler cases
+        mut c1 = cmd::new[];
+        c1.args_from[["timeout", "60", QBE]];
+        if[strings::len[flags] > 0] {
+            c1.arg[flags];
+        };
+        c1.args_from[["-t", t, "-o", ds[..], f]];
+        c1.stderr["/dev/null"];
+        if[code_of[c1] != 0] {
+            return check::cat[["skip ", f]];
+        };
+        if[run_to[[gas, "-o", gaso[..], ds[..]], "", gase[..]] != 0] {
+            return check::cat[["skip ", f, " (gas rejects)"]];
+        };
+        mut c2 = cmd::new[];
+        c2.args_from[["timeout", "60", QBE]];
+        if[strings::len[flags] > 0] {
+            c2.arg[flags];
+        };
+        c2.args_from[["-t", t, "--object", "--assembly-output", ours[..], "-o", ouro[..], f]];
+        c2.stderr[errp[..]];
+        if[code_of[c2] != 0] {
+            return check::cat[["FAIL ", f, ": ", err_line[errp[..], true]?[..]]];
+        };
+        // GAS sees exactly the text the built-in assembler saw: some backend
+        // output (anonymous names) differs between two compiler runs
+        run_to[[gas, "-o", gaso[..], ours[..]], "", ""];
+    };
+    if[objdiff[ouro[..], gaso[..], diff[..]]] {
+        return check::cat[["ok ", f]];
+    };
+    expr dd = script::read[diff[..]]?;
+    return check::cat[["FAIL ", f, ": ", first_line[dd[..]]]];
+}
+
+func lines_count[s: str, prefix: str] return[i64] {
+    mut n  = 0;
+    mut at = 0;
+    limit[at < strings::len[s]] {
+        expr e = script::line_end[s, at];
+        if[strings::starts_with[s[at until e] as str, prefix]] {
+            set n += 1;
+        };
+        set at = e + 1;
+    };
+    return n;
+}
+
+cmd::set_echo[false];
+if[script::arg_count[] < 1] {
+    io::eprint[["usage: test_objas.sigs TARGET [inputs...]\n"]];
+    return 2;
+};
+
+expr flags = script::env["QBEFLAGS"];
+// a worker: every Nth input from the Ith
+if[strings::equal[script::arg[0], "--worker"]] {
+    expr t    = script::arg[1];
+    expr tmp  = script::arg[2];
+    expr i0   = strings::parse_i64[script::arg[3]]?;
+    expr nw   = strings::parse_i64[script::arg[4]]?;
+    expr lp   = check::cat[[tmp, "/list"]]?;
+    expr list = script::read[lp[..]]?;
+    expr ls   = list[..];
+    mut res   = text::builder_new[heap::default_allocator[]];
+    mut at    = 0;
+    mut k     = 0;
+    limit[at < strings::len[ls]][k += 1] {
+        expr e = script::line_end[ls, at];
+        expr f = ls[at until e] as str;
+        set at = e + 1;
+        if[k % nw != i0] {
+            continue;
+        };
+        expr r = one[t, gas_of[t], tmp, f, flags]?;
+        res.append[r[..]]?;
+        res.append["\n"]?;
+    };
+    expr rp  = check::cat[[tmp, "/results.", script::arg[3]]]?;
+    expr out = res.to_owned[]?;
+    script::write[rp[..], out[..]]?;
+    return 0;
+};
+
+expr t   = script::arg[0];
+expr gas = gas_of[t];
+if[strings::len[gas] == 0] {
+    io::eprint[["unknown target ", t, "\n"]];
+    return 2;
+};
+
+if[!check::have[gas]] {
+    io::print["SKIP objas ", t, ": ", gas, " not installed\n"];
+    return 0;
+};
+
+expr tdir = script::temp_dir["sigil-objas"]?;
+expr tmp  = tdir[..];
+expr keep = strings::equal[script::env["KEEP"], "1"];
+if[keep] {
+    io::print["work dir: ", tmp, "\n"];
+};
+
+// the inputs
+mut lb = text::builder_new[heap::default_allocator[]];
+if[script::arg_count[] > 1] {
+    over[i = 1 until script::arg_count[]] {
+        lb.append[script::arg[i]]?;
+        lb.append["\n"]?;
+    };
+} else {
+    expr p5 = check::cat[["sigma/sigil/test/as/", t, "/", "*.s"]]?;
+    expr pats = [
+        "tests/sigil/*.sigil",
+        "tests/sigil/*/*.sigil",
+        "sigma/sigil/test/*.ssa",
+        "sigma/sigil/test/as/*.s",
+        p5[..],
+    ];
+    over[i = 0 until 5] {
+        expr g = script::glob[pats[i]]?;
+        lb.append[g[..]]?;
+    };
+};
+
+expr list = lb.to_owned[]?;
+expr lp   = check::cat[[tmp, "/list"]]?;
+script::write[lp[..], list[..]]?;
+mut jobs = int_or[script::env["JOBS"], 0];
+if[jobs <= 0] {
+    expr np  = script::output[["nproc"]]?;
+    set jobs = int_or[strings::trim[np[..]], 4];
+};
+
+// the workers: this script again
+mut pids = text::builder_new[heap::default_allocator[]];
+over[i = 0 until jobs] {
+    expr is = script::pad_num[i, 0]?;
+    expr js = script::pad_num[jobs, 0]?;
+    expr pid = script::spawn[[
+        "build/sigc",
+        "run",
+        "sigma/sigil/tools/test_objas.sigs",
+        "--worker",
+        t,
+        tmp,
+        is[..],
+        js[..],
+    ]]?;
+    pids.append[script::pad_num[pid, 0]?[..]]?;
+    pids.append["\n"]?;
+};
+
+expr ps = pids.to_owned[]?;
+mut at  = 0;
+limit[at < strings::len[ps[..]]] {
+    expr e = script::line_end[ps[..], at];
+    script::wait[strings::parse_i64[ps[at until e] as str]?]?;
+    set at = e + 1;
+};
+
+mut rb = text::builder_new[heap::default_allocator[]];
+over[i = 0 until jobs] {
+    expr rp = check::cat[[tmp, "/results.", script::pad_num[i, 0]?[..]]]?;
+    if[script::exists[rp[..]]] {
+        expr r = script::read[rp[..]]?;
+        rb.append[r[..]]?;
+    };
+};
+
+expr results = rb.to_owned[]?;
+expr rs      = results[..];
+expr pass    = lines_count[rs, "ok "];
+expr fail    = lines_count[rs, "FAIL "];
+expr skip    = lines_count[rs, "skip "];
+if[strings::equal[script::env["VERBOSE"], "1"] || fail > 0] {
+    mut show = int_or[script::env["SHOW"], 0];
+    if[show <= 0] {
+        set show = 40;
+    };
+    mut fb = text::builder_new[heap::default_allocator[]];
+    set at = 0;
+    limit[at < strings::len[rs]] {
+        expr e = script::line_end[rs, at];
+        expr l = rs[at until e] as str;
+        if[strings::starts_with[l, "FAIL "]] {
+            fb.append[l]?;
+            fb.append["\n"]?;
+        };
+        set at = e + 1;
+    };
+    expr fl     = fb.to_owned[]?;
+    expr sorted = script::sort_lines[fl[..]]?;
+    expr ss     = sorted[..];
+    set at      = 0;
+    mut k       = 0;
+    limit[at < strings::len[ss] && k < show][k += 1] {
+        expr e = script::line_end[ss, at];
+        io::print[ss[at until e] as str, "\n"];
+        set at = e + 1;
+    };
+};
+
+io::print[f"objas {t}: {pass} ok, {fail} failed, {skip} skipped\n"];
+if[!keep] {
+    script::remove_tree[tmp]?;
+};
+
+if[fail > 0] {
+    return 1;
+};
+
+func int_or[s: str, d: i64] return[i64] {
+    match strings::parse_i64[s] {
+        Ok[v] => { return v; },
+        Err[e] => { return d; },
+    };
+    return d;
+}
+
+// a command's exit code; 128 when it died of a signal
+func code_of[c: cmd::Cmd] return[i64] {
+    match c.status[] {
+        Ok[v] => { return v; },
+        Err[e] => { return 128; },
+    };
+    return 128;
+}

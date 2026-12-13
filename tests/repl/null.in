@@ -1,0 +1,20 @@
+caps[unsafe]
+expr q: ptr[i64] = null
+@unsafe { deref[q]; }
+"after a null load"
+func sum_upto[p: ptr[i64], n: i64] return[i64] {
+    mut s: i64 = 0;
+    mut i: i64 = 0;
+    limit[i < n][i += 1] {
+        @unsafe {
+            if[i == 3] {
+                set s = s + deref[p];
+            };
+        };
+        set s = s + i;
+    };
+    return s;
+}
+sum_upto[q, 1000]
+"after a null load in a callee's loop"
+sum_upto[q, 3]

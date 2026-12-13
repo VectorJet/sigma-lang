@@ -1,0 +1,73 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/progress-schema.sigs — the progress event verbs agree. The
+ * writer (std::process::progress) sends each event as send[["VERB", ...]];
+ * sigc's renderer (sigma/compiler/driver/progress.sig) reads them with
+ * pr_verb[p, n, "VERB"]. Each side keeps its own list: the stdlib cannot
+ * import the compiler. This gate fails when one side sends or reads a verb
+ * the other does not, or when it finds no verbs at all.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[tools::lib::check];
+
+// the first capture of pattern on each line of text, as " a b c " (a space
+// before and after each)
+func verbs[text: str, pattern: str] return[own str!_] {
+    mut re = regex::compile[pattern, regex::MULTILINE]?;
+    mut m  = regex::captures_new[];
+    mut out: str = " ";
+    mut at: u64  = 0;
+    limit[at < text.len] {
+        mut e: u64 = at;
+        limit[e < text.len && text[e] != 10][e += 1] {};
+        expr line = text[at until e] as str;
+        if[re.search[line, 0, m]] {
+            set out = cat[[out, re.group[line, m, 1], " "]]?;
+        };
+        set at = e + 1;
+    };
+    re.deinit[];
+    return Ok[out];
+}
+
+// the verbs of from that are not in into, space-separated
+func missing[from: str, into: str] return[own str!_] {
+    mut out: str = "";
+    mut at: u64  = 0;
+    limit[at < from.len] {
+        mut e: u64 = at;
+        limit[e < from.len && from[e] != 32][e += 1] {};
+        if[e > at] {
+            expr tok = from[at until e] as str;
+            if[!strings::contains[into, cat[[" ", tok, " "]]?]] {
+                set out = cat[[out, tok, " "]]?;
+            };
+        };
+        set at = e + 1;
+    };
+    return Ok[out];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    match text::join[parts, ""] {
+        Ok[s] => { return Ok[s]; },
+        Err[e] => { return Err[e]; },
+    };
+}
+
+script::set_echo[false];
+expr writer   = script::read["sigma/lib/std/process/progress.sig"]?;
+expr renderer = script::read["sigma/compiler/driver/progress.sig"]?;
+expr sent = verbs[writer[..], "send\\[\\[\"([a-z]+)\""]?;
+expr read = verbs[renderer[..], "pr_verb\\[p, n, \"([a-z]+)\"\\]"]?;
+check::ok[sent.len > 2, "no send[[\"VERB\" events found in the writer"]?;
+check::ok[read.len > 2, "no pr_verb[p, n, \"VERB\"] reads found in the renderer"]?;
+expr unread = missing[sent[..], read[..]]?;
+expr unsent = missing[read[..], sent[..]]?;
+check::ok[unread.len == 0, cat[["sent but not read by the renderer: ", unread[..]]]?]?;
+check::ok[unsent.len == 0, cat[["read by the renderer but never sent: ", unsent[..]]]?]?;
+script::run[["echo", "progress-schema: writer and renderer agree"]]?;

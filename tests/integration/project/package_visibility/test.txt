@@ -1,0 +1,3 @@
+sigc main.sig -o app
+run app host 20
+sigc-fail C040 other-main.sig -o bad

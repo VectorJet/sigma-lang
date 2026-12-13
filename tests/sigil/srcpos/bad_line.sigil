@@ -1,0 +1,6 @@
+file 1 "src/a.sig"
+pub func i64 @g() {
+@entry:
+    loc 1 0 1
+    ret i64 0
+}

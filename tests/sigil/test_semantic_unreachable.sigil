@@ -1,0 +1,6 @@
+func void @has_dead_block() {
+@entry:
+    ret void
+@dead:
+    ret void
+}

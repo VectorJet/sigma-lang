@@ -1,0 +1,265 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/term/gen_grapheme.sigs [build/external/ucd] — generate
+ * sigma/lib/term/grapheme_table.sig and the grapheme test vectors. Run from
+ * the repository root after `make build/sigc`.
+ *
+ * From Unicode 17.0.0's GraphemeBreakProperty.txt, emoji-data.txt
+ * (Extended_Pictographic, Emoji_Presentation and Emoji_Modifier_Base) and
+ * DerivedCoreProperties.txt (InCB), one table of disjoint code point ranges,
+ * each 8 bytes of one string: lo and hi as 3 bytes big-endian, then a
+ * 2-byte property value, which packs:
+ *
+ *   bits 0-3  Grapheme_Cluster_Break: 1 CR, 2 LF, 3 Control, 4 Extend, 5 ZWJ,
+ *             6 Regional_Indicator, 7 Prepend, 8 SpacingMark, 9 L, 10 V,
+ *             11 T, 12 LV, 13 LVT (0: Other)
+ *   bit 4     Extended_Pictographic
+ *   bits 5-6  Indic_Conjunct_Break: 1 Consonant, 2 Extend, 3 Linker
+ *   bit 7     Emoji_Presentation
+ *   bit 8     Emoji_Modifier_Base
+ *
+ * and tests/integration/term/grapheme_vectors.txt from GraphemeBreakTest.txt:
+ * per line, the code points in hex, then `;` and the indexes (in code
+ * points) where a cluster starts.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+
+const OUT: str = "sigma/lib/term/grapheme_table.sig";
+const VEC: str = "tests/integration/term/grapheme_vectors.txt";
+const MAX: i64 = 1114112;
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func hexv[c: u8] return[i64] {
+    if[strings::is_digit[c]] {
+        return (c as i64) - 48;
+    };
+    return ((strings::to_lower[c] as i64) - 97) + 10;
+}
+
+func parse_hex[s: str] return[i64] {
+    mut v = 0;
+    over[i = 0 until slen[s]] {
+        set v = v * 16 + hexv[s[i]];
+    };
+    return v;
+}
+
+// the property value code of a field
+func gcb[p: str] return[i64] {
+    expr names = " CR LF Control Extend ZWJ Regional_Indicator Prepend SpacingMark L V T LV LVT ";
+    over[i = 0 until script::ws_count[names]] {
+        if[strings::equal[script::ws_field[names, i], p]] {
+            return i + 1;
+        };
+    };
+    return 0;
+}
+
+func incb[p: str] return[i64] {
+    if[strings::equal[p, "Consonant"]] { return 1; };
+    if[strings::equal[p, "Extend"]] { return 2; };
+    if[strings::equal[p, "Linker"]] { return 3; };
+    return 0;
+}
+
+// each data line of a UCD file: OR its property bits into val (0 GCB,
+// 1 emoji-data properties, 2 InCB)
+func each[path: str, which: i64, val: vector::vector[i64]] return[i64!_] {
+    expr src = script::read[path]?;
+    expr s   = src[..];
+    mut at   = 0;
+    limit[at < slen[s]] {
+        expr e    = script::line_end[s, at];
+        mut l     = s[at until e] as str;
+        set at    = e + 1;
+        expr hash = strings::find_byte[l, 35];
+        if[hash >= 0] {
+            set l = l[0 until hash] as str;
+        };
+        set l = strings::trim[l];
+        if[slen[l] == 0] {
+            continue;
+        };
+        expr s1     = strings::find_byte[l, 59];
+        expr cps    = strings::trim[l[0 until s1] as str];
+        expr rest   = l[s1 + 1 until slen[l]] as str;
+        expr s2     = strings::find_byte[rest, 59];
+        mut p1: str = strings::trim[rest];
+        mut p2: str = "";
+        if[s2 >= 0] {
+            set p1 = strings::trim[rest[0 until s2] as str];
+            set p2 = strings::trim[rest[s2 + 1 until slen[rest]] as str];
+        };
+        mut bits = 0;
+        if[which == 0] {
+            set bits = gcb[p1];
+        } elif[which == 1] {
+            if[strings::equal[p1, "Extended_Pictographic"]] {
+                set bits = 16;
+            } elif[strings::equal[p1, "Emoji_Presentation"]] {
+                set bits = 128;
+            } elif[strings::equal[p1, "Emoji_Modifier_Base"]] {
+                set bits = 256;
+            };
+        } elif[strings::equal[p1, "InCB"]] {
+            set bits = incb[p2] << 5;
+        };
+        if[bits == 0] {
+            continue;
+        };
+        expr dd = strings::find[cps, ".."];
+        mut lo  = parse_hex[cps];
+        mut hi  = lo;
+        if[dd >= 0] {
+            set lo = parse_hex[cps[0 until dd] as str];
+            set hi = parse_hex[cps[dd + 2 until slen[cps]] as str];
+        };
+        over[cp = lo to hi] {
+            val.put[cp, val.get[cp] | bits];
+        };
+    };
+    return Ok[0];
+}
+
+func put_byte[b: text::builder, v: i64] return[i64!_] {
+    expr d = "0123456789abcdef";
+    b.append["\\x"]?;
+    b.append[d[(v >> 4) & 15 until ((v >> 4) & 15) + 1] as str]?;
+    b.append[d[v & 15 until (v & 15) + 1] as str]?;
+    return Ok[0];
+}
+
+func put3[b: text::builder, v: i64] return[i64!_] {
+    put_byte[b, (v >> 16) & 255]?;
+    put_byte[b, (v >> 8) & 255]?;
+    put_byte[b, v & 255]?;
+    return Ok[0];
+}
+
+mut ucd: str = "build/external/ucd";
+if[script::arg_count[] > 0] {
+    set ucd = script::arg[0];
+};
+
+func path_in[d: str, f: str] return[own str!_] {
+    return Ok[text::join[[d, "/", f], ""]?];
+}
+
+mut val = vector::vector_new[i64][heap::default_allocator[]];
+over[i = 0 until MAX] {
+    val.push[0];
+};
+
+each[path_in[ucd, "GraphemeBreakProperty.txt"]?[..], 0, val]?;
+each[path_in[ucd, "emoji-data.txt"]?[..], 1, val]?;
+each[path_in[ucd, "DerivedCoreProperties.txt"]?[..], 2, val]?;
+
+// ranges of equal, nonzero values
+mut packed  = text::builder_new[heap::default_allocator[]];
+mut nranges = 0;
+mut lo      = 0 - 1;
+mut cur     = 0;
+over[cp = 0 to MAX] {
+    mut v = 0;
+    if[cp < MAX] {
+        set v = val.get[cp];
+    };
+    if[lo >= 0 && v == cur] {
+        continue;
+    };
+    if[lo >= 0] {
+        put3[packed, lo]?;
+        put3[packed, cp - 1]?;
+        put_byte[packed, (cur >> 8) & 255]?;
+        put_byte[packed, cur & 255]?;
+        set nranges += 1;
+        set lo = 0 - 1;
+    };
+    if[v != 0] {
+        set lo  = cp;
+        set cur = v;
+    };
+};
+
+expr pt = packed.to_owned[]?;
+expr out = text::join[[
+    "// Generated by tools/term/gen_grapheme.sigs from Unicode 17.0.0; do not edit.\n",
+    "// 8 bytes per range: lo (3, big-endian), hi (3), properties (2, big-endian).\n",
+    "// Properties: GCB | Extended_Pictographic << 4 | InCB << 5 |\n",
+    "// Emoji_Presentation << 7 | Emoji_Modifier_Base << 8.\n\n",
+    "mode[functional];\n\n",
+    "const RANGES: i64 = ",
+    script::pad_num[nranges, 0]?[..],
+    ";\n\n",
+    // one literal: Sigma has no adjacent-literal joining
+    "expr TABLE: str = \"",
+    pt[..],
+    "\";\n",
+], ""]?;
+script::write[OUT, out[..]]?;
+if[script::exists["build/sigc"]] {
+    script::run[["build/sigc", "fmt", OUT]]?;
+};
+
+// the test vectors
+expr tsrc = script::read[path_in[ucd, "GraphemeBreakTest.txt"]?[..]]?;
+expr ts   = tsrc[..];
+mut o     = text::builder_new[heap::default_allocator[]];
+mut n     = 0;
+mut at    = 0;
+limit[at < slen[ts]] {
+    expr e    = script::line_end[ts, at];
+    mut l     = ts[at until e] as str;
+    set at    = e + 1;
+    expr hash = strings::find_byte[l, 35];
+    if[hash >= 0] {
+        set l = l[0 until hash] as str;
+    };
+    set l = strings::trim[l];
+    if[slen[l] == 0] {
+        continue;
+    };
+    mut cps    = text::builder_new[heap::default_allocator[]];
+    mut starts = text::builder_new[heap::default_allocator[]];
+    mut ncp    = 0;
+    mut nst    = 0;
+    over[k = 0 until script::ws_count[l]] {
+        expr tok = script::ws_field[l, k];
+        if[strings::equal[tok, "÷"]] {
+            // a cluster starts here, unless at the end
+            if[k + 1 < script::ws_count[l]] {
+                if[nst > 0] {
+                    starts.append[" "]?;
+                };
+                starts.append[script::pad_num[ncp, 0]?[..]]?;
+                set nst += 1;
+            };
+        } elif[!strings::equal[tok, "×"]] {
+            if[ncp > 0] {
+                cps.append[" "]?;
+            };
+            cps.append[tok]?;
+            set ncp += 1;
+        };
+    };
+    expr c1 = cps.to_owned[]?;
+    expr s1 = starts.to_owned[]?;
+    o.append[c1[..]]?;
+    o.append[" ; "]?;
+    o.append[s1[..]]?;
+    o.append["\n"]?;
+    set n += 1;
+};
+
+expr ot = o.to_owned[]?;
+script::write[VEC, ot[..]]?;
+io::print[f"{OUT}: {nranges} ranges; {VEC}: {n} cases\n"];

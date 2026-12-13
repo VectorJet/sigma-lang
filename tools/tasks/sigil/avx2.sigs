@@ -1,0 +1,9 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/avx2.sigs — amd64 with --avx2 (32-byte vectors in ymm,
+ * book 29.15.8): the vector fixtures at every -O level.
+ */
+caps[fs, proc, env];
+use[std::script];
+
+script::run[["build/sigc", "run", "tools/tasks/sigil/fixtures.sigs", "avx2"]]?;

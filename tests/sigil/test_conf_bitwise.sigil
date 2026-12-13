@@ -1,0 +1,89 @@
+// Ch29 29.4.3 bitwise: and/or/xor/shl/shr/sar/not.
+// Exit 0 = all checks pass; K = check K failed.
+pub func i64 @main() {
+@entry:
+    %err = alloca i64
+    store i64 0, ptr(i64) %err
+    // check 1
+    %v1 = and i64 0xff0, 0x0ff
+    %n1 = cne i64 %v1, 240
+    jnz %n1, @bad1, @ok1
+@bad1:
+    store i64 1, ptr(i64) %err
+    jmp @ok1
+@ok1:
+    // check 2
+    %v2 = or i64 0xf00, 0x00f
+    %n2 = cne i64 %v2, 3855
+    jnz %n2, @bad2, @ok2
+@bad2:
+    store i64 2, ptr(i64) %err
+    jmp @ok2
+@ok2:
+    // check 3
+    %v3 = xor i64 0xff, 0x0f
+    %n3 = cne i64 %v3, 240
+    jnz %n3, @bad3, @ok3
+@bad3:
+    store i64 3, ptr(i64) %err
+    jmp @ok3
+@ok3:
+    // check 4
+    %v4 = shl i64 1, 40
+    %n4 = cne i64 %v4, 1099511627776
+    jnz %n4, @bad4, @ok4
+@bad4:
+    store i64 4, ptr(i64) %err
+    jmp @ok4
+@ok4:
+    // check 5
+    %v5 = shr i64 -1, 60
+    %n5 = cne i64 %v5, 15
+    jnz %n5, @bad5, @ok5
+@bad5:
+    store i64 5, ptr(i64) %err
+    jmp @ok5
+@ok5:
+    // check 6
+    %v6 = sar i64 -256, 4
+    %n6 = cne i64 %v6, -16
+    jnz %n6, @bad6, @ok6
+@bad6:
+    store i64 6, ptr(i64) %err
+    jmp @ok6
+@ok6:
+    // check 7
+    %v7 = not i64 0
+    %n7 = cne i64 %v7, -1
+    jnz %n7, @bad7, @ok7
+@bad7:
+    store i64 7, ptr(i64) %err
+    jmp @ok7
+@ok7:
+    // check 8
+    %v8 = shr i32 -1, 28
+    %n8 = cne i32 %v8, 15
+    jnz %n8, @bad8, @ok8
+@bad8:
+    store i64 8, ptr(i64) %err
+    jmp @ok8
+@ok8:
+    // check 9
+    %v9 = sar i32 -256, 4
+    %n9 = cne i32 %v9, -16
+    jnz %n9, @bad9, @ok9
+@bad9:
+    store i64 9, ptr(i64) %err
+    jmp @ok9
+@ok9:
+    // check 10
+    %v10 = not u32 0
+    %n10 = cne u32 %v10, -1
+    jnz %n10, @bad10, @ok10
+@bad10:
+    store i64 10, ptr(i64) %err
+    jmp @ok10
+@ok10:
+    %r = load i64, ptr(i64) %err
+    ret i64 %r
+}

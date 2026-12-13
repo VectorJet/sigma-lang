@@ -1,0 +1,8 @@
+// chk bounds on a null pointer must jump to __panic_bounds, which
+// prints "Array index out of bounds" to stderr and exits with code 1
+// (R001). Target-agnostic: compiled with rt_<target>.sigil.
+pub func i64 @main() {
+@entry:
+    chk bounds 0, i64
+    ret i64 0
+}

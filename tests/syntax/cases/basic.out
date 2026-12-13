@@ -1,0 +1,43 @@
+Module
+  Store name=complex ty=complex decl=Store
+    Field name=re ty=f64 decl=Field
+      Ident name=f64
+    Field name=im ty=f64 decl=Field
+      Ident name=f64
+  Func name=add ty=i64 decl=Func
+    Param name=a ty=i64 `a: i64`
+      Ident name=i64 `i64`
+    Param name=b ty=i64 `b: i64`
+      Ident name=i64 `i64`
+    Ident name=i64 `i64`
+    Block
+      Bind name=x ty=i64 `x = a + b * 2`
+        Binary op=Add ty=i64 `a + b * 2`
+          Ident name=a ty=i64 decl=Param `a`
+          Binary op=Mul ty=i64 `b * 2`
+            Ident name=b ty=i64 decl=Param `b`
+            Int lit=2 ty=i64 `2`
+      Set op=Add `set x += 1`
+        Ident name=x ty=i64 decl=Local `x`
+        Int lit=1 ty=i64 `1`
+      If
+        Binary op=And ty=bool `x > 10 && a == a`
+          Binary op=Gt ty=bool `x > 10`
+            Ident name=x ty=i64 decl=Local `x`
+            Int lit=10 ty=i64 `10`
+          Binary op=Eq ty=bool `a == a`
+            Ident name=a ty=i64 decl=Param `a`
+            Ident name=a ty=i64 decl=Param `a`
+        Block
+          Return `return x`
+            Ident name=x ty=i64 decl=Local `x`
+      Return `return 0`
+        Int lit=0 ty=i64 `0`
+  Func name=main ty=i64 decl=Func
+    Ident name=i64 `i64`
+    Block
+      Return `return add[1, 2]`
+        Apply ty=i64 `add[1, 2]`
+          Ident name=add ty=func[i64, i64] return[i64] decl=Func `add`
+          Int lit=1 ty=i64 `1`
+          Int lit=2 ty=i64 `2`

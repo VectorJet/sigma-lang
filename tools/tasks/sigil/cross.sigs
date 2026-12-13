@@ -1,0 +1,88 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/cross.sigs — cross-compilation driver flags (book
+ * 30.12): --target takes GNU triples; --assembler assembles sigil's output
+ * into the -o object, passing --sysroot on. sigil -> as -> sigld -> qemu.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing cross-compilation driver flags (book 30.12)"];
+const TS: array[str, 3]      = ["arm64", "amd64", "rv64"];
+const TRIPLES: array[str, 3] = ["aarch64-linux-gnu", "x86_64-linux-gnu", "riscv64-linux-gnu"];
+over[i = 0 until 3] {
+    expr t = TS[i];
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        continue;
+    };
+    expr s   = check::cat[["build/cross_", t, ".s"]]?;
+    expr exe = check::cat[["build/cross_", t]]?;
+    sigil::emit[["--target", TRIPLES[i], "tests/sigil/test_arm64_main.sigil"], s[..]]?;
+    sigil::link[t, [s[..]], exe[..], sigil::LIBC]?;
+    sigil::expect_exit[t, [exe[..]], 42, check::cat[["--target ", TRIPLES[i]]]?[..]]?;
+};
+
+expr AS = sigil::tool["arm64", "as"]?;
+expr RE = sigil::tool["arm64", "readelf"]?;
+script::run[[
+    "build/sigil",
+    "-e",
+    "main",
+    "--target",
+    "aarch64-linux-gnu",
+    "--assembler",
+    AS[..],
+    "-o",
+    "build/cross_e.o",
+    "tests/sigil/test_arm64_main.sigil",
+]]?;
+check::expect[
+    check::out[[
+        RE[..],
+        "-h",
+        "build/cross_e.o",
+    ]]?[..],
+    "AArch64",
+    "--assembler object wrong arch",
+]?;
+sigil::link["arm64", ["build/cross_e.o"], "build/cross_e", sigil::NOLIBC]?;
+sigil::expect_exit["arm64", ["build/cross_e"], 42, "sigld-linked --assembler object wrong exit"]?;
+// a stand-in assembler that logs its arguments, drops --sysroot, runs as
+script::write[
+    "build/fake_as.sh",
+    check::cat[[
+        "#!/bin/sh\nlog=\"${FAKE_AS_LOG:-build/fake_as.log}\"\necho \"$*\" >> \"$log\"\nargs=\"\"; for a in \"$@\"; do case \"$a\" in --sysroot=*) ;; *) args=\"$args $a\";; esac; done\nexec ",
+        AS[..],
+        " $args\n",
+    ]]?[..]]?;
+script::run[["chmod", "+x", "build/fake_as.sh"]]?;
+script::run[["rm", "-f", "build/fake_as.log"]]?;
+script::run[[
+    "env",
+    "FAKE_AS_LOG=build/fake_as.log",
+    "build/sigil",
+    "--target",
+    "aarch64-linux-gnu",
+    "--sysroot",
+    "/opt/target",
+    "--assembler",
+    "build/fake_as.sh",
+    "-o",
+    "build/cross_sys.o",
+    "tests/sigil/test_arm64_main.sigil",
+]]?;
+check::expect[
+    script::read["build/fake_as.log"]?[..],
+    "--sysroot=/opt/target",
+    "--sysroot not passed to the assembler",
+]?;
+check::expect[
+    check::out[[RE[..], "-h", "build/cross_sys.o"]]?[..],
+    "AArch64",
+    "sysroot object wrong arch",
+]?;
+io::print["OK: --target/--assembler/--sysroot driver flags (book 30.12)\n"];

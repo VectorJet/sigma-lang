@@ -1,0 +1,56 @@
+// -O2 algebraic combine (simpl.c): the overflow tests sigma emits for a
+// constant operand become one compare, a multiply by 2^k a shift.  Every
+// function is called with a value on the edge of its range, so a wrong
+// bound exits with a different code at -O2 than at -O0.
+// Exit code: 0 when every edge value is accepted, else the failing step.
+pub func i64 @addk(i64 %x) {
+@entry:
+    %r = add i64 %x, 5
+    %a = xor i64 %x, %r
+    %b = xor i64 5, %r
+    %c = and i64 %a, %b
+    %o = cslt i64 %c, 0
+    jnz %o, @bad, @ok
+@bad:
+    halt
+@ok:
+    ret i64 %r
+}
+pub func u64 @umulk(u64 %x) {
+@entry:
+    %m = mul u64 %x, 6
+    %h = umulh u64 %x, 6
+    %o = cne u64 %h, 0
+    jnz %o, @bad, @ok
+@bad:
+    halt
+@ok:
+    ret u64 %m
+}
+pub func i64 @shl8(i64 %x) {
+@entry:
+    %r = mul i64 %x, 8
+    ret i64 %r
+}
+pub func i64 @main() {
+@entry:
+    %a = call i64 @addk(i64 9223372036854775802)
+    %e1 = cne i64 %a, 9223372036854775807
+    jnz %e1, @f1, @s1
+@f1:
+    ret i64 1
+@s1:
+    %u = call u64 @umulk(u64 3074457345618258602)
+    %e2 = cne u64 %u, 18446744073709551612
+    jnz %e2, @f2, @s2
+@f2:
+    ret i64 2
+@s2:
+    %s = call i64 @shl8(i64 0x1000000000000000)
+    %e3 = cne i64 %s, 0x8000000000000000
+    jnz %e3, @f3, @s3
+@f3:
+    ret i64 3
+@s3:
+    ret i64 0
+}

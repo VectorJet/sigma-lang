@@ -1,0 +1,10 @@
+use[std::core::strings]
+expr s = "hello"
+strings::len[s]
+expr v = strings::parse_i64["41"]?
+expr bad = strings::parse_i64["zz"]?
+"after an Err"
+expr a = 10
+expr z = a / (a - 10)
+"after a panic"
+v + a

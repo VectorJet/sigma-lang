@@ -1,0 +1,4 @@
+sigc app/main.sig -o app/main --whole
+run app/main host 21
+sigc app/liborder.sig -o app/liborder --whole -L first -L second
+run app/liborder host 11

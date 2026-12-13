@@ -1,0 +1,13 @@
+// expect-error: 1 error[C029]
+
+use[std.io];
+
+store[point] {
+    var[x];
+    var[y];
+}
+
+declare func[main]() return[void] {
+    expr[p] = point[x = 1, y = 2];
+    op set[p.bad] = 99;
+}

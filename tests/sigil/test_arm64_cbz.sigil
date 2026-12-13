@@ -1,0 +1,19 @@
+// A boolean parameter used directly by jnz should become cbz/cbnz on AArch64
+// rather than cmp #0 followed by a conditional branch.
+pub func i64 @truth(i1 %condition) {
+@entry:
+    jnz %condition, @yes, @no
+@yes:
+    ret i64 42
+@no:
+    ret i64 7
+}
+
+pub func i64 @main() {
+@entry:
+    %yes = call i64 @truth(i1 1)
+    %no = call i64 @truth(i1 0)
+    %t = mul i64 %yes, 10
+    %result = add i64 %t, %no
+    ret i64 %result
+}

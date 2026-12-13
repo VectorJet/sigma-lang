@@ -1,0 +1,26 @@
+# Packdemo resources: gba-pack turns these artist files into ROM data.
+#   tools/gba/gba-pack examples/gba/packdemo/assets.toml -o build/gba/packdemo
+[pack]
+name = "assets"
+compress = "auto"          # none | lz77 | rle | huffman | auto (the smallest wins)
+
+[[sprite]]
+name = "hero"
+source = "art/hero.aseprite"   # frames and the walk/idle tags come from the file
+managed = true                 # OBJ tiles and a palette bank are allocated when the game loads it (gba::actor)
+
+[[background]]
+name = "sky"
+source = "art/sky.png"
+
+[[map]]
+name = "town"
+source = "maps/town.tmj"
+layers = ["Ground", "Objects"]
+collision_layer = "Collision"
+grid_compress = "auto"         # unpacked into EWRAM (pack.ewram) when the map is opened
+
+[[audio]]
+name = "blip"
+source = "audio/blip.wav"
+rate = 16384

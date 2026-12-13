@@ -1,0 +1,6 @@
+// S072 — block termination violation (book 28.7): @nowhere is jumped
+// to but never defined, so its terminator is missing.
+func i64 @main() {
+@start:
+  jmp @nowhere
+}

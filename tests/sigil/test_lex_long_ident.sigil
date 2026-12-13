@@ -1,0 +1,5 @@
+// test: long identifier near tb buffer boundary (128 bytes)
+// This label is ~116 chars — safely within the 128-byte buffer
+// but exercises the loop bounds (ti < 127) and null termination.
+
+@a_very_long_label_abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghij

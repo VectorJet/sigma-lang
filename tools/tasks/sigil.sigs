@@ -1,0 +1,50 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil.sigs — every sigil gate (tools/tasks/sigil): the
+ * fixtures on four targets and at each -O level, the fuzzer, codegen and
+ * diagnostics checks, and the stock QBE suite. The gates write disjoint
+ * build/ files, so they run side by side (tools/compiler-tools/gates.sh,
+ * under sigc's progress footer); a gate's output is printed only when it
+ * fails.
+ */
+caps[fs, proc, env];
+use[std::script];
+use[std::process::cmd];
+use[tools::lib::task];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::raise_obj[]?;
+// the fixture runner, linked once for the gates that share it
+script::run[["mkdir", "-p", "build/test"]]?;
+script::run[["build/sigc", "tests/harness/sigil_suite.sig", "-o", "build/test/harness-sigil_suite"]]?;
+expr j     = task::jobs[]?;
+mut c = cmd::new[];
+c.args_from[["env", "SIGMA_SUITE_FRESH=1"]];
+sigil::cache_env[c]?;
+c.args_from[["bash", "tools/compiler-tools/gates.sh", "sigil", j[..]]];
+c.args_from[[
+    "sigil-fixtures",
+    "sigil-olevels",
+    "sigil-avx2",
+    "sigil-fuzz",
+    "sigil-portable",
+    "sigil-errors",
+    "sigil-nolibc",
+    "sigil-opt",
+    "sigil-debug",
+    "sigil-buffer",
+    "sigil-panic",
+    "sigil-union",
+    "sigil-range",
+    "sigil-trace",
+    "sigil-cross",
+    "sigil-syscall",
+    "sigil-weak",
+    "sigil-ptr32",
+    "sigil-legal64",
+    "sigil-volatile",
+    "sigil-check",
+    "sigil-validate",
+]];
+c.run[]?;

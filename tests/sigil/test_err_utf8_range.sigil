@@ -1,0 +1,6 @@
+// A \u{} codepoint above 0x10FFFF must be a clean parse error.
+pub func i64 @main() {
+@entry:
+    %c = copy char '\u{110000}'
+    ret i64 0
+}

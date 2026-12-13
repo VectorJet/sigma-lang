@@ -1,0 +1,112 @@
+# The suites a bare `sigc test` runs (tests.sig, book 27.11.8): the suites of
+# `make ci` (tools/tasks/ci.sigs), plus the slower extras at the end. Build
+# the toolchain first (make). Select with --filter NAME, list with --list, run
+# suites side by side with -j N.
+#
+# A suite with more steps than a harness runs its task script (tools/tasks);
+# the rest run their steps directly. The fixture directories run the repo's
+# harnesses: tests/harness/fixtures.sig (the expect-* files) and
+# tests/harness/project.sig (the test.txt cases).
+
+[run]
+jobs = 1          # suites at once (each one is parallel itself)
+suite_jobs = 0    # the -j every suite gets; 0 = every CPU
+
+# ---- the frontend: Sigma programs end to end on amd64, arm64, rv64 ----------
+
+[suite.unit]
+harness = "tests/harness/fixtures.sig"
+args = ["tests/integration/unit", "tests/integration/libsig-unit"]
+
+[suite.frontend]
+harness = "tests/harness/fixtures.sig"
+args = ["tests/integration/frontend"]
+
+[suite.libsig]
+harness = "tests/harness/fixtures.sig"
+args = ["tests/integration/libsig", "tests/integration/platform", "tests/integration/fs"]
+
+[suite.term]
+harness = "tests/harness/term.sig"
+
+[suite.examples]
+harness = "tests/harness/examples.sig"
+
+[suite.build]
+harness = "tests/harness/project.sig"
+args = ["tests/integration/project"]
+
+[suite.self-build]           # the repository's own build.sig
+cmds = [["build/sigc", "--build"], ["build/sigc", "build"]]
+
+# ---- tools: formatter, linter, CLI --------------------------------------------
+
+[suite.fmt]
+harness = "tests/harness/fmt.sig"
+
+[suite.fmt-check]
+cmd = ["build/sigc", "run", "tools/tasks/fmt.sigs", "--check"]
+
+[suite.nit]
+harness = "tests/harness/nit.sig"
+
+[suite.syntax]
+harness = "tests/harness/syntax.sig"
+
+[suite.nit-check]
+cmd = ["build/sigc", "run", "tools/tasks/nit.sigs"]
+
+[suite.cli]
+harness = "tests/harness/cli.sig"
+
+# ---- Zork: diagnostics ---------------------------------------------------------
+
+[suite.zork-diag]
+harness = "tests/harness/fixtures.sig"
+args = [
+    "tests/diag/cascade",
+    "tests/diag/reasons",
+    "tests/diag/idioms",
+    "tests/diag/names",
+    "tests/diag/provenance",
+    "tests/diag/first-hour",
+    "--fix-check",
+]
+
+[suite.zork-harness]
+harness = "tests/harness/zork.sig"
+
+[suite.toolchain]            # report and option regressions across sigc and sigil
+harness = "tests/harness/toolchain.sig"
+
+[suite.zork]
+cmds = [
+    ["build/sigc", "run", "tools/zork/idioms-test.sigs"],
+    ["build/sigc", "run", "tools/compiler-tools/feature-test.sigs", "io"],
+    ["build/sigc", "run", "tools/zork/coverage.sigs"],
+]
+
+# ---- backend and other toolchain parts -----------------------------------------
+
+[suite.sigil]                # sigil's gates (tools/tasks/sigil)
+cmd = ["build/sigc", "run", "tools/tasks/sigil.sigs"]
+
+[suite.sigcc]
+harness = "tests/harness/sigcc.sig"
+
+[suite.gba-pack]
+cmd = ["build/sigc", "run", "tools/tasks/gba-pack.sigs"]
+
+[suite.gba-build]
+harness = "tests/harness/gba.sig"
+
+[suite.book-corpus]
+cmds = [["build/sigc", "run", "tools/compiler-tools/book_corpus.sigs"]]
+
+# ---- extras: not in make ci --------------------------------------------
+
+[suite.sigld]
+harness = "tests/harness/sigld.sig"
+
+[suite.formats]              # needs build/external/formats (tools/formats/fetch-refs.sigs)
+cmd = ["build/sigc", "run", "tools/tasks/formats.sigs"]

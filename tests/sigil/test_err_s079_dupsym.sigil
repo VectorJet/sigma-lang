@@ -1,0 +1,12 @@
+// S079 (frontend): a top-level symbol (func/data/const/type) defined
+// twice must be rejected with error[S079]. This exercises the
+// function path, whose end-of-function freeall() used to leave the
+// symbol table dangling and let the duplicate through.
+pub func i64 @main() {
+@entry:
+    ret i64 0
+}
+pub func i64 @main() {
+@entry:
+    ret i64 1
+}

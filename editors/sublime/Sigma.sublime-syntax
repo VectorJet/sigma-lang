@@ -1,0 +1,237 @@
+%YAML 1.2
+---
+# Sigma in Sublime Text: gives *.sig and *.sigs files the scope source.sigma.
+# Copy this file into Packages/User (Preferences > Browse Packages...).
+# Highlighting follows editors/vscode/syntaxes/sigma.tmLanguage.json.
+name: Sigma
+file_extensions:
+  - sig
+  - sigs
+  - sigma
+scope: source.sigma
+
+contexts:
+  main:
+    - match: '/\*'
+      scope: punctuation.definition.comment.begin.sigma
+      push: block_comment
+    - match: '//.*$'
+      scope: comment.line.double-slash.sigma
+    - match: '@[A-Za-z_][A-Za-z0-9_]*'
+      scope: meta.attribute.sigma
+    - match: '\b(@(?:asm|sigil))\b\s*([A-Za-z_][A-Za-z0-9_]*)?\s*(\{)'
+      captures:
+        1: keyword.control.directive.sigma
+        2: entity.name.tag.architecture.sigma
+        3: punctuation.section.block.begin.sigma
+      push: raw_block
+    - match: '\b(internc)\s*(\{)'
+      captures:
+        1: keyword.control.directive.sigma
+        2: punctuation.section.block.begin.sigma
+      push: raw_block
+    - match: '(?<![A-Za-z0-9_])r(""")'
+      scope: punctuation.definition.string.begin.sigma
+      push: raw_triple_string
+    - match: '(?<![A-Za-z0-9_])r(")'
+      scope: punctuation.definition.string.begin.sigma
+      push: raw_string
+    - match: '(?<![A-Za-z0-9_])c(""")'
+      scope: punctuation.definition.string.begin.sigma
+      push: c_triple_string
+    - match: '(?<![A-Za-z0-9_])c(")'
+      scope: punctuation.definition.string.begin.sigma
+      push: c_string
+    - match: '(?<![A-Za-z0-9_])f(""")'
+      scope: punctuation.definition.string.begin.sigma
+      push: f_triple_string
+    - match: '(?<![A-Za-z0-9_])f(")'
+      scope: punctuation.definition.string.begin.sigma
+      push: f_string
+    - match: '"""'
+      scope: punctuation.definition.string.begin.sigma
+      push: triple_string
+    - match: '"'
+      scope: punctuation.definition.string.begin.sigma
+      push: string
+    - match: '\bb''(?:\\.|[^''\\])'''
+      scope: string.quoted.single.byte.sigma
+    - match: '''(?:\\.|[^''\\])'''
+      scope: string.quoted.single.character.sigma
+    - match: '\b0[xX][0-9A-Fa-f][0-9A-Fa-f_]*(?![A-Za-z0-9_])'
+      scope: constant.numeric.integer.hexadecimal.sigma
+    - match: '\b0[oO][0-7][0-7_]*(?![A-Za-z0-9_])'
+      scope: constant.numeric.integer.octal.sigma
+    - match: '\b0[bB][01][01_]*(?![A-Za-z0-9_])'
+      scope: constant.numeric.integer.binary.sigma
+    - match: '\b[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?\b|\b[0-9][0-9_]*[eE][+-]?[0-9][0-9_]*\b'
+      scope: constant.numeric.float.sigma
+    - match: '\b[0-9][0-9_]*\b'
+      scope: constant.numeric.integer.decimal.sigma
+    - match: '\b(func|op)\s+([A-Za-z_][A-Za-z0-9_]*)'
+      captures:
+        1: storage.type.function.sigma
+        2: entity.name.function.sigma
+    - match: '\b(store|union|errset|type|interface|constraint)\s+([A-Za-z_][A-Za-z0-9_]*)'
+      captures:
+        1: storage.type.sigma
+        2: entity.name.type.sigma
+    - match: '\b(const)\s+([A-Za-z_][A-Za-z0-9_]*)'
+      captures:
+        1: storage.modifier.sigma
+        2: constant.other.caps.sigma
+    - match: '\b(if|elif|else|match|limit|return|break|continue|guard|halt|over)\b'
+      scope: keyword.control.sigma
+    - match: '\b(use|as|from|until|in|to|where)\b'
+      scope: keyword.control.flow.sigma
+    - match: '\b(func|op|store|union|errset|type|effect|closure|complex|matrix|tensor|foreign|expr|mut|set|const)\b'
+      scope: storage.type.sigma
+    - match: '\b(export|public|private|pure|readonly|isolated|noescape|inout|own|unsafe|comptime|mode)\b'
+      scope: storage.modifier.sigma
+    - match: '\b(addr|deref|and|or|nor|xor|not|as)\b'
+      scope: keyword.operator.word.sigma
+    - match: '\b(caps|defaults|defer|derive|env|errdefer|eval|internc|inv|invariant|link|on|onerror|packed|post|pre|pred|predicate|reverse|section|should_fail|skip|step|swap|syntax|take|targets|test|timeline|timeout|wrt|zork)\b'
+      scope: keyword.other.sigma
+    - match: '\b(true|false|null|infty)\b'
+      scope: constant.language.sigma
+    - match: '\b[A-Z][A-Z0-9_]{1,}\b'
+      scope: constant.other.caps.sigma
+    - match: '\b(int|u1|float|byte|bit|bool|char|str|cstr|ptr|rawptr|voidptr|slice|rawslice|array|tuple|void|any|num|word|logical|container|callable|aggregate|structype|optype|variable|sym|usize|isize)\b'
+      scope: storage.type.primitive.sigma
+    - match: '\b[ifu](?:8|16|32|64|128)\b'
+      scope: storage.type.primitive.sigma
+    - match: '\b([iu])(\[)([0-9][0-9_]*)(\])'
+      captures:
+        1: storage.type.primitive.sigma
+        2: punctuation.section.brackets.begin.sigma
+        3: constant.numeric.integer.sigma
+        4: punctuation.section.brackets.end.sigma
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: entity.name.type.sigma
+    - match: '\b([a-z_][A-Za-z0-9_]*)\s*(?=\[)'
+      captures:
+        1: entity.name.function.sigma
+    - match: '\b[a-z_][A-Za-z0-9_]*\b'
+      scope: variable.other.sigma
+    - match: '<<\||>>\||\+\+|\+%|-%|\*%|\+\||-\||\*\||\*\*|<<|>>|==|!=|<=|>=|&&|\|\||=>|->|::|\.\.|\^\^|[-+*/%&|^~!?=<>]'
+      scope: keyword.operator.sigma
+    - match: '[\[\]{}()]'
+      scope: punctuation.section.brackets.sigma
+    - match: '[,;:.]'
+      scope: punctuation.separator.sigma
+
+  block_comment:
+    - meta_scope: comment.block.sigma
+    - match: '\*/'
+      scope: punctuation.definition.comment.end.sigma
+      pop: true
+    - match: '/\*'
+      scope: punctuation.definition.comment.begin.sigma
+      push: block_comment
+
+  raw_block:
+    - meta_scope: meta.embedded.block.sigma
+    - match: '\}'
+      scope: punctuation.section.block.end.sigma
+      pop: true
+    - match: '//.*$'
+      scope: comment.line.double-slash.sigma
+    - match: '#.*$'
+      scope: comment.line.number-sign.sigma
+    - match: '/\*'
+      scope: punctuation.definition.comment.begin.sigma
+      push: block_comment
+    - match: '"'
+      scope: punctuation.definition.string.begin.sigma
+      push: string
+
+  string:
+    - meta_scope: string.quoted.double.sigma
+    - match: '\\x[0-9A-Fa-f]{2}|\\[ntr0\\"'']'
+      scope: constant.character.escape.sigma
+    - match: '\\'
+      scope: invalid.illegal.unknown-escape.sigma
+    - match: '"'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  triple_string:
+    - meta_scope: string.quoted.triple.sigma
+    - match: '\\x[0-9A-Fa-f]{2}|\\[ntr0\\"'']'
+      scope: constant.character.escape.sigma
+    - match: '\\'
+      scope: invalid.illegal.unknown-escape.sigma
+    - match: '"""'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  raw_string:
+    - meta_scope: string.quoted.double.raw.sigma
+    - match: '""'
+      scope: constant.character.escape.sigma
+    - match: '"'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  raw_triple_string:
+    - meta_scope: string.quoted.triple.raw.sigma
+    - match: '"""'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  c_string:
+    - meta_scope: string.quoted.double.cstring.sigma
+    - match: '\\x[0-9A-Fa-f]{2}|\\[ntr0\\"'']'
+      scope: constant.character.escape.sigma
+    - match: '\\'
+      scope: invalid.illegal.unknown-escape.sigma
+    - match: '"'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  c_triple_string:
+    - meta_scope: string.quoted.triple.cstring.sigma
+    - match: '\\x[0-9A-Fa-f]{2}|\\[ntr0\\"'']'
+      scope: constant.character.escape.sigma
+    - match: '\\'
+      scope: invalid.illegal.unknown-escape.sigma
+    - match: '"""'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  f_string:
+    - meta_scope: string.interpolated.sigma
+    - match: '\\x[0-9A-Fa-f]{2}|\\[ntr0\\"'']'
+      scope: constant.character.escape.sigma
+    - match: '\\'
+      scope: invalid.illegal.unknown-escape.sigma
+    - match: '\{\{|\}\}'
+      scope: constant.character.escape.sigma
+    - match: '\{'
+      scope: punctuation.section.interpolation.begin.sigma
+      push: interpolation
+    - match: '"'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  f_triple_string:
+    - meta_scope: string.interpolated.triple.sigma
+    - match: '\\x[0-9A-Fa-f]{2}|\\[ntr0\\"'']'
+      scope: constant.character.escape.sigma
+    - match: '\\'
+      scope: invalid.illegal.unknown-escape.sigma
+    - match: '\{\{|\}\}'
+      scope: constant.character.escape.sigma
+    - match: '\{'
+      scope: punctuation.section.interpolation.begin.sigma
+      push: interpolation
+    - match: '"""'
+      scope: punctuation.definition.string.end.sigma
+      pop: true
+
+  interpolation:
+    - meta_scope: meta.interpolation.sigma
+    - match: '\}'
+      scope: punctuation.section.interpolation.end.sigma
+      pop: true
+    - include: main

@@ -1,0 +1,7 @@
+// test_lex_types.sigil — type declarations in sigIL
+// (compile-only: the lexer/parser must accept every primitive type)
+
+type @Point = { i32, i32 };
+type @Buffer = [i8 x 256];
+type @String = { ptr(i8), i64 };
+type @Wide = { i128, u128, char };

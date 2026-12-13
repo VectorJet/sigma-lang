@@ -1,0 +1,11 @@
+// chk bounds with a length that wraps past the end of the address space
+// must jump to __panic_bounds (exit 1, R001 "Array index out of
+// bounds"). %p = -16, so %p + 32 wraps. Target-agnostic: compiled with
+// rt_<target>.sigil (book 28.4.10 fat-pointer check).
+pub func i64 @main() {
+@entry:
+    %pi = sub i64 0, 16
+    %p = bitcast i64 %pi to ptr(i8)
+    chk bounds ptr(i8) %p, i64 32
+    ret i64 42
+}

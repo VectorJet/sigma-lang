@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run the same complete gate locally that GitHub Actions runs remotely.
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+if [ "${SIGMA_SKIP_PRE_PUSH:-0}" = 1 ]; then
+	echo "pre-push: skipped (SIGMA_SKIP_PRE_PUSH=1)" >&2
+	exit 0
+fi
+
+echo "pre-push: running the full Sigma CI suite (make ci)" >&2
+make ci

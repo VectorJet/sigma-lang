@@ -1,0 +1,10 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigld.sigs — sigld's own tests (tests/harness/sigld.sig)
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::harness["sigld"]?;

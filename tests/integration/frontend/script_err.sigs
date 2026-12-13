@@ -1,0 +1,9 @@
+// An Err reaching the end of a script's body exits 1.
+// expect-out: parsing
+// expect-exit: 1
+use[std::io];
+use[std::core::strings];
+
+io::print["parsing\n"];
+expr v = strings::parse_i64["12x"]?;
+io::print["unreachable ", v, "\n"];

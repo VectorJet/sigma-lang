@@ -1,0 +1,20 @@
+// i64 across call boundaries on a 32-bit target (sigil -P 4 -dX): pairs are
+// aligned to even words (AAPCS), results come back as call + callhi, returns
+// as ret + rethi, division is a libgcc call. Checked by `tools/tasks/sigil/ptr32.sigs`.
+noinline func i64 @mix(i32 %a, i64 %b, i32 %c, i64 %d) {
+@entry:
+    %e = zext i32 %a to i64
+    %f = add i64 %e, %b
+    %g = zext i32 %c to i64
+    %h = add i64 %f, %g
+    %i = div i64 %h, %d
+    ret i64 %i
+}
+
+pub func i32 @main() {
+@entry:
+    %x = call i64 @mix(i32 1, i64 2, i32 3, i64 4)
+    %n = syscall write, i64 1, i64 %x, i64 2
+    %t = trunc i64 %n to i32
+    ret i32 %t
+}

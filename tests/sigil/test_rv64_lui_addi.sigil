@@ -1,0 +1,10 @@
+// 32-bit constant materialization (book 29.12 favorite): at -O2 the rv64
+// emitter combines the lui+addi pair explicitly for 32-bit constants; at
+// -O0 it uses the `li` pseudo. Both assemble to the same machine code, so
+// the exit code (0x12345ABD & 0xff = 0xBD = 189) must match at every level.
+func i32 @main() {
+@entry:
+    %a = copy i32 0x12345ABC
+    %b = or i32 %a, 1
+    ret i32 %b
+}

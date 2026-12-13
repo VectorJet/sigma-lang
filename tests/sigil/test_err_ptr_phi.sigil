@@ -1,0 +1,15 @@
+// S071: a pointer phi cannot merge incompatible pointee types.
+func void @main() {
+@entry:
+    %cond = copy i1 1
+    jnz %cond, @left, @right
+@left:
+    %a = alloca i32
+    jmp @join
+@right:
+    %b = alloca u32
+    jmp @join
+@join:
+    %p = phi ptr(i32) @left %a, @right %b
+    ret void
+}

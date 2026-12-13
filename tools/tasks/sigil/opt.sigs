@@ -1,0 +1,147 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/opt.sigs — -O levels and peepholes (book 30.13): -O0
+ * must behave as -O2 on the fixtures; the gated peepholes (mov $0 -> xor,
+ * shl 1 -> add, mul 2^k -> lsl) fire only at -O2; the target fusions
+ * (cbz, lui+addi, tail calls, store->load forwarding) keep the behaviour.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing -O levels and peepholes (book 30.13)"];
+
+const LV: array[str, 3] = ["-O0", "-O1", "-O2"];
+
+func bin[name: str] return[own str!_] {
+    return check::cat[["build/", name]];
+}
+
+func asm_out[name: str] return[own str!_] {
+    return check::cat[["build/", name, ".s"]];
+}
+
+// build, link, run for t at -O level; must exit want
+func runs[t: str, lvl: str, src: str, name: str, argv1: str, want: i64, what: str] return[i64!_] {
+    if[!sigil::usable_or_skip[t, sigil::LIBC]] {
+        return Ok[0];
+    };
+    expr s  = asm_out[name]?;
+    expr e  = bin[name]?;
+    expr rc = sigil::build_run[t, [lvl, "-t", sigil::tname[t], src], s[..], e[..], argv1]?;
+    if[rc != want] {
+        return Ok[check::fail[check::cat[[what, " at ", lvl]]?[..]]?];
+    };
+    return Ok[0];
+}
+
+func asm_text[lvl: str, t: str, src: str] return[own str!_] {
+    return sigil::text_of[[lvl, "-t", t, src]];
+}
+
+over[i = 0 until 3] {
+    expr n = check::cat[["opt_main_", LV[i]]]?;
+    runs["arm64", LV[i], "tests/sigil/test_opt_peephole.sigil", n[..], "a", 20, "test_opt_peephole"]?;
+};
+
+expr z0   = asm_text["-O0", "amd64_sysv", "tests/sigil/test_opt_peephole.sigil"]?;
+expr z2   = asm_text["-O2", "amd64_sysv", "tests/sigil/test_opt_peephole.sigil"]?;
+expr z32  = asm_text["-O0", "amd64_sysv", "tests/sigil/test_amd64_zero32.sigil"]?;
+expr z322 = asm_text["-O2", "amd64_sysv", "tests/sigil/test_amd64_zero32.sigil"]?;
+check::expect[z32[..], "movl \\$0, %edi", "32-bit zero should stay movl at -O0"]?;
+check::expect_not[z32[..], "xorl %edi, %edi", "32-bit zero should stay movl at -O0"]?;
+check::expect[z322[..], "xorl %edi, %edi", "32-bit zero should become xorl at -O2"]?;
+expr l0 = asm_text["-O0", "arm64", "tests/sigil/test_opt_peephole.sigil"]?;
+expr l2 = asm_text["-O2", "arm64", "tests/sigil/test_opt_peephole.sigil"]?;
+check::expect[z0[..], "movl \\$0", "-O0 must keep movl $0"]?;
+check::expect_not[z0[..], "xorl", "-O0 must keep movl $0"]?;
+check::expect[z2[..], "xorl", "-O2 must emit xorl (mov $0 peephole)"]?;
+expr cm = sigil::before1[z2[..], "cmov"]?;
+check::expect[cm[..], "movl \\$0", "a zero feeding a cmov must stay movl $0 (xor clobbers flags)"]?;
+check::expect[z0[..], "shlq \\$1,", "shl 1 -> add must fire only at -O2"]?;
+check::expect_not[z2[..], "shlq \\$1,", "shl 1 -> add must fire only at -O2"]?;
+check::expect[l0[..], "mul", "mul 2^k -> lsl must fire only at -O2"]?;
+check::expect_not[l2[..], "mul", "mul 2^k -> lsl must fire only at -O2"]?;
+// rv64 combines lui+addi for 32-bit constants at -O2; -O0 keeps `li`.
+// Same machine code, so the exit code (0xBD = 189) must match.
+expr u0 = asm_text["-O0", "rv64", "tests/sigil/test_rv64_lui_addi.sigil"]?;
+check::expect_not[u0[..], "^\\s*lui", "-O0 rv64 must keep li (no lui)"]?;
+expr u2 = asm_text["-O2", "rv64", "tests/sigil/test_rv64_lui_addi.sigil"]?;
+check::expect[u2[..], "^\\s*lui", "-O2 rv64 missing lui+addi combine"]?;
+check::expect[u2[..], "^\\s*addi", "-O2 rv64 missing lui+addi combine"]?;
+runs["rv64", "-O2", "tests/sigil/test_rv64_lui_addi.sigil", "lui_O2", "", 189, "lui+addi wrong value"]?;
+// signed/unsigned 64-bit branch-only comparisons keep their results
+over[i = 0 until 3] {
+    expr n = check::cat[["rv64_cmp_branch_", LV[i]]]?;
+    runs["rv64", LV[i], "tests/sigil/test_rv64_cmp_branch.sigil", n[..], "", 11, "rv64 compare-branch"]?;
+};
+
+// arm64 store->load forwarding: the reload after a store to the same
+// address is forwarded away at -O2 (no ldr in @f); -O0 keeps it. Both 42.
+runs["arm64", "-O0", "tests/sigil/test_arm64_store_load.sigil", "s2l_O0", "", 42, "store/load wrong result"]?;
+runs["arm64", "-O2", "tests/sigil/test_arm64_store_load.sigil", "s2l_O2", "", 42, "store/load wrong result"]?;
+expr f0 = sigil::section[script::read["build/s2l_O0.s"]?[..], "^f:", "^main:"]?;
+expr f2 = sigil::section[script::read["build/s2l_O2.s"]?[..], "^f:", "^main:"]?;
+check::expect[f0[..], "ldr", "-O0 should keep the reload ldr"]?;
+check::expect_not[f2[..], "ldr", "-O2 should forward the reload away"]?;
+// halt emits a trap on every target (book 28.4.1/28.8), taken or not
+expr h1 = asm_text["-O2", "amd64_sysv", "tests/sigil/test_arm64_halt.sigil"]?;
+expr h2 = asm_text["-O2", "arm64", "tests/sigil/test_arm64_halt.sigil"]?;
+expr h3 = asm_text["-O2", "rv64", "tests/sigil/test_arm64_halt.sigil"]?;
+check::expect[h1[..], "ud2", "halt must emit ud2 on amd64"]?;
+check::expect[h2[..], "brk", "halt must emit brk on arm64"]?;
+check::expect[h3[..], "ebreak", "halt must emit ebreak on rv64"]?;
+// simpl.c combine: overflow tests against a constant become one compare,
+// mul 2^k a shift; results match -O0 on edge values
+runs["arm64", "-O0", "tests/sigil/test_opt_combine.sigil", "opt_combine_0", "", 0, "test_opt_combine edge values"]?;
+runs["arm64", "-O2", "tests/sigil/test_opt_combine.sigil", "opt_combine_2", "", 0, "test_opt_combine edge values"]?;
+expr c0   = asm_text["-O0", "amd64_sysv", "tests/sigil/test_opt_combine.sigil"]?;
+expr c2   = asm_text["-O2", "amd64_sysv", "tests/sigil/test_opt_combine.sigil"]?;
+expr addk = sigil::section[c2[..], "^addk:", "ret$"]?;
+check::expect[c0[..], "xorq", "add overflow test must collapse to a compare at -O2 only"]?;
+check::expect_not[addk[..], "xorq", "add overflow test must collapse to a compare at -O2 only"]?;
+check::expect[c0[..], "\\smulq", "unsigned mul overflow test must collapse to a compare at -O2 only"]?;
+check::expect_not[c2[..], "\\smulq", "unsigned mul overflow test must collapse to a compare at -O2 only"]?;
+check::expect_not[c2[..], "imulq \\$8", "mul 8 must become shlq 3 at -O2"]?;
+check::expect[c2[..], "shlq \\$3", "mul 8 must become shlq 3 at -O2"]?;
+// AArch64 fuses compare-with-zero branches to cbz/cbnz
+expr cb = asm_text["-O2", "arm64", "tests/sigil/test_arm64_cbz.sigil"]?;
+check::expect[cb[..], "^\\s*cbnz?\\s", "arm64 jnz of a boolean parameter should use cbz/cbnz"]?;
+over[i = 0 until 3] {
+    expr n = check::cat[["a64_cbz_", LV[i]]]?;
+    runs["arm64", LV[i], "tests/sigil/test_arm64_cbz.sigil", n[..], "", 171, "arm64 cbz/cbnz"]?;
+};
+
+// wide limb add/sub reuse the carry/borrow flags; the two compares left
+// are the loop's guard and its rotated latch test
+expr wx  = asm_text["-O2", "amd64_sysv", "tests/sigil/test_conf_wide.sigil"]?;
+expr wa  = asm_text["-O2", "arm64", "tests/sigil/test_conf_wide.sigil"]?;
+expr wxa = sigil::section[wx[..], "^__sigil_w_add:", "^\\.size __sigil_w_add"]?;
+expr wxs = sigil::section[wx[..], "^__sigil_w_sub:", "^\\.size __sigil_w_sub"]?;
+expr waa = sigil::section[wa[..], "^__sigil_w_add:", "^\\.size __sigil_w_add"]?;
+expr was = sigil::section[wa[..], "^__sigil_w_sub:", "^\\.size __sigil_w_sub"]?;
+check::ok[sigil::count[wxa[..], "cmpq"]? == 2, "amd64 wide add retained a redundant carry compare"]?;
+check::ok[sigil::count[wxs[..], "cmpq"]? == 2, "amd64 wide sub retained a redundant borrow compare"]?;
+check::ok[sigil::count[waa[..], "\\scmp\\s"]? == 2, "arm64 wide add retained a redundant carry compare"]?;
+check::ok[sigil::count[was[..], "\\scmp\\s"]? == 2, "arm64 wide sub retained a redundant borrow compare"]?;
+// -O2: a wrapper is a tail call with no frame record; a leaf has none; a
+// call passed the address of a stack slot keeps its frame
+expr ta = asm_text["-O2", "arm64", "tests/sigil/test_arm64_tailcall.sigil"]?;
+expr tw = sigil::section[ta[..], "^wrap:", "^\\.size wrap"]?;
+expr tl = sigil::section[ta[..], "^add3:", "^\\.size add3"]?;
+expr tk = sigil::section[ta[..], "^keep:", "^\\.size keep"]?;
+check::expect[tw[..], "^\\sb\\s+add3", "arm64 wrapper should tail-call (b add3)"]?;
+check::expect_not[tw[..], "x29, x30", "arm64 wrapper / leaf should have no frame record"]?;
+check::expect_not[tl[..], "x29, x30", "arm64 wrapper / leaf should have no frame record"]?;
+check::expect[tk[..], "^\\sbl\\s+deref", "a call given a stack address must not become a tail call"]?;
+expr tx  = asm_text["-O2", "amd64_sysv", "tests/sigil/test_arm64_tailcall.sigil"]?;
+expr txw = sigil::section[tx[..], "^wrap:", "^\\.size wrap"]?;
+expr txk = sigil::section[tx[..], "^keep:", "^\\.size keep"]?;
+check::expect[txw[..], "^\\sjmp\\s+add3", "amd64 wrapper should tail-call (jmp add3)"]?;
+check::expect_not[txw[..], "pushq %rbp", "amd64 wrapper should have no frame"]?;
+check::expect[txk[..], "^\\scallq\\s+deref", "amd64 call given a stack address must stay a call"]?;
+io::print["OK: -O levels equivalent; gated peepholes fire at -O2; target fusions preserve behavior; halt traps emitted\n"];

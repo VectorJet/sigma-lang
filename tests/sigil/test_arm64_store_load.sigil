@@ -1,0 +1,18 @@
+// Store->load forwarding (book 29.12): @f stores to a register-indirect
+// address and immediately reloads it. At -O2 the redundant reload is
+// forwarded away (the value is already in a register), while -O0 keeps
+// the ldr. Both must return the stored value (42).
+func i64 @f(ptr(i64) %p, i64 %x) {
+@entry:
+    store i64 %x, ptr(i64) %p
+    %v = load i64, ptr(i64) %p
+    ret i64 %v
+}
+
+pub func i64 @main() {
+@entry:
+    %slot = alloca i64, i64 1
+    store i64 0, ptr(i64) %slot
+    %r = call i64 @f(ptr(i64) %slot, i64 42)
+    ret i64 %r
+}

@@ -1,0 +1,124 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/abifuzz.sigs [-callssa] [-callc] [-s SEED] [-n ITERATIONS]
+ * — QBE's ABI fuzzer: callgen.ml (OCaml, $OCAMLC or /usr/bin/ocamlc) writes
+ * a random caller and callee, one in C and one in QBE IL (-callssa: C calls
+ * IL, the default; -callc: IL calls C); they are built with c99 and run.
+ * Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::process::cmd];
+
+func cat[p: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[p, ""]?];
+}
+
+func failure[stage: str] return[i64] {
+    io::eprint[["Failure at stage: ", stage, "\n"]];
+    return 1;
+}
+
+func usage[] return[i64] {
+    io::eprint[["usage: abifuzz.sigs [-callssa] [-callc] [-s SEED] [-n ITERATIONS]\n"]];
+    return 1;
+}
+
+func ok[argv: noescape slice[str]] return[bool] {
+    mut c = cmd::new[];
+    c.args_from[argv];
+    c.stdout["/dev/null"];
+    match c.status[] {
+        Ok[st] => { return st == 0; },
+        Err[e] => { return false; },
+    };
+    return false;
+}
+
+cmd::set_echo[false];
+mut n: i64      = 1;
+mut caller: str = "c";
+mut callee: str = "ssa";
+mut seed: str   = "";
+mut i           = 0;
+limit[i < script::arg_count[]][i += 1] {
+    expr a = script::arg[i];
+    if[strings::equal[a, "-callssa"]] {
+        set caller = "c";
+        set callee = "ssa";
+    } elif[strings::equal[a, "-callc"]] {
+        set caller = "ssa";
+        set callee = "c";
+    } elif[strings::equal[a, "-s"] && i + 1 < script::arg_count[]] {
+        set i += 1;
+        set seed = script::arg[i];
+    } elif[strings::equal[a, "-n"] && i + 1 < script::arg_count[]] {
+        set i += 1;
+        set n = strings::parse_i64[script::arg[i]]?;
+    } else {
+        return usage[];
+    };
+};
+
+mut ocamlc: str = script::env["OCAMLC"];
+if[strings::len[ocamlc] == 0] {
+    set ocamlc = "/usr/bin/ocamlc";
+};
+
+expr qbe  = cat[[script::env["PWD"], "/sigma/sigil/qbe"]]?;
+expr tdir = script::temp_dir["abifuzz"]?;
+expr t    = tdir[..];
+expr mk = cat[[
+    ".PHONY: test\ntest: caller.o callee.o\n\tc99 -o $@ caller.o callee.o\n%.o: %.c\n\tc99 -c -o $@ $<\n%.o: %.ssa\n\t",
+    qbe[..],
+    " -o $*.s $<\n\tc99 -c -o $@ $*.s\n",
+]]?;
+expr mkp = cat[[t, "/Makefile"]]?;
+script::write[mkp[..], mk[..]]?;
+expr ml = cat[[t, "/callgen.ml"]]?;
+script::run[["cp", "sigma/sigil/tools/callgen.ml", ml[..]]]?;
+expr gen = cat[[t, "/callgen"]]?;
+mut cc   = cmd::new[];
+cc.args_from[[ocamlc, "callgen.ml", "-o", "callgen"]];
+cc.cwd[t];
+if[!ok_cmd[cc]] {
+    script::remove_tree[t]?;
+    return failure["abifuzz compilation"];
+};
+
+expr exe = cat[[t, "/test"]]?;
+over[k = 1 until n + 1] {
+    if[strings::len[seed] > 0] {
+        if[!ok[[gen[..], "-s", seed, t, caller, callee]]] {
+            return failure["generating"];
+        };
+    } elif[!ok[[gen[..], t, caller, callee]]] {
+        return failure["generating"];
+    };
+    if[!ok[["make", "-C", t, "test"]]] {
+        return failure["building"];
+    };
+    if[!ok[[exe[..]]]] {
+        return failure["runtime"];
+    };
+    if[k % 100 == 0] {
+        io::print[script::pad_num[k, 0]?[..], "\n"];
+    };
+    if[strings::len[seed] > 0] {
+        break;
+    };
+};
+
+io::print["All done.\n"];
+script::remove_tree[t]?;
+
+func ok_cmd[c: cmd::Cmd] return[bool] {
+    match c.status[] {
+        Ok[st] => { return st == 0; },
+        Err[e] => { return false; },
+    };
+    return false;
+}

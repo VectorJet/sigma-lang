@@ -1,0 +1,2599 @@
+// runtime/sigma_rt.sigil — the Sigma runtime (book ch. 31), in portable
+// sigIL: syscalls by name (book 29.10), so one source serves x86-64,
+// AArch64, and RISC-V. Linked into every program the frontend compiles.
+//
+//   __sigma_out_*      io.out formatting: integers, bool, char (UTF-8),
+//                      str/cstr, f64, pointers (hex)
+//   __sigma_args_*     the process arguments: main's prologue records argc / argv
+//                      (__sigma_args_set); std/process/args reads them back
+//   __sigma_halt       halt: exit code 1, no message (book 23.16)
+//   __sigma_panic*     runtime panics: "[Zork][Runtime] error[Rnnn]: ..."
+//                      on stderr, exit code nnn (book 23.16, App. A.6)
+//   __panic_*          the hooks sigil's chk ops call (book 30.3.2)
+//   __sigma_pow_i64    integer exponentiation
+//   __sigma_pow_ovf_s/u  does b ^ e overflow 64 bits (checked ^)
+//
+// Values are passed as scalars (a str as data pointer + length), so this
+// file shares no type definitions with the program.
+
+data @rt_true = { b "true" }
+data @rt_false = { b "false" }
+data @rt_nan = { b "nan" }
+data @rt_inf = { b "inf" }
+data @rt_exp = { b "e+" }
+data @rt_hexdigits = { b "0123456789abcdef" }
+data @rt_zork = { b "[Zork][Runtime] error[R" }
+data @rt_close = { b "]: " }
+data @rt_m_bounds = { b "Array index out of bounds" }
+data @rt_m_null = { b "Null pointer dereference" }
+data @rt_m_union = { b "Union tag mismatch" }
+data @rt_m_align = { b "Alignment check failure" }
+data @rt_m_overflow = { b "Arithmetic overflow" }
+data @rt_m_divzero = { b "Division by zero" }
+data @rt_m_range = { b "Cast range check failed" }
+data @rt_m_contract = { b "Contract violated" }
+data @rt_m_panic = { b "Explicit panic reached" }
+data @rt_index_open = { b " (index " }
+data @rt_len_open = { b ", length " }
+data @rt_detail_close = { b ")" }
+data @rt_arrow = { b "  --> " }
+data @rt_colon = { b ":" }
+
+// write the bytes of a C string to fd
+func void @__sigma_write_cstr_fd(i64 %fd, ptr(u8) %p) {
+@entry:
+    jmp @loop
+@loop:
+    %k = phi i64 @entry 0, @next %k1
+    %q = offset ptr(u8) %p, i64 %k
+    %c = load u8, ptr(u8) %q
+    %z = ceq u8 %c, 0
+    jnz %z, @done, @next
+@next:
+    %k1 = add i64 %k, 1
+    jmp @loop
+@done:
+    call void @__sigma_write_fd(i64 %fd, ptr(u8) %p, i64 %k)
+    ret void
+}
+
+// write all n bytes of p to fd
+func void @__sigma_write_fd(i64 %fd, ptr(u8) %p, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %off = phi i64 @entry 0, @more %off2
+    %left = sub i64 %n, %off
+    %done = csle i64 %left, 0
+    jnz %done, @out, @write
+@write:
+    %q = offset ptr(u8) %p, i64 %off
+    %w = syscall write, i64 %fd, ptr(u8) %q, i64 %left
+    %bad = csle i64 %w, 0
+    jnz %bad, @out, @more
+@more:
+    %off2 = add i64 %off, %w
+    jmp @loop
+@out:
+    ret void
+}
+
+// ---- stdout coalescing -------------------------------------------------------
+// The compiler brackets a run of io.print arguments that cannot exit early
+// (literals and plain variables) with __sigma_out_begin / __sigma_out_flush,
+// so `io::print["x = ", x, "\n"]` is one write instead of three. Outside a
+// run every printer writes straight through, as before; nothing is held past
+// the end of the statement, so exit, fork and stdin prompts see no change.
+// Per thread, so no lock: a thread's run reaches the fd in one piece.
+thread data @rt_out_open = { i64 0 }
+thread data @rt_out_len = { i64 0 }
+thread data @rt_out_buf = { skip 512 }
+
+pub func void @__sigma_out_begin() {
+@entry:
+    store i64 1, ptr(i64) @rt_out_open
+    ret void
+}
+
+// write what the run gathered and close it (also called before a panic)
+pub func void @__sigma_out_flush() {
+@entry:
+    store i64 0, ptr(i64) @rt_out_open
+    call void @rt_out_drain()
+    ret void
+}
+
+func void @rt_out_drain() {
+@entry:
+    %n = load i64, ptr(i64) @rt_out_len
+    %any = cne i64 %n, 0
+    jnz %any, @write, @out
+@write:
+    store i64 0, ptr(i64) @rt_out_len
+    %b = addr @rt_out_buf
+    call void @__sigma_write_fd(i64 1, ptr(u8) %b, i64 %n)
+    ret void
+@out:
+    ret void
+}
+
+// fd 1 through the coalescing buffer, any other fd straight out
+func void @rt_fd_out(i64 %fd, ptr(u8) %p, i64 %n) {
+@entry:
+    %so = ceq i64 %fd, 1
+    jnz %so, @std, @raw
+@std:
+    call void @rt_out(ptr(u8) %p, i64 %n)
+    ret void
+@raw:
+    call void @__sigma_write_fd(i64 %fd, ptr(u8) %p, i64 %n)
+    ret void
+}
+
+// n bytes of p to stdout: into the open run's buffer, else written now
+func void @rt_out(ptr(u8) %p, i64 %n) {
+@entry:
+    %open = load i64, ptr(i64) @rt_out_open
+    %on = cne i64 %open, 0
+    jnz %on, @fit, @direct
+@fit:
+    %len = load i64, ptr(i64) @rt_out_len
+    %end = add i64 %len, %n
+    %ok = csle i64 %end, 512
+    jnz %ok, @copy, @spill
+@spill:
+    call void @rt_out_drain()
+    %small = csle i64 %n, 512
+    jnz %small, @copy, @direct
+@copy:
+    %l2 = load i64, ptr(i64) @rt_out_len
+    %b = addr @rt_out_buf
+    %dst = offset ptr(u8) %b, i64 %l2
+    call void @__sigma_memcpy(ptr(u8) %dst, ptr(u8) %p, i64 %n)
+    %l3 = add i64 %l2, %n
+    store i64 %l3, ptr(i64) @rt_out_len
+    ret void
+@direct:
+    call void @__sigma_write_fd(i64 1, ptr(u8) %p, i64 %n)
+    ret void
+}
+
+pub func void @__sigma_out_str(ptr(u8) %p, i64 %n) {
+@entry:
+    call void @rt_out(ptr(u8) %p, i64 %n)
+    ret void
+}
+
+pub func void @__sigma_out_cstr(ptr(u8) %p) {
+@entry:
+    jmp @loop
+@loop:
+    %k = phi i64 @entry 0, @next %k1
+    %q = offset ptr(u8) %p, i64 %k
+    %c = load u8, ptr(u8) %q
+    %z = ceq u8 %c, 0
+    jnz %z, @done, @next
+@next:
+    %k1 = add i64 %k, 1
+    jmp @loop
+@done:
+    call void @rt_out(ptr(u8) %p, i64 %k)
+    ret void
+}
+
+// signed decimal of v to fd
+func void @__sigma_idec_fd(i64 %fd, i64 %v) {
+@entry:
+    %buf = alloca u8
+    %neg = cslt i64 %v, 0
+    jnz %neg, @minus, @plain
+@minus:
+    store u8 45, ptr(u8) %buf
+    call void @rt_fd_out(i64 %fd, ptr(u8) %buf, i64 1)
+    %m = sub i64 0, %v
+    call void @__sigma_udec_fd(i64 %fd, i64 %m)
+    ret void
+@plain:
+    call void @__sigma_udec_fd(i64 %fd, i64 %v)
+    ret void
+}
+
+// unsigned decimal of v to fd
+func void @__sigma_udec_fd(i64 %fd, i64 %v) {
+@entry:
+    %buf = alloca u8, i64 24
+    jmp @loop
+@loop:
+    %pos = phi i64 @entry 24, @body %pos1
+    %x = phi i64 @entry %v, @body %x1
+    %pos1 = sub i64 %pos, 1
+    %d = urem i64 %x, 10
+    %d8 = trunc i64 %d to u8
+    %ch = add u8 %d8, 48
+    %q = offset ptr(u8) %buf, i64 %pos1
+    store u8 %ch, ptr(u8) %q
+    %x1 = udiv i64 %x, 10
+    %more = cne i64 %x1, 0
+    jnz %more, @body, @done
+@body:
+    jmp @loop
+@done:
+    %start = offset ptr(u8) %buf, i64 %pos1
+    %len = sub i64 24, %pos1
+    call void @rt_fd_out(i64 %fd, ptr(u8) %start, i64 %len)
+    ret void
+}
+
+pub func void @__sigma_out_u64(i64 %v) {
+@entry:
+    call void @__sigma_udec_fd(i64 1, i64 %v)
+    ret void
+}
+
+pub func void @__sigma_out_i64(i64 %v) {
+@entry:
+    call void @__sigma_idec_fd(i64 1, i64 %v)
+    ret void
+}
+
+pub func void @__sigma_out_bool(i64 %b) {
+@entry:
+    %z = ceq i64 %b, 0
+    jnz %z, @f, @t
+@t:
+    %pt = addr @rt_true
+    call void @rt_out(ptr(u8) %pt, i64 4)
+    ret void
+@f:
+    %pf = addr @rt_false
+    call void @rt_out(ptr(u8) %pf, i64 5)
+    ret void
+}
+
+// a Unicode scalar as UTF-8
+pub func void @__sigma_out_char(i64 %c) {
+@entry:
+    %buf = alloca u8, i64 4
+    %one = cult i64 %c, 128
+    jnz %one, @b1, @c2
+@b1:
+    %c8 = trunc i64 %c to u8
+    store u8 %c8, ptr(u8) %buf
+    call void @rt_out(ptr(u8) %buf, i64 1)
+    ret void
+@c2:
+    %two = cult i64 %c, 2048
+    jnz %two, @b2, @c3
+@b2:
+    %h2 = shr i64 %c, 6
+    %h2o = or i64 %h2, 192
+    %h2b = trunc i64 %h2o to u8
+    store u8 %h2b, ptr(u8) %buf
+    %l2 = and i64 %c, 63
+    %l2o = or i64 %l2, 128
+    %l2b = trunc i64 %l2o to u8
+    %q2 = offset ptr(u8) %buf, i64 1
+    store u8 %l2b, ptr(u8) %q2
+    call void @rt_out(ptr(u8) %buf, i64 2)
+    ret void
+@c3:
+    %three = cult i64 %c, 65536
+    jnz %three, @b3, @b4
+@b3:
+    %h3 = shr i64 %c, 12
+    %h3o = or i64 %h3, 224
+    %h3b = trunc i64 %h3o to u8
+    store u8 %h3b, ptr(u8) %buf
+    %m3 = shr i64 %c, 6
+    %m3a = and i64 %m3, 63
+    %m3o = or i64 %m3a, 128
+    %m3b = trunc i64 %m3o to u8
+    %q31 = offset ptr(u8) %buf, i64 1
+    store u8 %m3b, ptr(u8) %q31
+    %l3 = and i64 %c, 63
+    %l3o = or i64 %l3, 128
+    %l3b = trunc i64 %l3o to u8
+    %q32 = offset ptr(u8) %buf, i64 2
+    store u8 %l3b, ptr(u8) %q32
+    call void @rt_out(ptr(u8) %buf, i64 3)
+    ret void
+@b4:
+    %h4 = shr i64 %c, 18
+    %h4o = or i64 %h4, 240
+    %h4b = trunc i64 %h4o to u8
+    store u8 %h4b, ptr(u8) %buf
+    %m41 = shr i64 %c, 12
+    %m41a = and i64 %m41, 63
+    %m41o = or i64 %m41a, 128
+    %m41b = trunc i64 %m41o to u8
+    %q41 = offset ptr(u8) %buf, i64 1
+    store u8 %m41b, ptr(u8) %q41
+    %m42 = shr i64 %c, 6
+    %m42a = and i64 %m42, 63
+    %m42o = or i64 %m42a, 128
+    %m42b = trunc i64 %m42o to u8
+    %q42 = offset ptr(u8) %buf, i64 2
+    store u8 %m42b, ptr(u8) %q42
+    %l4 = and i64 %c, 63
+    %l4o = or i64 %l4, 128
+    %l4b = trunc i64 %l4o to u8
+    %q43 = offset ptr(u8) %buf, i64 3
+    store u8 %l4b, ptr(u8) %q43
+    call void @rt_out(ptr(u8) %buf, i64 4)
+    ret void
+}
+
+pub func void @__sigma_out_hex(i64 %v) {
+@entry:
+    %buf = alloca u8, i64 18
+    store u8 48, ptr(u8) %buf
+    %x = offset ptr(u8) %buf, i64 1
+    store u8 120, ptr(u8) %x
+    %digits = addr @rt_hexdigits
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @body %i1
+    %more = cslt i64 %i, 16
+    jnz %more, @body, @done
+@body:
+    %sh0 = sub i64 15, %i
+    %sh = mul i64 %sh0, 4
+    %nib = shr i64 %v, %sh
+    %d = and i64 %nib, 15
+    %dp = offset ptr(u8) %digits, i64 %d
+    %ch = load u8, ptr(u8) %dp
+    %pos = add i64 %i, 2
+    %q = offset ptr(u8) %buf, i64 %pos
+    store u8 %ch, ptr(u8) %q
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    call void @rt_out(ptr(u8) %buf, i64 18)
+    ret void
+}
+
+// f64: [-]integer part, '.', up to 6 decimals (trailing zeros trimmed,
+// at least one kept); nan and inf by name
+pub func void @__sigma_out_f64(f64 %v) {
+@entry:
+    %mb = alloca u8
+    %buf = alloca u8, i64 8
+    %isnan = cne f64 %v, %v
+    jnz %isnan, @nan, @num
+@nan:
+    %pn = addr @rt_nan
+    call void @rt_out(ptr(u8) %pn, i64 3)
+    ret void
+@num:
+    %neg = cslt f64 %v, 0.0
+    jnz %neg, @minus, @pos
+@minus:
+    store u8 45, ptr(u8) %mb
+    call void @rt_out(ptr(u8) %mb, i64 1)
+    %nv = neg f64 %v
+    jmp @abs
+@pos:
+    jmp @abs
+@abs:
+    %a = phi f64 @minus %nv, @pos %v
+    %big = csge f64 %a, 9.0e18
+    jnz %big, @large, @fin
+@large:
+    // infinity by name; a finite value too big for the i64 integer part in
+    // scientific form, d.dddddd e+NN (inf - inf is NaN, finite - itself 0)
+    %self = sub f64 %a, %a
+    %isinf = cne f64 %self, %self
+    jnz %isinf, @inf, @sci
+@inf:
+    %pi = addr @rt_inf
+    call void @rt_out(ptr(u8) %pi, i64 3)
+    ret void
+@sci:
+    jmp @scale
+@scale:
+    %m = phi f64 @sci %a, @shrink %m1
+    %e = phi i64 @sci 0, @shrink %e1
+    %ge10 = csge f64 %m, 10.0
+    jnz %ge10, @shrink, @mant
+@shrink:
+    %m1 = div f64 %m, 10.0
+    %e1 = add i64 %e, 1
+    jmp @scale
+@mant:
+    call void @__sigma_out_f64(f64 %m)
+    %pe = addr @rt_exp
+    call void @rt_out(ptr(u8) %pe, i64 2)
+    call void @__sigma_udec_fd(i64 1, i64 %e)
+    ret void
+@fin:
+    %ip = fptosi f64 %a to i64
+    %ipf = sitofp i64 %ip to f64
+    %frac = sub f64 %a, %ipf
+    %scaled = mul f64 %frac, 1000000.0
+    %rounded = add f64 %scaled, 0.5
+    %fd = fptosi f64 %rounded to i64
+    %carry = csge i64 %fd, 1000000
+    jnz %carry, @bump, @nobump
+@bump:
+    %ip2 = add i64 %ip, 1
+    jmp @print
+@nobump:
+    jmp @print
+@print:
+    %ipx = phi i64 @bump %ip2, @nobump %ip
+    %fdx0 = phi i64 @bump 0, @nobump %fd
+    call void @__sigma_udec_fd(i64 1, i64 %ipx)
+    store u8 46, ptr(u8) %buf
+    jmp @digits
+@digits:
+    %k = phi i64 @print 6, @dbody %k1
+    %x = phi i64 @print %fdx0, @dbody %x1
+    %dk = csgt i64 %k, 0
+    jnz %dk, @dbody, @trim
+@dbody:
+    %d = urem i64 %x, 10
+    %d8 = trunc i64 %d to u8
+    %ch = add u8 %d8, 48
+    %qq = offset ptr(u8) %buf, i64 %k
+    store u8 %ch, ptr(u8) %qq
+    %x1 = udiv i64 %x, 10
+    %k1 = sub i64 %k, 1
+    jmp @digits
+@trim:
+    jmp @tl
+@tl:
+    %n = phi i64 @trim 7, @tdrop %n1
+    %keep = csle i64 %n, 2
+    jnz %keep, @emit, @check
+@check:
+    %last = sub i64 %n, 1
+    %lq = offset ptr(u8) %buf, i64 %last
+    %lc = load u8, ptr(u8) %lq
+    %iszero = ceq u8 %lc, 48
+    jnz %iszero, @tdrop, @emit
+@tdrop:
+    %n1 = sub i64 %n, 1
+    jmp @tl
+@emit:
+    call void @rt_out(ptr(u8) %buf, i64 %n)
+    ret void
+}
+
+// 1 when b ^ e overflows i64 (signed: s) or u64 (unsigned: u), else 0.
+// sigc's checked ^ calls one first and traps R010 at the source position
+// itself (book 6.3), then computes the power with __sigma_pow_i64. The
+// steps are __sigma_pow_i64's; the base is squared only while bits of e
+// remain, so a base square that is never used does not count.
+pub func i64 @__sigma_pow_ovf_s(i64 %b, i64 %e) {
+@entry:
+    jmp @loop
+@loop:
+    %acc = phi i64 @entry 1, @tail %acc2
+    %base = phi i64 @entry %b, @tail %base1
+    %k = phi i64 @entry %e, @tail %k1
+    %more = csgt i64 %k, 0
+    jnz %more, @body, @fits
+@body:
+    %bit = and i64 %k, 1
+    %odd = cne i64 %bit, 0
+    jnz %odd, @mulb, @next
+@mulb:
+    %m = mul i64 %acc, %base
+    %mh = smulh i64 %acc, %base
+    %ms = sar i64 %m, 63
+    %mo = cne i64 %mh, %ms
+    jnz %mo, @over, @next
+@next:
+    %acc2 = phi i64 @body %acc, @mulb %m
+    %k1 = shr i64 %k, 1
+    %again = cne i64 %k1, 0
+    jnz %again, @square, @fits
+@square:
+    %base1 = mul i64 %base, %base
+    %bh = smulh i64 %base, %base
+    %bs = sar i64 %base1, 63
+    %bo = cne i64 %bh, %bs
+    jnz %bo, @over, @tail
+@tail:
+    jmp @loop
+@fits:
+    ret i64 0
+@over:
+    ret i64 1
+}
+
+pub func i64 @__sigma_pow_ovf_u(i64 %b, i64 %e) {
+@entry:
+    jmp @loop
+@loop:
+    %acc = phi i64 @entry 1, @tail %acc2
+    %base = phi i64 @entry %b, @tail %base1
+    %k = phi i64 @entry %e, @tail %k1
+    %more = cne i64 %k, 0
+    jnz %more, @body, @fits
+@body:
+    %bit = and i64 %k, 1
+    %odd = cne i64 %bit, 0
+    jnz %odd, @mulb, @next
+@mulb:
+    %m = mul i64 %acc, %base
+    %mh = umulh i64 %acc, %base
+    %mo = cne i64 %mh, 0
+    jnz %mo, @over, @next
+@next:
+    %acc2 = phi i64 @body %acc, @mulb %m
+    %k1 = shr i64 %k, 1
+    %again = cne i64 %k1, 0
+    jnz %again, @square, @fits
+@square:
+    %base1 = mul i64 %base, %base
+    %bh = umulh i64 %base, %base
+    %bo = cne i64 %bh, 0
+    jnz %bo, @over, @tail
+@tail:
+    jmp @loop
+@fits:
+    ret i64 0
+@over:
+    ret i64 1
+}
+
+// b ^ e for a float b and an integer e (book 6.2): square and multiply
+// on |e|, then 1 / that for a negative e. The compile-time fold (cte
+// float ^) takes the same steps, so both give the same bits.
+pub func f64 @__sigma_powi_f64(f64 %b, i64 %e) {
+@entry:
+    %neg = cslt i64 %e, 0
+    jnz %neg, @flip, @start
+@flip:
+    %ne = sub i64 0, %e
+    jmp @start
+@start:
+    %k0 = phi i64 @entry %e, @flip %ne
+    jmp @loop
+@loop:
+    %acc = phi f64 @start 1.0, @tail %acc2
+    %base = phi f64 @start %b, @tail %base1
+    %k = phi i64 @start %k0, @tail %k1
+    %more = cne i64 %k, 0
+    jnz %more, @body, @done
+@body:
+    %bit = and i64 %k, 1
+    %odd = cne i64 %bit, 0
+    jnz %odd, @mulb, @tail
+@mulb:
+    %m = mul f64 %acc, %base
+    jmp @tail
+@tail:
+    %acc2 = phi f64 @body %acc, @mulb %m
+    %base1 = mul f64 %base, %base
+    %k1 = shr i64 %k, 1
+    jmp @loop
+@done:
+    jnz %neg, @inv, @pos
+@inv:
+    %r = div f64 1.0, %acc
+    ret f64 %r
+@pos:
+    ret f64 %acc
+}
+
+pub func i64 @__sigma_pow_i64(i64 %b, i64 %e) {
+@entry:
+    jmp @loop
+@loop:
+    %acc = phi i64 @entry 1, @tail %acc2
+    %base = phi i64 @entry %b, @tail %base1
+    %k = phi i64 @entry %e, @tail %k1
+    %more = csgt i64 %k, 0
+    jnz %more, @body, @done
+@body:
+    %bit = and i64 %k, 1
+    %odd = cne i64 %bit, 0
+    jnz %odd, @mulb, @tail
+@mulb:
+    %m = mul i64 %acc, %base
+    jmp @tail
+@tail:
+    %acc2 = phi i64 @body %acc, @mulb %m
+    %base1 = mul i64 %base, %base
+    %k1 = shr i64 %k, 1
+    jmp @loop
+@done:
+    ret i64 %acc
+}
+
+// square root by Newton's method (norm of a vector, book 2.2.3); stops
+// when the estimate settles
+pub func f64 @__sigma_sqrt_f64(f64 %x) {
+@entry:
+    %pos = csgt f64 %x, 0.0
+    jnz %pos, @start, @zero
+@zero:
+    ret f64 0.0
+@start:
+    %big = csgt f64 %x, 1.0
+    jnz %big, @gx, @g1
+@gx:
+    jmp @loop
+@g1:
+    jmp @loop
+@loop:
+    %g = phi f64 @gx %x, @g1 1.0, @body %g1
+    %n = phi i64 @gx 0, @g1 0, @body %n1
+    %q = div f64 %x, %g
+    %s = add f64 %g, %q
+    %g1 = mul f64 %s, 0.5
+    %n1 = add i64 %n, 1
+    %same = ceq f64 %g1, %g
+    jnz %same, @done, @check
+@check:
+    %more = cslt i64 %n1, 4000
+    jnz %more, @body, @done
+@body:
+    jmp @loop
+@done:
+    ret f64 %g1
+}
+
+// refinement helpers (book 2.3.3): 1 when the value satisfies it
+pub func i64 @__sigma_is_prime(i64 %n) {
+@entry:
+    %small = cslt i64 %n, 4
+    jnz %small, @tiny, @even
+@tiny:
+    %t = csgt i64 %n, 1
+    jnz %t, @yes, @no
+@even:
+    %r2 = and i64 %n, 1
+    %e = ceq i64 %r2, 0
+    jnz %e, @no, @three
+@three:
+    %r3 = rem i64 %n, 3
+    %z3 = ceq i64 %r3, 0
+    jnz %z3, @no, @loop
+@loop:
+    // only 6k-1 and 6k+1 can divide n once 2 and 3 do not
+    %d = phi i64 @three 5, @next %d1
+    %sq = mul i64 %d, %d
+    %past = csgt i64 %sq, %n
+    jnz %past, @yes, @try
+@try:
+    %r = rem i64 %n, %d
+    %z = ceq i64 %r, 0
+    jnz %z, @no, @try2
+@try2:
+    %d2 = add i64 %d, 2
+    %ra = rem i64 %n, %d2
+    %za = ceq i64 %ra, 0
+    jnz %za, @no, @next
+@next:
+    %d1 = add i64 %d, 6
+    jmp @loop
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+// how many leading bytes of a and b (both n long) are equal in whole 8-byte
+// words; 0 unless both are 8-aligned, so no target sees an unaligned load
+func i64 @rt_eq_words(ptr(u8) %a, ptr(u8) %b, i64 %n) {
+@entry:
+    %aw = bitcast ptr(u8) %a to i64
+    %bw = bitcast ptr(u8) %b to i64
+    %ab = or i64 %aw, %bw
+    %mis = and i64 %ab, 7
+    %al = ceq i64 %mis, 0
+    jnz %al, @start, @zero
+@start:
+    %lim = and i64 %n, -8
+    jmp @loop
+@loop:
+    %i = phi i64 @start 0, @next %i1
+    %more = cslt i64 %i, %lim
+    jnz %more, @body, @done
+@body:
+    %pa = offset ptr(u8) %a, i64 %i
+    %pb = offset ptr(u8) %b, i64 %i
+    %qa = bitcast ptr(u8) %pa to ptr(i64)
+    %qb = bitcast ptr(u8) %pb to ptr(i64)
+    %va = load i64, ptr(i64) %qa
+    %vb = load i64, ptr(i64) %qb
+    %eq = ceq i64 %va, %vb
+    jnz %eq, @next, @done
+@next:
+    %i1 = add i64 %i, 8
+    jmp @loop
+@done:
+    %r = phi i64 @loop %i, @body %i
+    ret i64 %r
+@zero:
+    ret i64 0
+}
+
+// str equality (book 10.9 patterns, ==): 1 when the bytes are the same
+pub func i64 @__sigma_str_eq(ptr(u8) %a, i64 %an, ptr(u8) %b, i64 %bn) {
+@entry:
+    %same = ceq i64 %an, %bn
+    jnz %same, @fast, @no
+@fast:
+    %w = call i64 @rt_eq_words(ptr(u8) %a, ptr(u8) %b, i64 %an)
+    jmp @loop
+@loop:
+    %i = phi i64 @fast %w, @next %i1
+    %more = cslt i64 %i, %an
+    jnz %more, @body, @yes
+@body:
+    %pa = offset ptr(u8) %a, i64 %i
+    %pb = offset ptr(u8) %b, i64 %i
+    %ca = load u8, ptr(u8) %pa
+    %cb = load u8, ptr(u8) %pb
+    %eq = ceq u8 %ca, %cb
+    jnz %eq, @next, @no
+@next:
+    %i1 = add i64 %i, 1
+    jmp @loop
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+// str order (book 6.5): bytes compared as unsigned, then lengths
+pub func i64 @__sigma_str_cmp(ptr(u8) %a, i64 %an, ptr(u8) %b, i64 %bn) {
+@entry:
+    %short = cslt i64 %an, %bn
+    jnz %short, @ua, @ub
+@ua:
+    jmp @start
+@ub:
+    jmp @start
+@start:
+    %n = phi i64 @ua %an, @ub %bn
+    %w = call i64 @rt_eq_words(ptr(u8) %a, ptr(u8) %b, i64 %n)
+    jmp @loop
+@loop:
+    %i = phi i64 @start %w, @next %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @tail
+@body:
+    %pa = offset ptr(u8) %a, i64 %i
+    %pb = offset ptr(u8) %b, i64 %i
+    %ca = load u8, ptr(u8) %pa
+    %cb = load u8, ptr(u8) %pb
+    %lt = cult u8 %ca, %cb
+    jnz %lt, @less, @notless
+@notless:
+    %gt = cugt u8 %ca, %cb
+    jnz %gt, @greater, @next
+@next:
+    %i1 = add i64 %i, 1
+    jmp @loop
+@tail:
+    %ll = cslt i64 %an, %bn
+    jnz %ll, @less, @tail2
+@tail2:
+    %gg = csgt i64 %an, %bn
+    jnz %gg, @greater, @equal
+@less:
+    ret i64 -1
+@greater:
+    ret i64 1
+@equal:
+    ret i64 0
+}
+
+// every byte below 128
+pub func i64 @__sigma_is_ascii(ptr(u8) %p, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @next %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @yes
+@body:
+    %q = offset ptr(u8) %p, i64 %i
+    %c = load u8, ptr(u8) %q
+    %hi = cuge u8 %c, 128
+    jnz %hi, @no, @next
+@next:
+    %i1 = add i64 %i, 1
+    jmp @loop
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+// no control characters (below 32, or 127)
+pub func i64 @__sigma_is_printable(ptr(u8) %p, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @next %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @yes
+@body:
+    %q = offset ptr(u8) %p, i64 %i
+    %c = load u8, ptr(u8) %q
+    %lo = cult u8 %c, 32
+    jnz %lo, @no, @del
+@del:
+    %d = ceq u8 %c, 127
+    jnz %d, @no, @next
+@next:
+    %i1 = add i64 %i, 1
+    jmp @loop
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+// well-formed UTF-8: lead bytes and the right number of continuations
+pub func i64 @__sigma_is_utf8(ptr(u8) %p, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @adv %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @yes
+@body:
+    %q = offset ptr(u8) %p, i64 %i
+    %c = load u8, ptr(u8) %q
+    %c64 = zext u8 %c to i64
+    %a = cult i64 %c64, 128
+    jnz %a, @one, @t2
+@t2:
+    %b = cult i64 %c64, 192
+    jnz %b, @no, @t3
+@t3:
+    %c2 = cult i64 %c64, 224
+    jnz %c2, @two, @t4
+@t4:
+    %c3 = cult i64 %c64, 240
+    jnz %c3, @three, @t5
+@t5:
+    %c4 = cult i64 %c64, 248
+    jnz %c4, @four, @no
+@one:
+    jmp @adv0
+@two:
+    jmp @cont
+@three:
+    jmp @cont
+@four:
+    jmp @cont
+@cont:
+    %k = phi i64 @two 1, @three 2, @four 3
+    %end = add i64 %i, %k
+    %fits = cslt i64 %end, %n
+    jnz %fits, @cloop, @no
+@cloop:
+    %j = phi i64 @cont 1, @cnext %j1
+    %cmore = csle i64 %j, %k
+    jnz %cmore, @cbody, @cdone
+@cbody:
+    %ji = add i64 %i, %j
+    %cq = offset ptr(u8) %p, i64 %ji
+    %cc = load u8, ptr(u8) %cq
+    %cc64 = zext u8 %cc to i64
+    %top = and i64 %cc64, 192
+    %isc = ceq i64 %top, 128
+    jnz %isc, @cnext, @no
+@cnext:
+    %j1 = add i64 %j, 1
+    jmp @cloop
+@cdone:
+    %step = add i64 %k, 1
+    jmp @adv1
+@adv0:
+    jmp @adv1
+@adv1:
+    %s = phi i64 @adv0 1, @cdone %step
+    jmp @adv
+@adv:
+    %i1 = add i64 %i, %s
+    jmp @loop
+@yes:
+    ret i64 1
+@no:
+    ret i64 0
+}
+
+pub func void @__sigma_halt() {
+@entry:
+    syscall exit_group, i64 1
+    halt
+}
+
+// [Zork][Runtime] error[Rnnn]: msg   on stderr, exit nnn
+pub func void @__sigma_panic(ptr(u8) %msg, i64 %len, i64 %code) {
+@entry:
+    call void @__sigma_panic_render_at(ptr(u8) %msg, i64 %len, i64 %code, i64 0, i64 0, i64 0, ptr(u8) 0, i64 0)
+    halt
+}
+
+// a runtime trap with source location and values. The compiler passes the
+// R-code and up to two values for the R-code's detail row; path is the
+// source file and pos is packed line << 24 | column (0 when unknown).
+// detail 0 suppresses the R001 (index, len) row (__sigma_panic has no values).
+func void @__sigma_panic_render_at(ptr(u8) %msg, i64 %len, i64 %code, i64 %detail, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos) {
+@entry:
+    call void @__sigma_out_flush()
+    %nl = alloca u8
+    %buf = alloca u8, i64 4
+    %zf = load ptr(func), ptr(ptr(func)) @__sigma_zork_fn
+    %zf_word = bitcast ptr(func) %zf to i64
+    %has = cne i64 %zf_word, 0
+    jnz %has, @custom, @render
+@custom:
+    store ptr(func) 0, ptr(ptr(func)) @__sigma_zork_fn
+    call void ptr(func) %zf(ptr(u8) %msg, i64 %len, i64 %code, ptr(u8) %path, i64 %pos)
+    syscall exit_group, i64 %code
+    halt
+@render:
+    %z = addr @rt_zork
+    call void @__sigma_write_fd(i64 2, ptr(u8) %z, i64 23)
+    %h = udiv i64 %code, 100
+    %t = udiv i64 %code, 10
+    %tm = urem i64 %t, 10
+    %o = urem i64 %code, 10
+    %h8 = trunc i64 %h to u8
+    %t8 = trunc i64 %tm to u8
+    %o8 = trunc i64 %o to u8
+    %hc = add u8 %h8, 48
+    %tc = add u8 %t8, 48
+    %oc = add u8 %o8, 48
+    store u8 %hc, ptr(u8) %buf
+    %b1 = offset ptr(u8) %buf, i64 1
+    store u8 %tc, ptr(u8) %b1
+    %b2 = offset ptr(u8) %buf, i64 2
+    store u8 %oc, ptr(u8) %b2
+    call void @__sigma_write_fd(i64 2, ptr(u8) %buf, i64 3)
+    %cl = addr @rt_close
+    call void @__sigma_write_fd(i64 2, ptr(u8) %cl, i64 3)
+    call void @__sigma_write_fd(i64 2, ptr(u8) %msg, i64 %len)
+    %isb = ceq i64 %code, 1
+    %wantd = cne i64 %detail, 0
+    %showd = and i1 %isb, %wantd
+    jnz %showd, @detail, @newline
+@detail:
+    %io = addr @rt_index_open
+    call void @__sigma_write_fd(i64 2, ptr(u8) %io, i64 8)
+    call void @__sigma_idec_fd(i64 2, i64 %v1)
+    %lo = addr @rt_len_open
+    call void @__sigma_write_fd(i64 2, ptr(u8) %lo, i64 9)
+    call void @__sigma_idec_fd(i64 2, i64 %v2)
+    %dc = addr @rt_detail_close
+    call void @__sigma_write_fd(i64 2, ptr(u8) %dc, i64 1)
+    jmp @newline
+@newline:
+    store u8 10, ptr(u8) %nl
+    call void @__sigma_write_fd(i64 2, ptr(u8) %nl, i64 1)
+    %pw = bitcast ptr(u8) %path to i64
+    %hasloc = cne i64 %pw, 0
+    jnz %hasloc, @loc, @exit
+@loc:
+    %ar = addr @rt_arrow
+    call void @__sigma_write_fd(i64 2, ptr(u8) %ar, i64 6)
+    call void @__sigma_write_cstr_fd(i64 2, ptr(u8) %path)
+    %cn = addr @rt_colon
+    call void @__sigma_write_fd(i64 2, ptr(u8) %cn, i64 1)
+    %line = udiv i64 %pos, 16777216
+    call void @__sigma_idec_fd(i64 2, i64 %line)
+    call void @__sigma_write_fd(i64 2, ptr(u8) %cn, i64 1)
+    %col = urem i64 %pos, 16777216
+    call void @__sigma_idec_fd(i64 2, i64 %col)
+    call void @__sigma_write_fd(i64 2, ptr(u8) %nl, i64 1)
+    jmp @exit
+@exit:
+    syscall exit_group, i64 %code
+    halt
+}
+
+// nonzero when the program has a zork handler (book 23.9): std::zork hands it an
+// Err that reached a boundary through __sigma_zork_dispatch
+pub func i64 @__sigma_zork_has_handler() {
+@entry:
+    %zf = load i64, ptr(i64) @__sigma_zork_fn
+    ret i64 %zf
+}
+
+// an Err at a boundary, to the zork handler: message, code 1, no location
+pub func void @__sigma_zork_dispatch(ptr(u8) %msg, i64 %len) {
+@entry:
+    %zf = load ptr(func), ptr(ptr(func)) @__sigma_zork_fn
+    store ptr(func) 0, ptr(ptr(func)) @__sigma_zork_fn
+    call void ptr(func) %zf(ptr(u8) %msg, i64 %len, i64 1, ptr(u8) 0, i64 0)
+    syscall exit_group, i64 1
+    halt
+}
+
+// ---- return traces (book 23.5.1) -------------------------------------------
+// `return Err[...]` starts a trace, each `?` that propagates adds its site.
+// The first 32 frames are kept (so the origin is never lost); later ones
+// are only counted. One trace per thread (thread-local, below): std::zork
+// prints it at a boundary.
+thread data @__sigma_trace_n = { i64 0 }
+thread data @__sigma_trace = { skip 512 }
+// sigil treats a symbol as thread-local only after its `thread data` line,
+// so every thread-local cell is defined here, before any use
+thread data @__sigma_ctx_n = { i64 0 }
+thread data @__sigma_ctx = { skip 1344 }
+thread data @__sigma_caller_path = { i64 0 }
+thread data @__sigma_caller_pos = { i64 0 }
+thread data @__sigma_ctx_hold = { i64 0 }
+
+// A stackful task (std::io::tasks / pool) owns its own copy of these cells:
+// the scheduler swaps the thread's live cells with the task's save area when
+// it switches into the task and again when the task switches out, so a task
+// suspended between raising an error and reporting it keeps its own trace,
+// onerror rows and caller site, wherever it resumes.
+//   area: trace_n 8 | trace 512 | ctx_n 8 | ctx 1344 | caller_path 8 | caller_pos 8 | ctx_hold 8
+pub func i64 @__sigma_zork_state_size() {
+@entry:
+    ret i64 1896
+}
+
+func void @rt_swap_words(ptr(u8) %a, ptr(u8) %b, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %i = phi i64 @entry 0, @body %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @done
+@body:
+    %pa = offset ptr(u8) %a, i64 %i
+    %pb = offset ptr(u8) %b, i64 %i
+    %wa = bitcast ptr(u8) %pa to ptr(i64)
+    %wb = bitcast ptr(u8) %pb to ptr(i64)
+    %va = load i64, ptr(i64) %wa
+    %vb = load i64, ptr(i64) %wb
+    store i64 %vb, ptr(i64) %wa
+    store i64 %va, ptr(i64) %wb
+    %i1 = add i64 %i, 8
+    jmp @loop
+@done:
+    ret void
+}
+
+pub func void @__sigma_zork_state_swap(ptr(u8) %area) {
+@entry:
+    %t_n = addr @__sigma_trace_n
+    %t = addr @__sigma_trace
+    %c_n = addr @__sigma_ctx_n
+    %c = addr @__sigma_ctx
+    %cp = addr @__sigma_caller_path
+    %cq = addr @__sigma_caller_pos
+    %a1 = offset ptr(u8) %area, i64 8
+    %a2 = offset ptr(u8) %area, i64 520
+    %a3 = offset ptr(u8) %area, i64 528
+    %a4 = offset ptr(u8) %area, i64 1872
+    %a5 = offset ptr(u8) %area, i64 1880
+    %a6 = offset ptr(u8) %area, i64 1888
+    %ch = addr @__sigma_ctx_hold
+    call void @rt_swap_words(ptr(u8) %t_n, ptr(u8) %area, i64 8)
+    call void @rt_swap_words(ptr(u8) %t, ptr(u8) %a1, i64 512)
+    call void @rt_swap_words(ptr(u8) %c_n, ptr(u8) %a2, i64 8)
+    call void @rt_swap_words(ptr(u8) %c, ptr(u8) %a3, i64 1344)
+    call void @rt_swap_words(ptr(u8) %cp, ptr(u8) %a4, i64 8)
+    call void @rt_swap_words(ptr(u8) %cq, ptr(u8) %a5, i64 8)
+    call void @rt_swap_words(ptr(u8) %ch, ptr(u8) %a6, i64 8)
+    ret void
+}
+
+pub func void @__sigma_trace_start(ptr(u8) %path, i64 %pos) {
+@entry:
+    store i64 0, ptr(i64) @__sigma_trace_n
+    %hold = load i64, ptr(i64) @__sigma_ctx_hold
+    store i64 %hold, ptr(i64) @__sigma_ctx_n
+    store i64 0, ptr(i64) @__sigma_ctx_hold
+    call void @__sigma_trace_push(ptr(u8) %path, i64 %pos)
+    ret void
+}
+
+pub func void @__sigma_trace_push(ptr(u8) %path, i64 %pos) {
+@entry:
+    %n = load i64, ptr(i64) @__sigma_trace_n
+    %n1 = add i64 %n, 1
+    store i64 %n1, ptr(i64) @__sigma_trace_n
+    %full = csge i64 %n, 32
+    jnz %full, @done, @keep
+@keep:
+    %base = addr @__sigma_trace
+    %off = mul i64 %n, 16
+    %slot = offset ptr(u8) %base, i64 %off
+    %sp = bitcast ptr(u8) %slot to ptr(ptr(u8))
+    store ptr(u8) %path, ptr(ptr(u8)) %sp
+    %slot8 = offset ptr(u8) %slot, i64 8
+    %pp = bitcast ptr(u8) %slot8 to ptr(i64)
+    store i64 %pos, ptr(i64) %pp
+    ret void
+@done:
+    ret void
+}
+
+// rows an onerror body adds to the error on its way out (book 23.7.3):
+// up to 8, each a kind (0 note, 1 why, 2 fix) and a copy of its text
+// (152 bytes at most), cleared when a new trace starts; per thread (the
+// cells are defined with the trace's, above)
+
+pub func void @__sigma_ctx_add(i64 %kind, ptr(u8) %text, i64 %len) {
+@entry:
+    %ip = alloca i64
+    %lv = alloca i64
+    store i64 %len, ptr(i64) %lv
+    %n = load i64, ptr(i64) @__sigma_ctx_n
+    %full = csge i64 %n, 8
+    jnz %full, @done, @keep
+@keep:
+    %big = csgt i64 %len, 152
+    jnz %big, @cap, @store
+@cap:
+    store i64 152, ptr(i64) %lv
+    jmp @store
+@store:
+    %l = load i64, ptr(i64) %lv
+    %n1 = add i64 %n, 1
+    store i64 %n1, ptr(i64) @__sigma_ctx_n
+    %base = addr @__sigma_ctx
+    %off = mul i64 %n, 168
+    %slot = offset ptr(u8) %base, i64 %off
+    %kp = bitcast ptr(u8) %slot to ptr(i64)
+    store i64 %kind, ptr(i64) %kp
+    %slot8 = offset ptr(u8) %slot, i64 8
+    %lp = bitcast ptr(u8) %slot8 to ptr(i64)
+    store i64 %l, ptr(i64) %lp
+    %dst = offset ptr(u8) %slot, i64 16
+    store i64 0, ptr(i64) %ip
+    jmp @loop
+@loop:
+    %i = load i64, ptr(i64) %ip
+    %more = cslt i64 %i, %l
+    jnz %more, @copy, @done
+@copy:
+    %sp = offset ptr(u8) %text, i64 %i
+    %c = load u8, ptr(u8) %sp
+    %dp = offset ptr(u8) %dst, i64 %i
+    store u8 %c, ptr(u8) %dp
+    %i1 = add i64 %i, 1
+    store i64 %i1, ptr(i64) %ip
+    jmp @loop
+@done:
+    ret void
+}
+
+// a row for the error about to be raised (std::zork::attach_*): the next
+// trace start keeps it instead of clearing it. The first attach after a
+// trace start drops the rows of the error before.
+pub func void @__sigma_ctx_attach(i64 %kind, ptr(u8) %text, i64 %len) {
+@entry:
+    %h = load i64, ptr(i64) @__sigma_ctx_hold
+    %fresh = ceq i64 %h, 0
+    jnz %fresh, @clear, @add
+@clear:
+    store i64 0, ptr(i64) @__sigma_ctx_n
+    jmp @add
+@add:
+    call void @__sigma_ctx_add(i64 %kind, ptr(u8) %text, i64 %len)
+    %n = load i64, ptr(i64) @__sigma_ctx_n
+    store i64 %n, ptr(i64) @__sigma_ctx_hold
+    ret void
+}
+
+pub func i64 @__sigma_ctx_count() {
+@entry:
+    %n = load i64, ptr(i64) @__sigma_ctx_n
+    ret i64 %n
+}
+
+// row i's field: 0 kind, 1 length, 2 the text's address
+pub func i64 @__sigma_ctx_field(i64 %i, i64 %f) {
+@entry:
+    %base = addr @__sigma_ctx
+    %off = mul i64 %i, 168
+    %slot = offset ptr(u8) %base, i64 %off
+    %is_text = ceq i64 %f, 2
+    jnz %is_text, @text, @word
+@text:
+    %tp = offset ptr(u8) %slot, i64 16
+    %ta = bitcast ptr(u8) %tp to i64
+    ret i64 %ta
+@word:
+    %fo = mul i64 %f, 8
+    %wp = offset ptr(u8) %slot, i64 %fo
+    %wq = bitcast ptr(u8) %wp to ptr(i64)
+    %w = load i64, ptr(i64) %wq
+    ret i64 %w
+}
+
+// frames recorded since the trace started (may exceed the 32 kept)
+pub func i64 @__sigma_trace_count() {
+@entry:
+    %n = load i64, ptr(i64) @__sigma_trace_n
+    ret i64 %n
+}
+
+// frame i (0 = the origin): its path as an address, and line << 24 | col
+pub func i64 @__sigma_trace_path(i64 %i) {
+@entry:
+    %base = addr @__sigma_trace
+    %off = mul i64 %i, 16
+    %slot = offset ptr(u8) %base, i64 %off
+    %sp = bitcast ptr(u8) %slot to ptr(i64)
+    %v = load i64, ptr(i64) %sp
+    ret i64 %v
+}
+
+pub func i64 @__sigma_trace_pos(i64 %i) {
+@entry:
+    %base = addr @__sigma_trace
+    %off = mul i64 %i, 16
+    %off8 = add i64 %off, 8
+    %slot = offset ptr(u8) %base, i64 %off8
+    %sp = bitcast ptr(u8) %slot to ptr(i64)
+    %v = load i64, ptr(i64) %sp
+    ret i64 %v
+}
+
+// a panic inside a #[track_caller] function: at its caller's location
+pub func void @__sigma_panic_msg_caller(ptr(u8) %msg, i64 %len, i64 %code) {
+@entry:
+    %path = load ptr(u8), ptr(ptr(u8)) @__sigma_caller_path
+    %pos = load i64, ptr(i64) @__sigma_caller_pos
+    call void @__sigma_panic_render_at(ptr(u8) %msg, i64 %len, i64 %code, i64 1, i64 0, i64 0, ptr(u8) %path, i64 %pos)
+    halt
+}
+
+// an explicit panic with its own message, at a source location
+pub func void @__sigma_panic_msg_at(ptr(u8) %msg, i64 %len, i64 %code, ptr(u8) %path, i64 %pos) {
+@entry:
+    call void @__sigma_panic_render_at(ptr(u8) %msg, i64 %len, i64 %code, i64 1, i64 0, i64 0, ptr(u8) %path, i64 %pos)
+    halt
+}
+
+pub func void @__sigma_panic_at(i64 %code, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos) {
+@entry:
+    %is1 = ceq i64 %code, 1
+    jnz %is1, @bounds, @next2
+@bounds:
+    %m1 = addr @rt_m_bounds
+    call void @__sigma_panic_render_at(ptr(u8) %m1, i64 25, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next2:
+    %is2 = ceq i64 %code, 2
+    jnz %is2, @null, @next3
+@null:
+    %m2 = addr @rt_m_null
+    call void @__sigma_panic_render_at(ptr(u8) %m2, i64 24, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next3:
+    %is3 = ceq i64 %code, 3
+    jnz %is3, @union, @next8
+@union:
+    %m3 = addr @rt_m_union
+    call void @__sigma_panic_render_at(ptr(u8) %m3, i64 18, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next8:
+    %is8 = ceq i64 %code, 8
+    jnz %is8, @align, @next9
+@align:
+    %m8 = addr @rt_m_align
+    call void @__sigma_panic_render_at(ptr(u8) %m8, i64 23, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next9:
+    %is9 = ceq i64 %code, 9
+    jnz %is9, @divzero, @next10
+@divzero:
+    %m9 = addr @rt_m_divzero
+    call void @__sigma_panic_render_at(ptr(u8) %m9, i64 16, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next10:
+    %is10 = ceq i64 %code, 10
+    jnz %is10, @overflow, @next11
+@overflow:
+    %m10 = addr @rt_m_overflow
+    call void @__sigma_panic_render_at(ptr(u8) %m10, i64 19, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next11:
+    %is11 = ceq i64 %code, 11
+    jnz %is11, @contract, @next12
+@contract:
+    %m11 = addr @rt_m_contract
+    call void @__sigma_panic_render_at(ptr(u8) %m11, i64 17, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next12:
+    %is12 = ceq i64 %code, 12
+    jnz %is12, @explicit, @next13
+@explicit:
+    %m12 = addr @rt_m_panic
+    call void @__sigma_panic_render_at(ptr(u8) %m12, i64 22, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@next13:
+    %is13 = ceq i64 %code, 13
+    jnz %is13, @range, @unknown
+@range:
+    %m13 = addr @rt_m_range
+    call void @__sigma_panic_render_at(ptr(u8) %m13, i64 23, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+@unknown:
+    %mu = addr @rt_m_panic
+    call void @__sigma_panic_render_at(ptr(u8) %mu, i64 22, i64 %code, i64 1, i64 %v1, i64 %v2, ptr(u8) %path, i64 %pos)
+    halt
+}
+
+pub func void @__panic_bounds() {
+@entry:
+    %m = addr @rt_m_bounds
+    call void @__sigma_panic(ptr(u8) %m, i64 25, i64 1)
+    halt
+}
+
+pub func void @__panic_null() {
+@entry:
+    %m = addr @rt_m_null
+    call void @__sigma_panic(ptr(u8) %m, i64 24, i64 2)
+    halt
+}
+
+pub func void @__panic_union() {
+@entry:
+    %m = addr @rt_m_union
+    call void @__sigma_panic(ptr(u8) %m, i64 18, i64 3)
+    halt
+}
+
+pub func void @__panic_align() {
+@entry:
+    %m = addr @rt_m_align
+    call void @__sigma_panic(ptr(u8) %m, i64 23, i64 8)
+    halt
+}
+
+pub func void @__sigma_panic_overflow() {
+@entry:
+    %m = addr @rt_m_overflow
+    call void @__sigma_panic(ptr(u8) %m, i64 19, i64 10)
+    halt
+}
+
+pub func void @__panic_range() {
+@entry:
+    %m = addr @rt_m_range
+    call void @__sigma_panic(ptr(u8) %m, i64 23, i64 13)
+    halt
+}
+
+pub func void @__sigma_panic_contract() {
+@entry:
+    %m = addr @rt_m_contract
+    call void @__sigma_panic(ptr(u8) %m, i64 17, i64 11)
+    halt
+}
+
+pub func void @__sigma_panic_explicit() {
+@entry:
+    %m = addr @rt_m_panic
+    call void @__sigma_panic(ptr(u8) %m, i64 22, i64 12)
+    halt
+}
+
+pub func void @__sigma_memcpy(ptr(u8) %d, ptr(u8) %s, i64 %n) {
+@entry:
+    %dw = bitcast ptr(u8) %d to i64
+    %sw = bitcast ptr(u8) %s to i64
+    %ds = or i64 %dw, %sw
+    %mis = and i64 %ds, 7
+    %al = ceq i64 %mis, 0
+    jnz %al, @wstart, @bytes
+@wstart:
+    %lim = and i64 %n, -8
+    jmp @wloop
+@wloop:
+    %j = phi i64 @wstart 0, @wbody %j1
+    %wm = cslt i64 %j, %lim
+    jnz %wm, @wbody, @bytes
+@wbody:
+    %ws = offset ptr(u8) %s, i64 %j
+    %wd = offset ptr(u8) %d, i64 %j
+    %qs = bitcast ptr(u8) %ws to ptr(i64)
+    %qd = bitcast ptr(u8) %wd to ptr(i64)
+    %v = load i64, ptr(i64) %qs
+    store i64 %v, ptr(i64) %qd
+    %j1 = add i64 %j, 8
+    jmp @wloop
+@bytes:
+    %i0 = phi i64 @entry 0, @wloop %j
+    jmp @loop
+@loop:
+    %i = phi i64 @bytes %i0, @body %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @done
+@body:
+    %sp = offset ptr(u8) %s, i64 %i
+    %c = load u8, ptr(u8) %sp
+    %dp = offset ptr(u8) %d, i64 %i
+    store u8 %c, ptr(u8) %dp
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    ret void
+}
+
+pub func void @__sigma_memzero(ptr(u8) %d, i64 %n) {
+@entry:
+    %dw = bitcast ptr(u8) %d to i64
+    %mis = and i64 %dw, 7
+    %al = ceq i64 %mis, 0
+    jnz %al, @wstart, @bytes
+@wstart:
+    %lim = and i64 %n, -8
+    jmp @wloop
+@wloop:
+    %j = phi i64 @wstart 0, @wbody %j1
+    %wm = cslt i64 %j, %lim
+    jnz %wm, @wbody, @bytes
+@wbody:
+    %wd = offset ptr(u8) %d, i64 %j
+    %qd = bitcast ptr(u8) %wd to ptr(i64)
+    store i64 0, ptr(i64) %qd
+    %j1 = add i64 %j, 8
+    jmp @wloop
+@bytes:
+    %i0 = phi i64 @entry 0, @wloop %j
+    jmp @loop
+@loop:
+    %i = phi i64 @bytes %i0, @body %i1
+    %more = cslt i64 %i, %n
+    jnz %more, @body, @done
+@body:
+    %dp = offset ptr(u8) %d, i64 %i
+    store u8 0, ptr(u8) %dp
+    %i1 = add i64 %i, 1
+    jmp @loop
+@done:
+    ret void
+}
+
+// the zork handler glue (book 23.9), set by main when the program has one
+data @__sigma_zork_fn = { i64 0 }
+// the call site of the innermost #[track_caller] call (book 23.9): per
+// thread, defined with the trace's cells
+
+pub func void @__sigma_caller_set(ptr(u8) %path, i64 %pos) {
+@entry:
+    store ptr(u8) %path, ptr(ptr(u8)) @__sigma_caller_path
+    store i64 %pos, ptr(i64) @__sigma_caller_pos
+    ret void
+}
+
+// __sigma_mt(): 1 once the program has started a second thread (set by
+// __sigma_mt_on, which linux::thread::start calls before every clone, on the
+// thread that is about to have company). Single-threaded code skips locks.
+data @rt_mt = { i64 0 }
+
+pub func i64 @__sigma_mt() {
+@entry:
+    %p = addr @rt_mt
+    %v = load i64, ptr(i64) %p
+    ret i64 %v
+}
+
+// the word std/alloc/heap keeps its context address in (0 until first use);
+// here, not in a Sigma global, so isolated code (threads) may use the heap
+data @rt_heap_ctx = { i64 0 }
+
+pub func ptr(i64) @__sigma_heap_cell() {
+@entry:
+    %p = addr @rt_heap_ctx
+    %q = bitcast ptr(void) %p to ptr(i64)
+    ret ptr(i64) %q
+}
+
+pub func void @__sigma_mt_on() {
+@entry:
+    %p = addr @rt_mt
+    store i64 1, ptr(i64) %p
+    barrier memory
+    ret void
+}
+
+// __sigma_alloc(n): n zeroed bytes, 16-aligned; __sigma_free(p) gives them
+// back. The backing for closure environments and thread stacks (book 25.5.3).
+// Thread-safe: once a second thread exists, a futex mutex (0 free, 1 held,
+// 2 held with waiters; Drepper's mutex2) guards the free lists and the bump
+// chunk; before that no lock is taken.
+//
+// Every block has a 16-byte header before the address handed out: word 0 is
+// the block's size class k (block = 32 << k/2 bytes for even k, 48 << k/2 for
+// odd k, header included, k 0..26, so up to 256 KiB), or -1 for a block with
+// its own mapping, whose word 1 is the mapping's size (munmap'd on free).
+// Class blocks come from 1 MiB mmap chunks and go back on their class's free
+// list; a reused block is zeroed.
+data @rt_heap_cur = { i64 0 }
+data @rt_heap_end = { i64 0 }
+data @rt_heap_lock = { i64 0 }
+data @rt_free = { skip 216 }
+
+func void @rt_heap_acquire() {
+@entry:
+    %hl = addr @rt_heap_lock
+    call void @rt_lock(ptr(void) %hl)
+    ret void
+}
+
+func void @rt_heap_release() {
+@entry:
+    %hl = addr @rt_heap_lock
+    call void @rt_unlock(ptr(void) %hl)
+    ret void
+}
+
+// futex mutex at p (Drepper mutex2); a no-op until a second thread exists
+func void @rt_lock(ptr(void) %p) {
+@entry:
+    %mtp = addr @rt_mt
+    %mt = load i64, ptr(i64) %mtp
+    %solo = ceq i64 %mt, 0
+    jnz %solo, @out, @lock
+@lock:
+    %c0 = atomic compare_exchange i64 %p, 0, 1
+    %free0 = ceq i64 %c0, 0
+    jnz %free0, @done, @wait
+@wait:
+    %c = phi i64 @lock %c0, @again %c2
+    %two = ceq i64 %c, 2
+    jnz %two, @sleep, @mark
+@mark:
+    %c1 = atomic compare_exchange i64 %p, 1, 2
+    %gone = ceq i64 %c1, 0
+    jnz %gone, @again, @sleep
+@sleep:
+    %w = bitcast ptr(void) %p to ptr(u32)
+    %r = syscall futex, ptr(u32) %w, i64 128, i64 2, i64 0, i64 0, i64 0
+    jmp @again
+@again:
+    %c2 = atomic compare_exchange i64 %p, 0, 2
+    %got = ceq i64 %c2, 0
+    jnz %got, @done, @wait
+@done:
+    barrier memory
+    ret void
+@out:
+    ret void
+}
+
+func void @rt_unlock(ptr(void) %p) {
+@entry:
+    %mtp = addr @rt_mt
+    %mt = load i64, ptr(i64) %mtp
+    %solo = ceq i64 %mt, 0
+    jnz %solo, @out, @unlock
+@unlock:
+    barrier memory
+    %c = atomic compare_exchange i64 %p, 1, 0
+    %quiet = ceq i64 %c, 1
+    jnz %quiet, @out, @wake
+@wake:
+    store i64 0, ptr(i64) %p
+    barrier memory
+    %w = bitcast ptr(void) %p to ptr(u32)
+    %r = syscall futex, ptr(u32) %w, i64 129, i64 1, i64 0, i64 0, i64 0
+    ret void
+@out:
+    ret void
+}
+
+pub func ptr(void) @__sigma_alloc(i64 %n) {
+@entry:
+    %n31 = add i64 %n, 31
+    %need = and i64 %n31, -16
+    %big = cugt i64 %need, 262144
+    jnz %big, @own, @cls
+@own:
+    %pb = syscall mmap, i64 0, i64 %need, i64 3, i64 34, i64 -1, i64 0
+    %ph = bitcast i64 %pb to ptr(i64)
+    store i64 -1, ptr(i64) %ph
+    %pb8 = add i64 %pb, 8
+    %ph8 = bitcast i64 %pb8 to ptr(i64)
+    store i64 %need, ptr(i64) %ph8
+    %pu = add i64 %pb, 16
+    %pu_ptr = bitcast i64 %pu to ptr(void)
+    ret ptr(void) %pu_ptr
+@cls:
+    jmp @fit
+@fit:
+    %sa = phi i64 @cls 32, @grow %sa2
+    %ka = phi i64 @cls 0, @grow %ka2
+    %oka = cuge i64 %sa, %need
+    jnz %oka, @have, @half
+@half:
+    %sh = shr i64 %sa, 1
+    %sb = add i64 %sa, %sh
+    %kb = add i64 %ka, 1
+    %okb = cuge i64 %sb, %need
+    jnz %okb, @have, @grow
+@grow:
+    %sa2 = shl i64 %sa, 1
+    %ka2 = add i64 %ka, 2
+    jmp @fit
+@have:
+    %sz = phi i64 @fit %sa, @half %sb
+    %k = phi i64 @fit %ka, @half %kb
+    call void @rt_heap_acquire()
+    %fl = addr @rt_free
+    %fli = bitcast ptr(void) %fl to i64
+    %k8 = mul i64 %k, 8
+    %slot = add i64 %fli, %k8
+    %slotp = bitcast i64 %slot to ptr(i64)
+    %head = load i64, ptr(i64) %slotp
+    %empty = ceq i64 %head, 0
+    jnz %empty, @bump, @reuse
+@reuse:
+    %hp = bitcast i64 %head to ptr(i64)
+    %nx = load i64, ptr(i64) %hp
+    store i64 %nx, ptr(i64) %slotp
+    call void @rt_heap_release()
+    jmp @zero
+@zero:
+    %zi = phi i64 @reuse 16, @zstep %zi2
+    %zdone = cuge i64 %zi, %sz
+    jnz %zdone, @zfin, @zstep
+@zstep:
+    %za = add i64 %head, %zi
+    %zp = bitcast i64 %za to ptr(i64)
+    store i64 0, ptr(i64) %zp
+    %zi2 = add i64 %zi, 8
+    jmp @zero
+@zfin:
+    store i64 %k, ptr(i64) %hp
+    %ru = add i64 %head, 16
+    %ru_ptr = bitcast i64 %ru to ptr(void)
+    ret ptr(void) %ru_ptr
+@bump:
+    %curp = addr @rt_heap_cur
+    %endp = addr @rt_heap_end
+    %cur = load i64, ptr(i64) %curp
+    %end = load i64, ptr(i64) %endp
+    %next = add i64 %cur, %sz
+    %fits = cule i64 %next, %end
+    %live = cne i64 %cur, 0
+    %bok = and i1 %fits, %live
+    jnz %bok, @take, @refill
+@refill:
+    %chunk = syscall mmap, i64 0, i64 1048576, i64 3, i64 34, i64 -1, i64 0
+    %cend = add i64 %chunk, 1048576
+    store i64 %cend, ptr(i64) %endp
+    %after = add i64 %chunk, %sz
+    store i64 %after, ptr(i64) %curp
+    jmp @fresh
+@take:
+    store i64 %next, ptr(i64) %curp
+    jmp @fresh
+@fresh:
+    %blk = phi i64 @refill %chunk, @take %cur
+    call void @rt_heap_release()
+    %bp = bitcast i64 %blk to ptr(i64)
+    store i64 %k, ptr(i64) %bp
+    %bu = add i64 %blk, 16
+    %bu_ptr = bitcast i64 %bu to ptr(void)
+    ret ptr(void) %bu_ptr
+}
+
+// give back a block from __sigma_alloc (null is ignored)
+pub func void @__sigma_free(ptr(void) %p) {
+@entry:
+    %pi = bitcast ptr(void) %p to i64
+    %null = ceq i64 %pi, 0
+    jnz %null, @out, @go
+@go:
+    %h = sub i64 %pi, 16
+    %hp = bitcast i64 %h to ptr(i64)
+    %k = load i64, ptr(i64) %hp
+    %own = ceq i64 %k, -1
+    jnz %own, @unmap, @push
+@unmap:
+    %h8 = add i64 %h, 8
+    %h8p = bitcast i64 %h8 to ptr(i64)
+    %len = load i64, ptr(i64) %h8p
+    %r = syscall munmap, i64 %h, i64 %len
+    ret void
+@push:
+    call void @rt_heap_acquire()
+    %fl = addr @rt_free
+    %fli = bitcast ptr(void) %fl to i64
+    %k8 = mul i64 %k, 8
+    %slot = add i64 %fli, %k8
+    %slotp = bitcast i64 %slot to ptr(i64)
+    %head = load i64, ptr(i64) %slotp
+    store i64 %head, ptr(i64) %hp
+    store i64 %h, ptr(i64) %slotp
+    call void @rt_heap_release()
+    ret void
+@out:
+    ret void
+}
+
+// ---- stdin (io.in / io.scan) ---------------------------------------------------------
+//
+//   __sigma_in_i64(dst)   one whitespace-delimited token as a signed decimal into
+//                         *dst (i64); 1 when it parsed, else 0 (and *dst = 0)
+//   __sigma_in_bool(dst)  true / false / 1 / 0
+//   __sigma_in_char(dst)  the next non-space UTF-8 scalar
+//   __sigma_in_f64(dst)   [-+]digits[.digits][(e|E)[-+]digits] into *dst (f64)
+//
+// One 4 KiB buffer is shared by every reader, so values from separate calls
+// (and separate io.scan arguments) come from the same stream in order.
+
+data @rt_in_buf = { skip 4096 }
+data @rt_in_pos = { i64 0 }
+data @rt_in_len = { i64 0 }
+// held for one whole value, so concurrent io.scan calls never split a token
+data @rt_in_lock = { i64 0 }
+
+// the next byte without consuming it, or -1 at end of input
+func i64 @__sigma_in_peek() {
+@entry:
+    %pp = addr @rt_in_pos
+    %lp = addr @rt_in_len
+    %b = addr @rt_in_buf
+    %pos = load i64, ptr(i64) %pp
+    %len = load i64, ptr(i64) %lp
+    %have = cslt i64 %pos, %len
+    jnz %have, @get, @fill
+@fill:
+    %n = syscall read, i64 0, ptr(u8) %b, i64 4096
+    %bad = cslt i64 %n, 1
+    jnz %bad, @eof, @filled
+@filled:
+    store i64 0, ptr(i64) %pp
+    store i64 %n, ptr(i64) %lp
+    %c0 = load u8, ptr(u8) %b
+    %c0w = zext u8 %c0 to i64
+    ret i64 %c0w
+@eof:
+    ret i64 -1
+@get:
+    %q = offset ptr(u8) %b, i64 %pos
+    %c = load u8, ptr(u8) %q
+    %cw = zext u8 %c to i64
+    ret i64 %cw
+}
+
+// consume the byte __sigma_in_peek returned
+func void @__sigma_in_skip() {
+@entry:
+    %pp = addr @rt_in_pos
+    %pos = load i64, ptr(i64) %pp
+    %p1 = add i64 %pos, 1
+    store i64 %p1, ptr(i64) %pp
+    ret void
+}
+
+// skip whitespace; the next byte (not consumed), or -1 at end of input
+func i64 @__sigma_in_skipws() {
+@entry:
+    jmp @ws
+@ws:
+    %c = call i64 @__sigma_in_peek()
+    %eof = cslt i64 %c, 0
+    jnz %eof, @done, @chk
+@chk:
+    %sp = cule i64 %c, 32
+    jnz %sp, @skip, @done
+@skip:
+    call void @__sigma_in_skip()
+    jmp @ws
+@done:
+    %r = phi i64 @ws %c, @chk %c
+    ret i64 %r
+}
+
+// the next token into buf (at most cap bytes kept; longer tokens are consumed
+// whole); its stored length, 0 at end of input
+func i64 @__sigma_in_token(ptr(u8) %buf, i64 %cap) {
+@entry:
+    %lk = addr @rt_in_lock
+    call void @rt_lock(ptr(void) %lk)
+    %n = call i64 @rt_in_token(ptr(u8) %buf, i64 %cap)
+    call void @rt_unlock(ptr(void) %lk)
+    ret i64 %n
+}
+
+func i64 @rt_in_token(ptr(u8) %buf, i64 %cap) {
+@entry:
+    %f = call i64 @__sigma_in_skipws()
+    %eof = cslt i64 %f, 0
+    jnz %eof, @none, @loop
+@loop:
+    %n = phi i64 @entry 0, @store %n1, @drop %n
+    %c = call i64 @__sigma_in_peek()
+    %e = cslt i64 %c, 0
+    jnz %e, @done, @chk
+@chk:
+    %sp = cule i64 %c, 32
+    jnz %sp, @done, @take
+@take:
+    call void @__sigma_in_skip()
+    %room = cslt i64 %n, %cap
+    jnz %room, @store, @drop
+@store:
+    %q = offset ptr(u8) %buf, i64 %n
+    %c8 = trunc i64 %c to u8
+    store u8 %c8, ptr(u8) %q
+    %n1 = add i64 %n, 1
+    jmp @loop
+@drop:
+    jmp @loop
+@done:
+    ret i64 %n
+@none:
+    ret i64 0
+}
+
+pub func i64 @__sigma_in_i64(ptr(void) %dst) {
+@entry:
+    %buf = alloca u8, i64 40
+    %len = call i64 @__sigma_in_token(ptr(u8) %buf, i64 40)
+    %empty = ceq i64 %len, 0
+    jnz %empty, @fail, @sign
+@sign:
+    %c0 = load u8, ptr(u8) %buf
+    %neg = ceq u8 %c0, 45
+    %plus = ceq u8 %c0, 43
+    %hs = or i1 %neg, %plus
+    jnz %hs, @s1, @dig
+@s1:
+    %l1 = cugt i64 %len, 1
+    jnz %l1, @dig, @fail
+@dig:
+    %i = phi i64 @sign 0, @s1 1, @acc %i1
+    %a = phi i64 @sign 0, @s1 0, @acc %a1
+    %more = cslt i64 %i, %len
+    jnz %more, @dbody, @fin
+@dbody:
+    %q = offset ptr(u8) %buf, i64 %i
+    %ch = load u8, ptr(u8) %q
+    %chw = zext u8 %ch to i64
+    %d = sub i64 %chw, 48
+    %okd = cult i64 %d, 10
+    jnz %okd, @acc, @fail
+@acc:
+    %m = mul i64 %a, 10
+    %a1 = add i64 %m, %d
+    %i1 = add i64 %i, 1
+    jmp @dig
+@fin:
+    jnz %neg, @negate, @store
+@negate:
+    %na = sub i64 0, %a
+    jmp @store
+@store:
+    %v = phi i64 @fin %a, @negate %na
+    store i64 %v, ptr(i64) %dst
+    ret i64 1
+@fail:
+    store i64 0, ptr(i64) %dst
+    ret i64 0
+}
+
+pub func i64 @__sigma_in_bool(ptr(void) %dst) {
+@entry:
+    %buf = alloca u8, i64 8
+    %len = call i64 @__sigma_in_token(ptr(u8) %buf, i64 8)
+    %c0 = load u8, ptr(u8) %buf
+    %p1 = offset ptr(u8) %buf, i64 1
+    %c1 = load u8, ptr(u8) %p1
+    %p2 = offset ptr(u8) %buf, i64 2
+    %c2 = load u8, ptr(u8) %p2
+    %p3 = offset ptr(u8) %buf, i64 3
+    %c3 = load u8, ptr(u8) %p3
+    %p4 = offset ptr(u8) %buf, i64 4
+    %c4 = load u8, ptr(u8) %p4
+    %l1 = ceq i64 %len, 1
+    %is1 = ceq u8 %c0, 49
+    %is0 = ceq u8 %c0, 48
+    %one = and i1 %l1, %is1
+    %zero = and i1 %l1, %is0
+    %l4 = ceq i64 %len, 4
+    %t0 = ceq u8 %c0, 116
+    %t1 = ceq u8 %c1, 114
+    %t2 = ceq u8 %c2, 117
+    %t3 = ceq u8 %c3, 101
+    %ta = and i1 %t0, %t1
+    %tb = and i1 %t2, %t3
+    %tc = and i1 %ta, %tb
+    %tru = and i1 %l4, %tc
+    %l5 = ceq i64 %len, 5
+    %f0 = ceq u8 %c0, 102
+    %f1 = ceq u8 %c1, 97
+    %f2 = ceq u8 %c2, 108
+    %f3 = ceq u8 %c3, 115
+    %f4 = ceq u8 %c4, 101
+    %fa = and i1 %f0, %f1
+    %fb = and i1 %f2, %f3
+    %fc = and i1 %fa, %fb
+    %fd = and i1 %fc, %f4
+    %fal = and i1 %l5, %fd
+    %yes = or i1 %one, %tru
+    %no = or i1 %zero, %fal
+    jnz %yes, @isyes, @chkno
+@chkno:
+    jnz %no, @isno, @fail
+@isyes:
+    store i64 1, ptr(i64) %dst
+    ret i64 1
+@isno:
+    store i64 0, ptr(i64) %dst
+    ret i64 1
+@fail:
+    store i64 0, ptr(i64) %dst
+    ret i64 0
+}
+
+pub func i64 @__sigma_in_char(ptr(void) %dst) {
+@entry:
+    %lk = addr @rt_in_lock
+    call void @rt_lock(ptr(void) %lk)
+    %r = call i64 @rt_in_char(ptr(void) %dst)
+    call void @rt_unlock(ptr(void) %lk)
+    ret i64 %r
+}
+
+func i64 @rt_in_char(ptr(void) %dst) {
+@entry:
+    %c = call i64 @__sigma_in_skipws()
+    %eof = cslt i64 %c, 0
+    jnz %eof, @fail, @lead
+@lead:
+    call void @__sigma_in_skip()
+    %ascii = cult i64 %c, 128
+    jnz %ascii, @done1, @multi
+@multi:
+    %two = cult i64 %c, 224
+    %three = cult i64 %c, 240
+    jnz %two, @m2, @m3x
+@m3x:
+    jnz %three, @m3, @m4
+@m2:
+    %v2 = and i64 %c, 31
+    jmp @cont1
+@m3:
+    %v3 = and i64 %c, 15
+    jmp @cont1
+@m4:
+    %v4 = and i64 %c, 7
+    jmp @cont1
+@cont1:
+    %v = phi i64 @m2 %v2, @m3 %v3, @m4 %v4
+    %left = phi i64 @m2 1, @m3 2, @m4 3
+    jmp @cloop
+@cloop:
+    %acc = phi i64 @cont1 %v, @cadv %acc1
+    %k = phi i64 @cont1 %left, @cadv %k1
+    %more = cugt i64 %k, 0
+    jnz %more, @cbody, @done2
+@cbody:
+    %cc = call i64 @__sigma_in_peek()
+    %bad = cslt i64 %cc, 0
+    jnz %bad, @fail, @cadv
+@cadv:
+    call void @__sigma_in_skip()
+    %sh = shl i64 %acc, 6
+    %lo = and i64 %cc, 63
+    %acc1 = or i64 %sh, %lo
+    %k1 = sub i64 %k, 1
+    jmp @cloop
+@done1:
+    store i64 %c, ptr(i64) %dst
+    ret i64 1
+@done2:
+    store i64 %acc, ptr(i64) %dst
+    ret i64 1
+@fail:
+    store i64 0, ptr(i64) %dst
+    ret i64 0
+}
+
+pub func i64 @__sigma_in_f64(ptr(void) %dst) {
+@entry:
+    %buf = alloca u8, i64 64
+    %len = call i64 @__sigma_in_token(ptr(u8) %buf, i64 64)
+    %empty = ceq i64 %len, 0
+    jnz %empty, @fail, @sign
+@sign:
+    %c0 = load u8, ptr(u8) %buf
+    %neg = ceq u8 %c0, 45
+    %plus = ceq u8 %c0, 43
+    %hs = or i1 %neg, %plus
+    jnz %hs, @s1, @int
+@s1:
+    jmp @int
+@int:
+    %i = phi i64 @sign 0, @s1 1, @iacc %i1
+    %m = phi f64 @sign 0.0, @s1 0.0, @iacc %m1
+    %nd = phi i64 @sign 0, @s1 0, @iacc %nd1
+    %imore = cslt i64 %i, %len
+    jnz %imore, @ichk, @idone
+@ichk:
+    %iq = offset ptr(u8) %buf, i64 %i
+    %ich = load u8, ptr(u8) %iq
+    %ichw = zext u8 %ich to i64
+    %id = sub i64 %ichw, 48
+    %iisd = cult i64 %id, 10
+    jnz %iisd, @iacc, @idone
+@iacc:
+    %idf = sitofp i64 %id to f64
+    %im10 = mul f64 %m, 10.0
+    %m1 = add f64 %im10, %idf
+    %i1 = add i64 %i, 1
+    %nd1 = add i64 %nd, 1
+    jmp @int
+@idone:
+    jnz %imore, @dotchk, @expchk
+@dotchk:
+    %dq = offset ptr(u8) %buf, i64 %i
+    %dch = load u8, ptr(u8) %dq
+    %isdot = ceq u8 %dch, 46
+    jnz %isdot, @frac0, @expchk
+@frac0:
+    %fi0 = add i64 %i, 1
+    jmp @frac
+@frac:
+    %fi = phi i64 @frac0 %fi0, @facc %fi1
+    %fm = phi f64 @frac0 %m, @facc %fm1
+    %fn = phi i64 @frac0 0, @facc %fn1
+    %fnd = phi i64 @frac0 %nd, @facc %fnd1
+    %fmore = cslt i64 %fi, %len
+    jnz %fmore, @fchk, @fdone
+@fchk:
+    %fq = offset ptr(u8) %buf, i64 %fi
+    %fch = load u8, ptr(u8) %fq
+    %fchw = zext u8 %fch to i64
+    %fd = sub i64 %fchw, 48
+    %fisd = cult i64 %fd, 10
+    jnz %fisd, @facc, @fdone
+@facc:
+    %fdf = sitofp i64 %fd to f64
+    %fm10 = mul f64 %fm, 10.0
+    %fm1 = add f64 %fm10, %fdf
+    %fi1 = add i64 %fi, 1
+    %fn1 = add i64 %fn, 1
+    %fnd1 = add i64 %fnd, 1
+    jmp @frac
+@fdone:
+    jmp @expchk
+@expchk:
+    %ei = phi i64 @idone %i, @dotchk %i, @fdone %fi
+    %em = phi f64 @idone %m, @dotchk %m, @fdone %fm
+    %en = phi i64 @idone 0, @dotchk 0, @fdone %fn
+    %end = phi i64 @idone %nd, @dotchk %nd, @fdone %fnd
+    %hasd = cugt i64 %end, 0
+    jnz %hasd, @expopt, @fail
+@expopt:
+    %emore = cslt i64 %ei, %len
+    jnz %emore, @echar, @scale0
+@echar:
+    %eq = offset ptr(u8) %buf, i64 %ei
+    %ech = load u8, ptr(u8) %eq
+    %ise = ceq u8 %ech, 101
+    %isE = ceq u8 %ech, 69
+    %isx = or i1 %ise, %isE
+    jnz %isx, @esign0, @fail
+@esign0:
+    %ej = add i64 %ei, 1
+    %ejm = cslt i64 %ej, %len
+    jnz %ejm, @esign, @fail
+@esign:
+    %esq = offset ptr(u8) %buf, i64 %ej
+    %esc = load u8, ptr(u8) %esq
+    %eneg = ceq u8 %esc, 45
+    %eplus = ceq u8 %esc, 43
+    %ehs = or i1 %eneg, %eplus
+    jnz %ehs, @ed1, @edig
+@ed1:
+    %es1 = add i64 %ej, 1
+    jmp @edig
+@edig:
+    %k = phi i64 @esign %ej, @ed1 %es1, @eadv %k1
+    %k0 = phi i64 @esign %ej, @ed1 %es1, @eadv %k0
+    %ev = phi i64 @esign 0, @ed1 0, @eadv %ev1
+    %kmore = cslt i64 %k, %len
+    jnz %kmore, @echk, @edone
+@echk:
+    %kq = offset ptr(u8) %buf, i64 %k
+    %kch = load u8, ptr(u8) %kq
+    %kchw = zext u8 %kch to i64
+    %kd = sub i64 %kchw, 48
+    %kisd = cult i64 %kd, 10
+    jnz %kisd, @eacc, @fail
+@eacc:
+    %ebig = cugt i64 %ev, 100000
+    jnz %ebig, @ekeep, @ecalc
+@ekeep:
+    jmp @eadv
+@ecalc:
+    %e10 = mul i64 %ev, 10
+    %evc = add i64 %e10, %kd
+    jmp @eadv
+@eadv:
+    %ev1 = phi i64 @ekeep %ev, @ecalc %evc
+    %k1 = add i64 %k, 1
+    jmp @edig
+@edone:
+    %hasec = cugt i64 %k, %k0
+    jnz %hasec, @eapply, @fail
+@eapply:
+    jnz %eneg, @eneg1, @scale
+@eneg1:
+    %nev = sub i64 0, %ev
+    jmp @scale
+@scale0:
+    jmp @scale
+@scale:
+    %x10 = phi i64 @eapply %ev, @eneg1 %nev, @scale0 0
+    %tot = sub i64 %x10, %en
+    %isneg = cslt i64 %tot, 0
+    jnz %isneg, @dn0, @up0
+@up0:
+    jmp @upl
+@upl:
+    %ur = phi f64 @up0 %em, @upb %ur1
+    %uk = phi i64 @up0 %tot, @upb %uk1
+    %um = csgt i64 %uk, 0
+    jnz %um, @upb, @sfin
+@upb:
+    %ur1 = mul f64 %ur, 10.0
+    %uk1 = sub i64 %uk, 1
+    jmp @upl
+@dn0:
+    %ntot = sub i64 0, %tot
+    jmp @dnl
+@dnl:
+    %dr = phi f64 @dn0 %em, @dnb %dr1
+    %dk = phi i64 @dn0 %ntot, @dnb %dk1
+    %dm = csgt i64 %dk, 0
+    jnz %dm, @dnb, @sfin
+@dnb:
+    %dr1 = div f64 %dr, 10.0
+    %dk1 = sub i64 %dk, 1
+    jmp @dnl
+@sfin:
+    %res = phi f64 @upl %ur, @dnl %dr
+    jnz %neg, @fneg, @fstore
+@fneg:
+    %nres = neg f64 %res
+    jmp @fstore
+@fstore:
+    %fv = phi f64 @sfin %res, @fneg %nres
+    store f64 %fv, ptr(f64) %dst
+    ret i64 1
+@fail:
+    store f64 0.0, ptr(f64) %dst
+    ret i64 0
+}
+
+// ---- process arguments ---------------------------------------------------------------
+//
+// The generated main (and the hooks entry wrapper) calls __sigma_args_set(argc, argv)
+// first thing, with what the entry stub or libc startup handed it. argv is the C array
+// of NUL-terminated strings, followed by a NULL and then the environment strings
+// (envp = argv + (argc + 1) * 8); both are left in the process's original memory.
+
+data @rt_argc = { i64 0 }
+data @rt_argv = { i64 0 }
+
+pub func void @__sigma_args_set(i64 %argc, ptr(ptr(u8)) %argv) {
+@entry:
+    %cp = addr @rt_argc
+    %vp0 = addr @rt_argv
+    %vp = bitcast ptr(void) %vp0 to ptr(ptr(ptr(u8)))
+    store i64 %argc, ptr(i64) %cp
+    store ptr(ptr(u8)) %argv, ptr(ptr(ptr(u8))) %vp
+    ret void
+}
+
+pub func i64 @__sigma_argc() {
+@entry:
+    %cp = addr @rt_argc
+    %c = load i64, ptr(i64) %cp
+    ret i64 %c
+}
+
+pub func ptr(ptr(u8)) @__sigma_argv() {
+@entry:
+    %vp0 = addr @rt_argv
+    %vp = bitcast ptr(void) %vp0 to ptr(ptr(ptr(u8)))
+    %v = load ptr(ptr(u8)), ptr(ptr(ptr(u8))) %vp
+    ret ptr(ptr(u8)) %v
+}
+
+// ---- thread-local storage (book 29.5.4) ------------------------------------
+// The executable's TLS template (its PT_TLS segment) and the layout the
+// target's thread pointer expects. The no-libc _start calls
+// __sigma_tls_init before main; it returns the main thread's thread pointer
+// (0: no TLS) and _start sets the register. std's thread start asks
+// __sigma_tls_size for room at the top of each new thread's block and
+// __sigma_tls_place for the value it passes to clone (CLONE_SETTLS).
+//
+// layout (matching sigld's tp_off):
+//   1  x86-64   the block ends at tp, which points to itself
+//   2  AArch64  the block starts at tp + max(16, align)
+//   3  RISC-V   the block starts at tp
+data @rt_tls_img = { i64 0 }
+data @rt_tls_filesz = { i64 0 }
+data @rt_tls_memsz = { i64 0 }
+data @rt_tls_align = { i64 1 }
+data @rt_tls_layout = { i64 0 }
+
+// bytes a thread's TLS area needs (any alignment); 0 without TLS
+pub func i64 @__sigma_tls_size() {
+@entry:
+    %k = load i64, ptr(i64) @rt_tls_layout
+    %none = ceq i64 %k, 0
+    jnz %none, @zero, @some
+@zero:
+    ret i64 0
+@some:
+    %m = load i64, ptr(i64) @rt_tls_memsz
+    %a = load i64, ptr(i64) @rt_tls_align
+    %a2 = mul i64 %a, 2
+    %s = add i64 %m, %a2
+    %s1 = add i64 %s, 64
+    ret i64 %s1
+}
+
+// fill the TLS area at block (__sigma_tls_size bytes) from the template;
+// the thread pointer value for it
+pub func i64 @__sigma_tls_place(i64 %block) {
+@entry:
+    %ap = alloca i64
+    %al = load i64, ptr(i64) @rt_tls_align
+    store i64 %al, ptr(i64) %ap
+    %small = cslt i64 %al, 16
+    jnz %small, @a16, @base
+@a16:
+    store i64 16, ptr(i64) %ap
+    jmp @base
+@base:
+    %a = load i64, ptr(i64) %ap
+    %am = sub i64 %a, 1
+    %b1 = add i64 %block, %am
+    %na = sub i64 0, %a
+    %base = and i64 %b1, %na
+    %m = load i64, ptr(i64) @rt_tls_memsz
+    %k = load i64, ptr(i64) @rt_tls_layout
+    %is1 = ceq i64 %k, 1
+    jnz %is1, @below, @above
+@below:
+    // tp = base + align_up(memsz, a); the block is tp - align_up(memsz, align)
+    %ma = add i64 %m, %am
+    %mr = and i64 %ma, %na
+    %tp1 = add i64 %base, %mr
+    %alm = sub i64 %al, 1
+    %nal = sub i64 0, %al
+    %mb = add i64 %m, %alm
+    %mbr = and i64 %mb, %nal
+    %t1 = sub i64 %tp1, %mbr
+    call void @rt_tls_copy(i64 %t1)
+    %self = bitcast i64 %tp1 to ptr(i64)
+    store i64 %tp1, ptr(i64) %self
+    ret i64 %tp1
+@above:
+    %is2 = ceq i64 %k, 2
+    jnz %is2, @arm, @rv
+@arm:
+    // the 16-byte TCB, or align when that is larger (a is max(16, align))
+    %t2 = add i64 %base, %a
+    call void @rt_tls_copy(i64 %t2)
+    ret i64 %base
+@rv:
+    call void @rt_tls_copy(i64 %base)
+    ret i64 %base
+}
+
+// apply the R_*_RELATIVE relocations of the dynamic section whose program
+// header is at dh (0: none, a fixed-address executable) for load bias b:
+// *(b + offset) = b + addend. The RELATIVE type is 8 on x86-64, 1027 on
+// AArch64 and 3 on RISC-V; a static PIE has no other kind.
+func void @rt_self_relocate(i64 %dh, i64 %b) {
+@entry:
+    %rela = alloca i64
+    %relasz = alloca i64
+    %dp = alloca i64
+    store i64 0, ptr(i64) %rela
+    store i64 0, ptr(i64) %relasz
+    %none = ceq i64 %dh, 0
+    jnz %none, @done, @find
+@find:
+    %dv = add i64 %dh, 16
+    %dvp = bitcast i64 %dv to ptr(i64)
+    %dva = load i64, ptr(i64) %dvp
+    %d0 = add i64 %dva, %b
+    store i64 %d0, ptr(i64) %dp
+    jmp @tag
+@tag:
+    %d = load i64, ptr(i64) %dp
+    %tp = bitcast i64 %d to ptr(i64)
+    %tg = load i64, ptr(i64) %tp
+    %d8 = add i64 %d, 8
+    %vp = bitcast i64 %d8 to ptr(i64)
+    %v = load i64, ptr(i64) %vp
+    %d16 = add i64 %d, 16
+    store i64 %d16, ptr(i64) %dp
+    %end = ceq i64 %tg, 0
+    jnz %end, @apply, @t7
+@t7:
+    %is7 = ceq i64 %tg, 7
+    jnz %is7, @setrela, @t8
+@setrela:
+    %ra = add i64 %v, %b
+    store i64 %ra, ptr(i64) %rela
+    jmp @tag
+@t8:
+    %is8 = ceq i64 %tg, 8
+    jnz %is8, @setsz, @tag
+@setsz:
+    store i64 %v, ptr(i64) %relasz
+    jmp @tag
+@apply:
+    %r0 = load i64, ptr(i64) %rela
+    %sz = load i64, ptr(i64) %relasz
+    %rend = add i64 %r0, %sz
+    jmp @rel
+@rel:
+    %r = phi i64 @apply %r0, @step %rn
+    %more = cult i64 %r, %rend
+    jnz %more, @one, @done
+@one:
+    %r8 = add i64 %r, 8
+    %ip = bitcast i64 %r8 to ptr(i64)
+    %info = load i64, ptr(i64) %ip
+    %ty = and i64 %info, 4294967295
+    %x86 = ceq i64 %ty, 8
+    jnz %x86, @fix, @ta64
+@ta64:
+    %a64 = ceq i64 %ty, 1027
+    jnz %a64, @fix, @trv
+@trv:
+    %rv = ceq i64 %ty, 3
+    jnz %rv, @fix, @step
+@fix:
+    %op = bitcast i64 %r to ptr(i64)
+    %off = load i64, ptr(i64) %op
+    %r16 = add i64 %r, 16
+    %adp = bitcast i64 %r16 to ptr(i64)
+    %add = load i64, ptr(i64) %adp
+    %where = add i64 %off, %b
+    %val = add i64 %add, %b
+    %wp = bitcast i64 %where to ptr(i64)
+    store i64 %val, ptr(i64) %wp
+    jmp @step
+@step:
+    %rn = add i64 %r, 24
+    jmp @rel
+@done:
+    ret void
+}
+
+// the template's initialized bytes, then zeros up to memsz
+func void @rt_tls_copy(i64 %at) {
+@entry:
+    %d = bitcast i64 %at to ptr(u8)
+    %img = load i64, ptr(i64) @rt_tls_img
+    %s = bitcast i64 %img to ptr(u8)
+    %f = load i64, ptr(i64) @rt_tls_filesz
+    %m = load i64, ptr(i64) @rt_tls_memsz
+    call void @__sigma_memcpy(ptr(u8) %d, ptr(u8) %s, i64 %f)
+    %z = offset ptr(u8) %d, i64 %f
+    %zn = sub i64 %m, %f
+    call void @__sigma_memzero(ptr(u8) %z, i64 %zn)
+    ret void
+}
+
+// at startup: sp is the initial stack (argc, argv..., 0, envp..., 0, auxv),
+// layout as above. Finds PT_TLS through AT_PHDR / AT_PHNUM, maps the main
+// thread's area; its thread pointer, or 0 when the program has no TLS.
+pub func i64 @__sigma_tls_init(i64 %sp, i64 %layout) {
+@entry:
+    %pp = alloca i64
+    %phdr = alloca i64
+    %phnum = alloca i64
+    %load = alloca i64
+    %tls = alloca i64
+    %ip = alloca i64
+    %dyn = alloca i64
+    %hasph = alloca i64
+    %ld0 = alloca i64
+    store i64 0, ptr(i64) %dyn
+    store i64 0, ptr(i64) %hasph
+    store i64 -1, ptr(i64) %ld0
+    store i64 0, ptr(i64) %phdr
+    store i64 0, ptr(i64) %phnum
+    store i64 0, ptr(i64) %load
+    store i64 0, ptr(i64) %tls
+    %argcp = bitcast i64 %sp to ptr(i64)
+    %argc = load i64, ptr(i64) %argcp
+    %skip = add i64 %argc, 2
+    %sb = mul i64 %skip, 8
+    %env = add i64 %sp, %sb
+    store i64 %env, ptr(i64) %pp
+    jmp @envs
+@envs:
+    %e = load i64, ptr(i64) %pp
+    %ep = bitcast i64 %e to ptr(i64)
+    %ev = load i64, ptr(i64) %ep
+    %e8 = add i64 %e, 8
+    store i64 %e8, ptr(i64) %pp
+    %end = ceq i64 %ev, 0
+    jnz %end, @aux, @envs
+@aux:
+    %x = load i64, ptr(i64) %pp
+    %xp = bitcast i64 %x to ptr(i64)
+    %key = load i64, ptr(i64) %xp
+    %x8 = add i64 %x, 8
+    %vp = bitcast i64 %x8 to ptr(i64)
+    %val = load i64, ptr(i64) %vp
+    %x16 = add i64 %x, 16
+    store i64 %x16, ptr(i64) %pp
+    %done = ceq i64 %key, 0
+    jnz %done, @scan, @k3
+@k3:
+    %is3 = ceq i64 %key, 3
+    jnz %is3, @setphdr, @k5
+@setphdr:
+    store i64 %val, ptr(i64) %phdr
+    jmp @aux
+@k5:
+    %is5 = ceq i64 %key, 5
+    jnz %is5, @setphnum, @aux
+@setphnum:
+    store i64 %val, ptr(i64) %phnum
+    jmp @aux
+@scan:
+    // program headers are 56 bytes: p_type at 0, p_vaddr 16, p_filesz 32,
+    // p_memsz 40, p_align 48. PT_PHDR (6) gives the load bias of a PIE.
+    %ph0 = load i64, ptr(i64) %phdr
+    %have = cne i64 %ph0, 0
+    jnz %have, @scan0, @none
+@scan0:
+    store i64 0, ptr(i64) %ip
+    jmp @next
+@next:
+    %i = load i64, ptr(i64) %ip
+    %n = load i64, ptr(i64) %phnum
+    %more = cslt i64 %i, %n
+    jnz %more, @one, @found
+@one:
+    %ho = mul i64 %i, 56
+    %h = add i64 %ph0, %ho
+    %hp = bitcast i64 %h to ptr(u32)
+    %ty = load u32, ptr(u32) %hp
+    %ty64 = zext u32 %ty to i64
+    %i1 = add i64 %i, 1
+    store i64 %i1, ptr(i64) %ip
+    %isphdr = ceq i64 %ty64, 6
+    jnz %isphdr, @bias, @tlsq
+@bias:
+    %bv = add i64 %h, 16
+    %bvp = bitcast i64 %bv to ptr(i64)
+    %pv = load i64, ptr(i64) %bvp
+    %lb = sub i64 %ph0, %pv
+    store i64 %lb, ptr(i64) %load
+    store i64 1, ptr(i64) %hasph
+    jmp @next
+@tlsq:
+    %istls = ceq i64 %ty64, 7
+    jnz %istls, @settls, @loadq
+@loadq:
+    // the PT_LOAD mapping file offset 0 (the ELF header): its p_vaddr
+    %isload = ceq i64 %ty64, 1
+    jnz %isload, @load0q, @dynq
+@load0q:
+    %pofa = add i64 %h, 8
+    %pofp = bitcast i64 %pofa to ptr(i64)
+    %pof = load i64, ptr(i64) %pofp
+    %at0 = ceq i64 %pof, 0
+    jnz %at0, @setld0, @next
+@setld0:
+    %lva = add i64 %h, 16
+    %lvp = bitcast i64 %lva to ptr(i64)
+    %lv = load i64, ptr(i64) %lvp
+    store i64 %lv, ptr(i64) %ld0
+    jmp @next
+@dynq:
+    %isdyn = ceq i64 %ty64, 2
+    jnz %isdyn, @setdyn, @next
+@setdyn:
+    store i64 %h, ptr(i64) %dyn
+    jmp @next
+@settls:
+    store i64 %h, ptr(i64) %tls
+    jmp @next
+@found:
+    // a static PIE without PT_PHDR (GNU ld leaves it out of a -nostdlib
+    // -static-pie link, as Alpine's gcc makes of -static): the bias from
+    // the ELF header, mapped by the PT_LOAD at file offset 0 just before
+    // the program headers (e_phoff 64, checked with the ELF magic)
+    %hp = load i64, ptr(i64) %hasph
+    %dq = load i64, ptr(i64) %dyn
+    %nophdr = ceq i64 %hp, 0
+    %hasdyn = cne i64 %dq, 0
+    %guess = and i1 %nophdr, %hasdyn
+    jnz %guess, @ehdr, @reloc
+@ehdr:
+    %l0 = load i64, ptr(i64) %ld0
+    %nol0 = ceq i64 %l0, -1
+    jnz %nol0, @reloc, @ehdr1
+@ehdr1:
+    %eh = sub i64 %ph0, 64
+    %ehp = bitcast i64 %eh to ptr(u32)
+    %mag = load u32, ptr(u32) %ehp
+    %mag64 = zext u32 %mag to i64
+    %ismag = ceq i64 %mag64, 1179403647
+    jnz %ismag, @ehdr2, @reloc
+@ehdr2:
+    %pho = add i64 %eh, 32
+    %phop = bitcast i64 %pho to ptr(i64)
+    %phoff = load i64, ptr(i64) %phop
+    %is64 = ceq i64 %phoff, 64
+    jnz %is64, @setbias, @reloc
+@setbias:
+    %gb = sub i64 %eh, %l0
+    store i64 %gb, ptr(i64) %load
+    jmp @reloc
+@reloc:
+    // a static PIE without the C library relocates itself here, before
+    // anything reads a pointer from data (glibc's rcrt1.o does it otherwise)
+    %dh = load i64, ptr(i64) %dyn
+    %bias1 = load i64, ptr(i64) %load
+    call void @rt_self_relocate(i64 %dh, i64 %bias1)
+    %t = load i64, ptr(i64) %tls
+    %got = cne i64 %t, 0
+    jnz %got, @use, @none
+@use:
+    %tv = add i64 %t, 16
+    %tvp = bitcast i64 %tv to ptr(i64)
+    %va = load i64, ptr(i64) %tvp
+    %bias0 = load i64, ptr(i64) %load
+    %img = add i64 %va, %bias0
+    store i64 %img, ptr(i64) @rt_tls_img
+    %tf = add i64 %t, 32
+    %tfp = bitcast i64 %tf to ptr(i64)
+    %fs = load i64, ptr(i64) %tfp
+    store i64 %fs, ptr(i64) @rt_tls_filesz
+    %tm = add i64 %t, 40
+    %tmp = bitcast i64 %tm to ptr(i64)
+    %ms = load i64, ptr(i64) %tmp
+    store i64 %ms, ptr(i64) @rt_tls_memsz
+    %ta = add i64 %t, 48
+    %tap = bitcast i64 %ta to ptr(i64)
+    %al = load i64, ptr(i64) %tap
+    %al0 = cslt i64 %al, 1
+    jnz %al0, @al1, @alset
+@al1:
+    store i64 1, ptr(i64) @rt_tls_align
+    jmp @map
+@alset:
+    store i64 %al, ptr(i64) @rt_tls_align
+    jmp @map
+@map:
+    store i64 %layout, ptr(i64) @rt_tls_layout
+    %need = call i64 @__sigma_tls_size()
+    %blk = syscall mmap, i64 0, i64 %need, i64 3, i64 34, i64 -1, i64 0
+    %neg = cslt i64 %blk, 0
+    jnz %neg, @oom, @low
+@low:
+    %bad = cult i64 %blk, 4096
+    jnz %bad, @oom, @place
+@oom:
+    syscall exit_group, i64 127
+    ret i64 0
+@place:
+    %tp = call i64 @__sigma_tls_place(i64 %blk)
+    ret i64 %tp
+@none:
+    ret i64 0
+}

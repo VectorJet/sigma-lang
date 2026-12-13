@@ -1,0 +1,29 @@
+// Keep twelve SSA values live at once. The AArch64 allocator has ten
+// call-preserved GPRs, so this exercises both register residence and spills.
+func i32 @main() {
+@entry:
+    %v1 = copy i32 1
+    %v2 = copy i32 2
+    %v3 = copy i32 3
+    %v4 = copy i32 4
+    %v5 = copy i32 5
+    %v6 = copy i32 6
+    %v7 = copy i32 7
+    %v8 = copy i32 8
+    %v9 = copy i32 9
+    %v10 = copy i32 10
+    %v11 = copy i32 11
+    %v12 = copy i32 12
+    %s1 = add i32 %v1, %v2
+    %s2 = add i32 %v3, %v4
+    %s3 = add i32 %v5, %v6
+    %s4 = add i32 %v7, %v8
+    %s5 = add i32 %v9, %v10
+    %s6 = add i32 %v11, %v12
+    %s7 = add i32 %s1, %s2
+    %s8 = add i32 %s3, %s4
+    %s9 = add i32 %s5, %s6
+    %s10 = add i32 %s7, %s8
+    %answer = add i32 %s10, %s9
+    ret i32 %answer
+}

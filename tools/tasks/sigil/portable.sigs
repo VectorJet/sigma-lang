@@ -1,0 +1,53 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/portable.sigs — portable ops (book 29.10) and the
+ * closure env (29.9) lower to each target's exact sequence (trap, fence,
+ * CAS loop, env register); syscall names resolve per target (C085 for one
+ * the target lacks).
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[tools::lib::check];
+use[tools::lib::sigil];
+
+script::set_echo[false];
+sigil::header["Testing portable ops + closure env (29.9, 29.10)"];
+
+func has_all[t: str, pats: noescape slice[str]] return[i64!_] {
+    expr s = sigil::text_of[["-t", t, "tests/sigil/test_portable_ops.sigil"]]?;
+    over[i = 0 until pats.len] {
+        check::ok[strings_has[s[..], pats[i]], check::cat[[t, " lacks ", pats[i]]]?[..]]?;
+    };
+    return Ok[0];
+}
+
+func strings_has[s: str, p: str] return[bool] {
+    return strings::find[s, p] >= 0;
+}
+
+has_all["amd64_sysv", ["ud2", "mfence", "lock cmpxchgq", "lock cmpxchgl"]]?;
+has_all["arm64", ["brk", "dmb ish", "ldaxr x3", "stlxr", "clrex"]]?;
+has_all["rv64", ["ebreak", "fence rw, rw", "lr.d.aqrl", "sc.d.rl", "lr.w.aqrl"]]?;
+check::expect[
+    sigil::text_of[["-t", "arm64", "tests/sigil/test_closure_env.sigil"]]?[..],
+    "x9",
+    "arm64 env is not in x9",
+]?;
+check::expect[
+    sigil::text_of[["-t", "rv64", "tests/sigil/test_closure_env.sigil"]]?[..],
+    "t5",
+    "rv64 env is not in t5",
+]?;
+sigil::rejects[
+    [
+        "-t",
+        "arm64",
+        "tests/sigil/test_err_syscall_name.sigil",
+    ],
+    "error\\[C085\\].*unknown syscall 'open' for target arm64",
+    "expected C085 for syscall open on arm64",
+]?;
+sigil::text_of[["-t", "amd64_sysv", "tests/sigil/test_err_syscall_name.sigil"]]?;
+io::print["OK: portable ops + closure env lower per target (29.9, 29.10)\n"];

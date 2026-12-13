@@ -1,0 +1,77 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/documentation/rebuild_sigma_book.sigs — rebuild docs/book/sigma-book.md
+ * from the files of docs/book/parts, in order. Run from the repository root.
+ */
+use[std::io];
+use[std::fs];
+use[std::fs::stat];
+use[std::fs::file];
+use[std::fs::path];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+const PARTS_DIR: str = "docs/book/parts";
+const OUTPUT: str    = "docs/book/sigma-book.md";
+
+expr parts = [
+    "00-front.md",
+    "01-ch1.md",
+    "02-ch2.md",
+    "03-ch3.md",
+    "04-ch4.md",
+    "05-ch5.md",
+    "06-ch6.md",
+    "07-ch7.md",
+    "08-ch8.md",
+    "09-ch9.md",
+    "10-ch10.md",
+    "11-ch11.md",
+    "12-ch12.md",
+    "13-ch13.md",
+    "14-ch14.md",
+    "15-ch15.md",
+    "16-ch16.md",
+    "17-ch17.md",
+    "18-ch18.md",
+    "19-ch19.md",
+    "20-ch20.md",
+    "21-ch21.md",
+    "22-ch22.md",
+    "23-ch23.md",
+    "24-ch24.md",
+    "25-ch25.md",
+    "26-ch26.md",
+    "27-ch27.md",
+    "28-ch28.md",
+    "29-ch29.md",
+    "30-ch30.md",
+    "31-ch31.md",
+    "32-ch32.md",
+    "33-appa.md",
+    "34-appb.md",
+    "35-appc.md",
+    "36-appd.md",
+];
+
+mut book  = text::builder_new[heap::default_allocator[]];
+mut first = true;
+over[i = 0 until parts.length] {
+    expr p = path::join[PARTS_DIR, parts[i]]?;
+    if[!stat::exists[p[..]]] {
+        io::print[f"WARNING: {p} not found, skipping\n"];
+        continue;
+    };
+    expr content = fs::load[p[..]]?;
+    if[!first] {
+        book.append["\n\n"]?;
+    };
+    set first = false;
+    book.append[strings::trim_end[content[..]]]?;
+};
+
+book.append["\n"]?;
+expr out = book.to_owned[]?;
+file::save[OUTPUT, out[..]]?;
+io::print[f"Wrote {OUTPUT} ({strings::len[out[..]]} bytes)\n"];

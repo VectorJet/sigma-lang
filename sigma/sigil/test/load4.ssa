@@ -1,0 +1,100 @@
+# stack-local pointers through dynamic offsets, fat-pointer checks, and phis
+
+function $touch() {
+@start
+	ret
+}
+
+export
+function l $bounds(l %idx, l %len) {
+@start
+	%p =l alloc8 16
+	%q =l add %p, %idx
+	storel 42, %q
+	%other =l alloc8 8
+	storel 99, %other
+	%qcopy =l copy %q
+	%end =l add %p, %len
+	%null =w ceql %p, 0
+	%wrap =w cultl %end, %p
+	%bad =w or %null, %wrap
+	jnz %bad, @panic, @ok
+@panic
+	call $touch()
+	ret 0
+@ok
+	call $touch()
+	%v =l loadl %qcopy
+	ret %v
+}
+
+function w $same_phi(w %cond) {
+@start
+	%p =l alloc4 4
+	storew 41, %p
+	jnz %cond, @left, @right
+@left
+	jmp @join
+@right
+	jmp @join
+@join
+	%q =l phi @left %p, @right %p
+	%v =w loadw %q
+	ret %v
+}
+
+function w $offset_phi(w %cond) {
+@start
+	%p =l alloc8 16
+	%p4 =l add 4, %p
+	%p8 =l add 8, %p
+	storew 42, %p4
+	storew 43, %p8
+	jnz %cond, @left, @right
+@left
+	jmp @join
+@right
+	jmp @join
+@join
+	%q =l phi @left %p4, @right %p8
+	%v =w loadw %q
+	ret %v
+}
+
+function w $dynamic_alias(l %off) {
+@start
+	%p =l alloc8 16
+	%p4 =l add 4, %p
+	storew 42, %p
+	storew 43, %p4
+	%q =l add %p, %off
+	%v =w loadsw %q
+	ret %v
+}
+
+export
+function w $main() {
+@start
+	%a =l call $bounds(l 0, l 8)
+	%aok =w ceql %a, 42
+	%b =w call $same_phi(w 0)
+	%bok =w ceqw %b, 41
+	%c =w call $same_phi(w 1)
+	%cok =w ceqw %c, 41
+	%d =w call $offset_phi(w 0)
+	%dok =w ceqw %d, 43
+	%e =w call $offset_phi(w 1)
+	%eok =w ceqw %e, 42
+	%f =w call $dynamic_alias(l 0)
+	%fok =w ceqw %f, 42
+	%g =w call $dynamic_alias(l 4)
+	%gok =w ceqw %g, 43
+	%all0 =w and %aok, %bok
+	%all1 =w and %cok, %dok
+	%all2 =w and %eok, %fok
+	%all3 =w and %gok, %all2
+	%all4 =w and %all0, %all1
+	%all5 =w and %all3, %all4
+	%bad =w xor %all5, 1
+	ret %bad
+}

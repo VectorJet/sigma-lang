@@ -1,0 +1,8 @@
+// S071 — type consistency violation (book 28.7): an f64 value is used
+// as the first operand of an integer add.
+func i64 @main() {
+@start:
+  %f = add f64 1.0, 2.0
+  %x = add i64 %f, 3
+  ret i64 %x
+}

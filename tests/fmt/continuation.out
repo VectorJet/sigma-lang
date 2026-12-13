@@ -1,0 +1,11 @@
+// continued statements and multi-line conditions
+func f[a: i64, b: i64] return[bool] {
+    if[a == 0 || b == 0 ||
+        a == b] {
+        return false;
+    };
+    expr total = a +
+        b;
+    return a < b
+        && b < 10;
+}

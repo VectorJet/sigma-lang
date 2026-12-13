@@ -1,0 +1,22 @@
+# Symbols sigc/parser.sig exports (build.sh localizes every other global).
+parser_init
+parse_tokens
+ast_pool_base
+ast_pool_used
+ast_alloc
+parse_error_occurred
+dcolon_deprecated_flag
+module_name_table
+module_name_count
+module_decl_table
+module_decl_count
+module_of_decl
+is_module_name
+module_member_lookup
+module_func_lookup
+module_store_lookup
+member_private_flag
+ast_alloc_ptr
+ast_memory_pool
+decl_src_table
+use_decl_src

@@ -1,0 +1,607 @@
+# Function ownership for the frontend: the split of the flat frontend into features
+# (applied once by splitmod.py, now in git history; functions move by hand since).
+
+[features/declarations/parse]
+## features/declarations/parse — parsing of module-level declarations (book ch. 5, 7, 23).
+##
+##   const NAME: T = v;        type Name = T;
+##   store S { f: T; ... }     and the members of a store (fields, constants, ops)
+##
+## Produces N_CONST, N_TYPEDEF and N_STORE nodes. The parser dispatches
+## here on the leading keyword; cursor and node helpers are the shared parser services.
+parse_const parse_typedef parse_store parse_store_in parse_member
+
+[features/enums/parse]
+## features/enums/parse — enum and error-set syntax, including variant payloads and
+## explicit discriminants. Shared store parsing dispatches variant syntax here.
+parse_errset parse_errset_in parse_enum_variant parse_enum_variant_in
+
+[features/enums/model]
+## features/enums/model — variant construction, discriminant evaluation, ABI profile
+## selection, and backing/layout validation.
+is_enum_store enum_variant_payload enum_variants enum_type_new enum_prepare enum_finalize enum_abi_profile enum_decl_for_type enum_value_fits
+
+[features/declarations/resolve]
+## features/declarations/resolve — the declaration passes of semantic analysis.
+##
+## Pass 1 (sem_collect) registers every module-level name; pass 2 (sem_resolve)
+## resolves the types and signatures of what was registered. Constants are
+## resolved on demand (resolve_const) and module members found through the
+## export table (module_member).
+sem_collect sem_resolve const_small_lit resolve_const module_member
+
+[features/declarations/layout]
+## features/declarations/layout — the shape of stores (book 5.2).
+##
+## Field offsets, sizes and alignment (plain, packed and bitfield stores),
+## and member lookup. A store reached while its own layout
+## is in progress is a store that contains itself.
+store_layout store_ensure is_bitfield_store bitfield_field_bits member_find
+
+[features/declarations/lower]
+## features/declarations/lower — declarations in sigIL.
+##
+## Globals are zeroed static storage (a constant initializer is stored directly,
+## anything else is run at the start of main); stores become sigIL types.
+gen_global global_sym global_is_static gen_store_types
+
+[features/functions/parse]
+## features/functions/parse — function declarations (book ch. 7).
+##
+##   [pure|isolated|...] func name[a: T, ...] return[R] { ... }
+##
+## Produces N_FUNC nodes with their parameter lists; modifiers are parsed by the
+## shared parser.
+parse_func parse_func_in parse_set_skip_bodies skip_body parse_params parse_params_in
+
+[features/functions/check]
+## features/functions/check — signatures, calls and the entry point.
+##
+## Builds a function's signature, checks its body (check_function), infers
+## return types, matches call arguments to parameters (check_apply and friends),
+## and applies the rules for `main` (book 18.4).
+func_signature check_function check_function_in check_main deduce_return named_result check_call_args check_call_args_in check_apply check_args_loose count_args sema_main_symbol sema_main_decl sema_fn_mark
+
+[features/functions/lower]
+## features/functions/lower — functions and calls in sigIL.
+##
+## A function definition with its parameter slots, direct, op and indirect calls,
+## and the program entry that runs initialization, the timeline and main.
+gen_function func_sym param_sig sym_slot call_decl call_noalias tag_fresh fresh_group fresh_payload gen_call gen_apply gen_return_value gen_entry
+
+[features/closures/parse]
+## features/closures/parse — closure literals (book 5.13).
+parse_closure
+
+[features/closures/check]
+## features/closures/check — capture analysis and the rules for isolated closures.
+check_closure closure_outer_name sema_closures
+
+[features/closures/lower]
+## features/closures/lower — closures in sigIL: an environment record and a function.
+gen_closure_value gen_closure_fn closure_sym capture_addr ty_closure_any
+
+[features/bindings/parse]
+## features/bindings/parse — `[mut] expr name[: T] = v;` (book ch. 6).
+parse_bind
+
+[features/bindings/check]
+## features/bindings/check — bindings, assignment and mutability (book 6, 15.3).
+##
+## A binding introduces a local; `set place = v` needs a mutable place (S009).
+check_bind check_bind_in check_set check_set_in check_mutable new_local is_place
+
+[features/bindings/lower]
+## features/bindings/lower — binding storage and assignment in sigIL.
+gen_init gen_zero gen_set gen_set_target declare_local gen_copy
+
+[features/controlflow/parse]
+## features/controlflow/parse — blocks and conditionals (book ch. 10).
+##
+##   { statements }      if[c] { } elif[c] { } else { }
+parse_block parse_block_in parse_if parse_if_in
+
+[features/controlflow/check]
+## features/controlflow/check — conditionals, blocks as values and termination.
+##
+## `if` as a statement and as a value, block values, and whether a statement list
+## always returns, breaks or halts (so a function needs no trailing return).
+check_if_stmt check_if_expr check_cond check_cond_in check_value_block stmt_terminates block_terminates contains_break
+
+[features/controlflow/lower]
+## features/controlflow/lower — conditionals and block values in sigIL.
+gen_if gen_value_block
+
+[features/loops/parse]
+## features/loops/parse — `limit` and `over` (book 10.x).
+##
+##   limit[init][cond][step] { body }      over[i = a to b step k reverse] { body }
+parse_limit parse_limit_in parse_over parse_slot
+
+[features/loops/check]
+## features/loops/check — loop variables and the facts a counted loop proves.
+##
+## The loop variable of `over`, and the range facts (`over[i = c until b.len]`)
+## that let an index into b be proven in bounds.
+check_limit_init over_set_sym over_range_fact
+
+[features/loops/lower]
+## features/loops/lower — loops in sigIL, with the stack of exit labels for break.
+gen_limit gen_over push_loop G_loop_depth_at
+
+[features/match/parse]
+## features/match/parse — `match` and its patterns (book ch. 11, 12).
+##
+##   match x { pattern [where guard] => body, ... }
+##
+## Patterns: literals, ranges a..b, _, Variant[bindings], bindings, nested.
+parse_match parse_match_in parse_arm_body parse_pattern parse_pattern_in
+
+[features/match/check]
+## features/match/check — match on integers, chars, bools and unions.
+##
+## Arm bodies, variant patterns and their payload bindings, and the warning for a
+## capitalized binding that reads like a constant.
+check_tuple_pattern only_unseen_variant check_match check_variant_args pattern_variant check_match_union bind_variant_payload bind_one warn_match_arms check_arm_body
+
+[features/match/lower]
+## features/match/lower — match in sigIL: a jump table for dense constant arms, a
+## chain of tests otherwise; union matches test the tag and bind the payload.
+tuple_slot_value tuple_member_type gen_tuple_bindings mt_const_pat mt_default_pat match_plan jump_table gen_match gen_pattern_test gen_match_union gen_variant_bindings
+
+[features/errors/check]
+## features/errors/check — error propagation (book 23.5).
+##
+##   e?   e catch[default]   e catch[e] { handler }   e catch[Variant => v, ...]
+check_try union_non_null check_catch
+
+[features/errors/lower]
+## features/errors/lower — `?` and `catch` in sigIL; an error exit runs errdefers.
+gen_try gen_catch is_err_return
+
+[features/defer/lower]
+## features/defer/lower — `defer` and `errdefer` in sigIL.
+##
+## A block registers its defers; leaving it (by fall-through, break, return or an
+## error exit) runs the pending ones at or above its depth, newest first.
+run_defers run_defers_from gen_one_defer
+
+[features/expressions/parse]
+## features/expressions/parse — expressions (book ch. 6, 9).
+##
+## Binary operators by precedence, unary operators, postfix forms (calls
+## `f[args]`, fields, indexing, `?`, `catch`) and primaries. `parse_type_or_expr`
+## settles the ambiguity of `name[...]`, which may be a call or a type.
+binop_prec parse_expr_nobrace parse_expr parse_binary starts_expr parse_unary parse_args parse_postfix parse_primary is_type_like parse_type_or_expr
+
+[features/expressions/check]
+## features/expressions/check — typing of expressions.
+##
+## Identifiers, members, unary and binary operators (checked arithmetic), `as`
+## conversions, store instances and array literals, slicing; literal values and
+## whether they fit; and the namespace paths (`a::b`) an expression may name.
+check_tuple_lit check_expr check_value check_ident check_member check_unary check_binary check_as check_instance check_array_lit check_slicing is_literal_tree lit_int_value lit_is_wide int_fits char_lit_value concretize is_compare_op is_arith_op is_bit_op bool_int set_ty fold_int_text pow2_minus1_text inc_text lit_fits_u64 digits_le is_type_expr path_namespace path_text path_text_into check_private_member is_namespace_store_op
+
+[features/expressions/lower]
+## features/expressions/lower — expressions in sigIL.
+##
+## Literals and strings, identifiers and addresses, fields and indexing, unary and
+## checked binary arithmetic, conversions and string comparison, store instances.
+gen_expr gen_literal gen_string decode_string gen_ident gen_addr gen_field_base gen_field_addr gen_member gen_index_addr gen_unary gen_arith gen_binary cmp_name mul_hi64 gen_as int_view_bits gen_value_as coerce gen_cstr_to_str gen_str_cmp gen_str_eq gen_instance gen_slicing gen_i64 gen_memcpy ielem make_any
+
+[features/io/check]
+## features/io/check — the io builtins (`io.out`, `io.in`): which types print and scan.
+check_scannable check_printable is_io_module io_builtin
+
+[features/io/lower]
+## features/io/lower — one runtime call per printable or scannable type.
+gen_in_one gen_out gen_out_wide gen_out_complex out_lit
+
+[features/types/parse]
+## features/types/parse — type expressions (book ch. 3-5).
+##
+## Named types, ptr/slice/array/union types, function types, and the keywords
+## that start a type.
+parse_type parse_type_atom parse_func_type parse_func_type_in is_type_keyword
+
+[features/types/check]
+## features/types/check — resolving a type expression to a type, and the built-in
+## integer and type names.
+alias_type resolve_apply_alias resolve_type int_name_bits is_builtin_type_name list_append_ty
+
+[features/math/check]
+## features/math/check — matrix, tensor and complex types (book ch. 8, 22).
+##
+## Element-wise and matrix arithmetic, math builtins, complex numbers promoted
+## from scalars.
+resolve_math_type mat_rows mat_cols math_scalar_ok check_math_binary check_math_builtin inject_complex complex_from_scalar
+
+[features/math/lower]
+## features/math/lower — math values in sigIL; element-wise math as vec<T, N>.
+gen_math_binary gen_math_builtin gen_complex_binary flat_at gen_math_lanes gen_vec_math vty vptr vload vstore vop vany vec_lane_ok
+
+[features/simd/check]
+## features/simd/check — machine vectors simd[T, N] and mask[N] (book 2.2.3a).
+resolve_simd_type ty_simd ty_mask is_simd_type is_mask_type simd_lanes check_simd_binary check_simd_unary check_simd_builtin
+
+[features/simd/lower]
+## features/simd/lower — simd and mask values in sigIL (vec<T, N>, mask<N>).
+gen_simd_binary gen_simd_unary gen_simd_builtin gen_simd_lane
+
+[features/unions/lower]
+## features/unions/lower — tagged unions in sigIL (book ch. 12).
+##
+## The union record (tag + payload), setting and reading the tag, storing and
+## fetching a variant's payload, and converting between unions.
+gen_union_type gen_union_type_record union_tag_sig union_tag union_set_tag union_payload_ptr union_store_payload store_payload payload_value bind_snapshot gen_variant union_convert
+
+[features/generics/parse]
+## features/generics/parse — generic parameters (book ch. 13): explicit `[T]` lists
+## and the implicit generics of a `meta` parameter.
+meta_param_name implicit_generics
+
+[features/generics/check]
+## features/generics/check — generics, constraints and interfaces (book ch. 13, 19).
+##
+## Inference by unification, instantiation of functions and stores with
+## mangled names, bounds (`T: Num`), constraint operators and interface
+## implementation checks.
+gbind_find type_args generic_callee generic_store_of unify gparam_index infer_type_args bind_generics inst_find inst_new inst_rename mangle_type sema_instances instantiate_func instantiate_store check_pending_instances is_generic_decl generic_param_of bound_grants need_cap check_bound bound_has_op bound_op_named check_constraint check_constraint_call constraint_named constraint_has_operator constraint_miss implement_interface prim_has_op store_op_named op_operator
+
+[features/comptime/check]
+## features/comptime/check — `comptime`, generators and syntax transforms (book ch. 14).
+##
+## Compile-time blocks and constants, generators that splice declarations,
+## derives, tuples and string names built at compile time, attribute flags.
+check_comptime comptime_consts splice_after ast_value_items module_decl generator_block generator_items run_derives comptime_tuple str_name make_type_decl syntax_transform check_syntax_field const_or_cte attribute_flag is_type_value make_type_callee
+
+[features/contracts/parse]
+## features/contracts/parse — contracts and refinements (book ch. 17): `requires`,
+## `ensures`, invariants on stores and loops, and predicate declarations.
+is_contract_word on_new_line on_new_line_at parse_contract attach_contracts contracts_reset contracts_pending parse_loop_invariants store_invariants inv_rewrite store_has_field add_inv_op parse_pred is_builtin_refinement
+
+[features/contracts/check]
+## features/contracts/check — contract expressions, purity, loop invariants and
+## refinement types (a value of type `int where p` carries an assertion).
+check_contracts contract_pure check_loop_invariants builtin_refinement_code refinement_of refine_same refsym_add refsym_find refine_name rt_refine_code refine_cond refine_value insert_assert refine_binding refine_binding_done refine_assign refine_signature mk_node mk_ident mk_int_lit mk_bin mk_call1
+
+[features/contracts/lower]
+## features/contracts/lower — postconditions, `old` captures and loop invariants in sigIL.
+gen_posts gen_old_captures gen_loop_invariants
+
+[features/timeline/parse]
+## features/timeline/parse — `-> before[f]` / `-> after[f]` hook clauses on functions.
+at_hook_name parse_hook_clause
+
+[features/timeline/check]
+## features/timeline/check — the execution graph (book 18.3).
+##
+## Top-level statements, hooks and the timeline are steps with "runs before"
+## edges; this checks the graph is acyclic and well formed.
+is_top_stmt check_top_stmt check_entry_graph is_graph_step hook_chain_depth collect_hooks timeline_pos call_target_decl sema_timeline sema_hook_count sema_hook_fn sema_hook_kind sema_hook_target sema_entry_wrap
+
+[features/timeline/lower]
+## features/timeline/lower — module initialization, hooks and the timeline in sigIL.
+gen_hooks gen_module_inits gen_inits_of gen_unit_init
+
+[features/interop/parse]
+## features/interop/parse — `foreign "C" { ... }` blocks (book ch. 26).
+parse_foreign
+
+[features/interop/check]
+## features/interop/check — foreign signatures must use C-mappable types.
+foreign_pass c_mappable check_c_signature
+
+[features/asm/check]
+## features/asm/check — the body of an @asm / @sigil function.
+raw_body
+
+[features/asm/lower]
+## features/asm/lower — @asm and @sigil bodies and inline blocks.
+##
+## Picks the body for the target architecture, renames parameters to their
+## registers or temporaries and copies the text through to the sigIL or assembly.
+gen_raw_body arch_alias_match raw_is_space raw_word_len raw_reset raw_find raw_note raw_type_len raw_skip_space raw_copy_renamed raw_int raw_string gen_raw_line gen_raw_inline asm_out asm_body_here gen_asm_body raw_param raw_const raw_arch_here
+
+[features/ownership/check]
+## features/ownership/check — unsafe, volatile, views and regions (book ch. 15).
+in_unsafe check_volatile check_view is_region_store check_region_ops ty_is_region mark_isolated_args check_sendable check_bitcast bitcastable ty_bearing
+
+[features/ownership/lower]
+## features/ownership/lower — `take` and `swap` in sigIL.
+gen_take_swap
+
+# ── leftovers of the flat modules ──────────────────────────────────────────
+
+[infrastructure/parser/cursor]
+## infrastructure/parser/cursor — the token cursor and node allocation every parser
+## module uses: current/peek/advance/accept/expect, error recovery, node and list helpers.
+tok_at cur_tok cur_kind peek_kind advance accept at_word kind_desc parse_error expect expect_ident tok_describe ctx_fill_parse tok_quote fix_add fix_remove fix_replace fix_addable byte_at one_edit keyword_typo item_start list_sep dstk_new dstk_depth dstk_open is_closer dstk_close sync_stmt sync_to_bracket report_unclosed close_paren skip_balanced node_at node_text list_append list_push tok_copy tok_text
+
+[infrastructure/parser/program]
+## infrastructure/parser/program — the parser's dispatcher: a program is a list of
+## items, an item or statement is routed by its leading keyword to the feature that
+## parses it (declarations, functions, bindings, control flow ...).
+parse_program parse_set_testmode parse_test_glue at_tok_text buf_tok skip_test_opt parse_test_item parse_modifiers parse_opaque parse_item looks_like_decl parse_stmt reparse_decl is_decl_kw parse_raw_body
+
+[features/comptime/parse]
+## features/comptime/parse — `@ast` items spliced by generators.
+ast_sub_find parse_ast_items
+
+[features/effects/parse]
+## features/effects/parse — `defaults` blocks and the effects a function declares.
+parse_defaults undeclared_effect apply_defaults
+
+
+[features/profiles/parse]
+## features/profiles/parse — `@profile[...]` clauses and `profile name = [...]` (book 17.9.3).
+at_profile at_profile_decl profile_entries parse_profile_clause profile_attach parse_profile_decl
+
+[features/profiles/bits]
+## features/profiles/bits — a function's profile bits: names, named profiles, generic copies.
+profile_word_bit profile_bit_names profile_digits profile_is_param profile_same profile_entries_bits profile_clause profile_bits profile_runtime_check profile_copy
+
+[features/profiles/secret]
+## features/profiles/secret — constant_time: which symbols are secret, and secret flow.
+ct_reset ct_grew ct_grow_clear ct_has ct_grow ct_add_val ct_add_mem ct_scalar_ty ct_ident_sym ct_val ct_mem ct_list_val ct_list_mem ct_place_root ct_flow ct_store
+
+[features/profiles/check]
+## features/profiles/check — profiles in a body: the call rule, per-profile constructs,
+## no_recursion cycles and constant_time reports.
+pf_err ct_need_public pf_list pf_is_checked_op pf_is_int pf_div_checked pf_binary pf_call pf_receiver_secret pf_index ct_is_viewlike pf_apply pf_closure pf_as pf_block pf_node pf_edge pf_edge_at pf_reaches profile_check_cycles ct_seed ct_named_public ct_same profile_check_fn
+[infrastructure/sema/report]
+## infrastructure/sema/report — semantic diagnostics (book Appendix A): sem_err and
+## the message builders every feature checker uses.
+ctx_fill_sema sem_warn sem_actual sem_err msg_name msg_types node_name_is
+
+[infrastructure/sema/modules]
+## infrastructure/sema/modules — the module table of semantic analysis: per-module
+## symbols, mode, extension, program and the dependency order.
+sema_add_module sema_module_sym sema_set_module_sym sema_module_prefixed sema_set_unit sema_unit sema_set_module_ext sema_module_ext sema_module_mode sema_module_count sema_module_prog sema_module_name sema_set_order sema_order_at sema_const_value sema_stores
+
+[infrastructure/sema/driver]
+## infrastructure/sema/driver — the passes of semantic analysis and their order:
+## collect, resolve, check each item, then pending generic instances.
+sema_pass sema_run sem_check_item sema_ensure_checked
+
+[infrastructure/sema/statements]
+## infrastructure/sema/statements — checking a block of statements; each statement
+## is routed to the feature that owns it.
+check_block_stmts check_block check_stmt check_stmt_in
+
+[features/comptime/check]
+eval_const make_str_lit hex_digit check_embed splice_call subst_arg ast_subst
+
+[features/errors/check]
+count_types union_only_int result_infer_set check_infer_set
+
+[features/functions/check]
+check_zork_handler sema_zork_entry
+
+[features/contracts/check]
+safe_push length_of_sym nonneg_param nonneg_in pre_fact pre_range_facts index_proven refine_const
+
+[features/expressions/check]
+check_field_names check_intrinsic compare_err ty_is_byte
+
+[features/asm/check]
+other_arch_decl drop_other_arch_list drop_other_arch
+
+[features/match/check]
+name_is_caps
+
+[infrastructure/sigil/emit]
+## infrastructure/sigil/emit — writing sigIL text: temporaries, labels, jumps, integer
+## conversions, loads and stores, calls. The mechanism every feature's `lower` uses.
+e ei ev ety ln nl tmp label place_label jmp jnz i2 i1 iconv imm imm_text iload ivload ivstore istore ifield ioffset iaddr slot call_void1 call_void0 check_trap widen_i64 cat_dot
+
+[infrastructure/sigil/program]
+## infrastructure/sigil/program — a program or module as sigIL: types, data, functions.
+gen_program gen_module
+
+[infrastructure/sigil/statements]
+## infrastructure/sigil/statements — lowering a statement list; each statement is
+## routed to the feature that owns it.
+gen_stmts gen_stmt gen_block
+
+[features/declarations/lower]
+bf_get_addr bf_set_addr gen_bitfield_field
+
+[infrastructure/types/scope]
+## infrastructure/types/scope — symbols, packages, module export tables and the local
+## scope stack.
+sym_new types_set_modpath pkg_span same_package member_hidden set_cur_module cur_module global_find_mod module_export ns_exporting suggest module_suggest global_find global_add scope_mark local_slot scope_reset local_add local_find lookup var_new
+
+[infrastructure/types/unions]
+## infrastructure/types/unions — union, tuple and result types: variants, niches,
+## tag and payload layout, and inference sets.
+types_unions ty_union_new union_* ty_union_of ty_result ty_is_result ty_tuple tuple_* is_tag_union list_has list_add_unique ty_infer_set is_infer_set infer_set_add
+
+[meta/types/family]
+## meta/types/family — the registry of meta-type families (book 1.1, 1.2).
+##
+## A family is a TY_META type whose TA is an MF_* constant. This module names them,
+## builds the one TY_META type of each family, finds a family by its source name,
+## orders them (a sub-family lies within its parent) and answers the two questions
+## the rest of the compiler asks: which family does a concrete type belong to
+## (meta_family_of, the step of the typeof ladder) and is a type a member of a
+## meta-type (meta_member, book 1.2 rule 1). Each family's own rules live in its
+## directory under meta/types/.
+meta_name ty_meta meta_family_named meta_family_of meta_parent meta_within meta_member
+
+[meta/types/meta/family]
+## meta/types/meta/family — meta, the top rung of the ladder (book 1.2.1).
+meta_self_family
+
+[meta/types/num/family]
+## meta/types/num/family — the num family: int, float and complex (book 1.4).
+##
+## complex is the built-in store { re: f64; im: f64 }; it is numeric, not an aggregate.
+num_family_of ty_is_complex
+
+[meta/types/mathematical/family]
+## meta/types/mathematical/family — vector, matrix and tensor (book 1.7, ch. 2).
+##
+## Zero-cost wrappers over array layout, a sub-family of container. ty_math builds
+## the wrapper type; ty_scalar and ty_flat_count read through every dimension.
+ty_math ty_math_kind ty_scalar ty_flat_count mathematical_family_of
+
+[meta/types/aggregate/optype/family]
+## meta/types/aggregate/optype/family — stores that declare operations (book 1.7).
+store_has_ops optype_family_of
+
+[core/util]
+## core/util — collections, text and file helpers shared by the whole compiler:
+## vectors, string concatenation, reading and writing files, SHA-256.
+vec_new vec_push vec_len vec_at vec_swap_remove cat2 cat3 int_text ends_with write_text read_text mkdir_parents rel_path stat_id sha_load rotr sha_block sha256_hex sha_buf hash_file_into fh_strhash smap_new smap_slot smap_get smap_put fh_slot fh_init fh_put file_sha fhash_seed_line fhash_seed fhash_open fhash_save dir_or_dot
+
+[features/build/schedule]
+## features/build/schedule — running a build plan (book 24.3): targets, steps, the
+## content-addressed cache, parallel jobs.
+bt_* st_* plan_load running_count take_target take_step say cache_path triple_of steps_run host_arch host_target cpu_count drv_build_file drv_host drv_build_run drv_build_target vec_has_str unit_assemble unit_link
+
+[features/build/project]
+## features/build/project — a module's SIGMA.toml mode and the default
+## architecture of a build program's targets.
+project_apply_mode build_env_init default_arch
+
+[features/build/runner]
+## features/build/runner — a build file is a program: compiled against
+## std::build::plan to a cached runner, run, and its plan executed.
+build_has_main build_runner_main test_runner_pick test_runner_main rn_*
+
+[driver/progress]
+## driver/progress — the live progress footer (3 lines on stderr) and its receipt;
+## sigc progress CMD runs a tool with its events read from SIGMA_PROGRESS_FD.
+pr_* progress_cli
+
+[driver/toml]
+## driver/toml — paths and the project file: SIGMA.toml discovery, parsing and the
+## settings it carries (mode, target).
+proj_* path_* toml_* tc tc_at t_* project_set_root project_toml module_toml module_root_dir triple_target contains opt_flag fe_note_input fe_note_nocache write_deps
+
+[cli/test/project]
+## cli/test/project — project test cases (`sigc test` on a directory of cases).
+tstp_*
+
+
+[infrastructure/context/ctx]
+## infrastructure/context/ctx — the toolchain context: target, option and position queries over the tables that own them.
+ctx_target ctx_target_name ctx_target_is ctx_is_32bit ctx_ptr_bytes ctx_arch_matches ctx_opt_level ctx_debug ctx_freestanding ctx_no_runtime ctx_flag ctx_depth ctx_depth ctx_where ctx_origin
+
+[infrastructure/context/scope]
+## infrastructure/context/scope — the construct stack every phase enters, phase-tagged, for Zork's where.
+ctx_depth ctx_leave ctx_slot ctx_push ctx_name_text ctx_enter ctx_enter_part ctx_enter_named ctx_enter_part_named ctx_enter_token ctx_rename_token ctx_construct
+
+[infrastructure/context/inject]
+## infrastructure/context/inject — node injection with provenance for generators, comptime blocks and derive.
+ctx_provenance ctx_prov_who ctx_prov_phase ctx_prov_src ctx_prov_pos ctx_prov_parent ctx_node ctx_stamp ctx_inject_after ctx_node_provenance prov_site ctx_provenance_text
+
+
+
+[infrastructure/context/ask]
+## infrastructure/context/ask — questions one part of the toolchain asks another, including one that has not run yet (Q_*).
+ctx_ask
+[features/comptime/context]
+## features/comptime/context — @ctx[]: the toolchain context asked from compile-time code, folded.
+fold_bool fold_int fold_str check_ctx_query
+
+@rename production/lexer infrastructure/lexer/scanner
+@rename production/astdump infrastructure/parser/astdump
+@rename production/types infrastructure/types/database
+@rename production/semsym features/comptime/symbolic
+@rename production/cte features/comptime/eval
+@rename production/safety features/ownership/safety
+@rename production/cdecls features/interop/cdecls
+@rename production/bigint core/bigint
+@rename production/diag core/diag
+@rename production/rt core/rt
+@rename production/iface infrastructure/iface
+@rename production/driver driver/driver
+@rename production/unit driver/unit
+@rename production/tester cli/test/run
+@rename production/main cli/main
+
+[meta/types/word/family]
+## meta/types/word/family — the word family: text and character data (book 1.6).
+word_family_of
+
+[meta/types/logical/family]
+## meta/types/logical/family — the logical family (book 1.5).
+logical_family_of
+
+[meta/types/array/family]
+## meta/types/array/family — the array family: fixed-size collections (book 1.7).
+array_family_of
+
+[meta/types/container/family]
+## meta/types/container/family — the container family: uniform indexed storage (book 1.7).
+container_admits
+
+[meta/types/aggregate/family]
+## meta/types/aggregate/family — the aggregate family: stores (book 1.7).
+aggregate_family_of
+
+[meta/types/aggregate/structype/family]
+## meta/types/aggregate/structype/family — stores with fields only (book 1.7).
+structype_family_of
+
+[meta/types/callable/family]
+## meta/types/callable/family — the callable family: invocable entities (book 1.8).
+callable_family_of
+
+[meta/types/callable/func/family]
+## meta/types/callable/func/family — thin function pointers (book 1.8, ch. 13).
+func_family_of
+
+[meta/types/callable/closure/family]
+## meta/types/callable/closure/family — environment-bearing callables (book 1.8, ch. 13).
+closure_family_of
+
+[meta/types/ptr/family]
+## meta/types/ptr/family — the ptr family: pointers (book 1.1, ch. 5).
+ptr_family_of
+
+[meta/types/union/family]
+## meta/types/union/family — the union family: sum types and nullability (book 1.8, ch. 12).
+union_family_of
+
+[meta/ladder/typeof]
+## meta/ladder/typeof — the typeof ladder (book 1.2.1).
+##
+## typeof maps a type to its family, one rung at a time: typeof i64 is num, typeof
+## num is meta, typeof (typeof i64) is meta. check_typeof folds it during semantic
+## analysis, so the ladder erases before codegen; type_operand reads any operand
+## that denotes a type or a family.
+is_typeof_node check_typeof type_operand
+
+[meta/ladder/compare]
+## meta/ladder/compare — `typeof x == family` folded at compile time (book 13.13).
+##
+## type_matches is the one relation the ladder uses everywhere (==, !=, and match
+## arms): a meta-type pattern accepts its members and sub-families, a concrete
+## pattern needs the same type.
+type_matches fold_type_compare
+
+[meta/ladder/match]
+## meta/ladder/match — `match typeof[T] { num => a, _ => b }` (book 10.9.3).
+##
+## The arm is chosen during checking and the others never exist, so a type-driven
+## dispatch costs nothing at run time.
+fold_type_match
+
+[meta/ladder/concrete]
+## meta/ladder/concrete — meta-types are never instantiated (book 1.2 rule 3).
+##
+## A meta-type where storage or a signature needs a concrete type is S086.
+concrete_type
+
+[meta/ladder/reflect]
+## meta/ladder/reflect — @typeInfo[T], compile-time reflection over the type graph.
+##
+## .size .align .kind .family are folded to constants; no type object exists at run time.
+check_type_info type_kind_name
+
+[features/enums/lower]
+## features/enums/lower — native-integer and tagged enum ABI lowering.
+gen_enum_type gen_enum_scalar_type gen_enum_tagged_type

@@ -1,0 +1,105 @@
+# Testing
+
+A test is a Sigma program with expectation comments. `sigc test DIR` builds
+and runs every test in the directory and compares the comments with what
+happened. `std::test` provides assertions for tests that need code.
+
+## Syntax
+
+```text
+// expect-out: TEXT      one exact standard-output line
+// expect-exit: N        the expected exit status
+// expect-error: CODE    the program must fail with this diagnostic
+// expect-warn: CODE     the program must warn with this code
+// stdin: TEXT           input for the program
+// args: A B C           command-line arguments
+// targets: amd64 ...    limits the test to these targets
+```
+
+## Rules
+
+- A test file is an ordinary program. It may import the standard library.
+- The `// expect-out:` comments are matched in order against standard
+  output, one line each.
+- `expect-exit:` sets the exit status, default `0`. `expect-error:` means the
+  program must not compile; the gate compares the diagnostic code.
+- `stdin:` supplies standard input. `args:` supplies `argv` after the program
+  name.
+- A `targets:` line skips the test on other targets. A test that uses
+  `@asm` must name its target.
+- `std::test` is for tests that need more than text: `check`, `eq`, `fail`,
+  and a harness that runs cases in parallel. `tests/harness` uses it.
+- The reference's own gate is a test in this sense: every code block is a
+  program, and its output block is its expectation.
+- A test must not depend on wall-clock time, a fixed address, or another
+  test's files. Each case gets its own scratch directory.
+
+## Example
+
+The reference gate reads the same facts directly from a page:
+
+```sigma compile
+use[std::io];
+
+// A test file states its result in comments:
+// expect-out: 42
+// expect-exit: 0
+func main[] return[i64] {
+    io::print[42, "\n"];
+    return 0;
+}
+```
+
+> **Lowering.** `sigc test` compiles each file and runs it with a captured
+> stdout and exit status. Expectation comments are not compiled into the
+> program. A failing line points at the comment and at the program's output.
+
+## `std::test`
+
+A test that needs more than text uses the test module:
+
+| Name | Meaning |
+|---|---|
+| `test::check[condition, message]` | fails the case when `condition` is false |
+| `test::fail[message]` | fails the case immediately |
+| `test::case[name] { ... }` | one named case |
+| `test::run[]` | runs the registered cases and reports |
+
+The test harness in `tests/harness` uses these names. A project's own test
+program may use them the same way. The message is printed on failure; a
+passing check prints nothing.
+
+- A failed check records the message and continues unless the case uses
+  `fail`. The run ends with a non-zero status if any case failed.
+- Cases run in parallel by default. A case that shares a file must use its
+  own scratch directory.
+- A test binary is built like any other program. A test that needs C code
+  declares it with `foreign`; there is no separate test runtime.
+
+## Writing a test
+
+```sigma compile
+use[std::test];
+use[std::io];
+
+func main[] {
+    test::check[2 + 2 == 4, "two and two"];
+    io::print["done\n"];
+}
+```
+
+A test file may mix expectation comments and `std::test`. The comments are
+checked by the gate; `test::check` is checked by the harness. A failure from
+either one fails the file.
+
+## Rules
+
+- Expectation comments are read from the source, not from the compiled
+  program. A comment inside a string does not count.
+- `expect-out` lines are compared after the program's output is split on
+  newlines; the final newline is part of the last line's comparison.
+- `expect-error` and `expect-out` are mutually exclusive: a program that
+  must not compile produces no output to compare.
+- A `targets:` line that names no current target disables the test rather
+  than failing it.
+- `sigc test` does not run `fmt` or `nit`. Run them separately.

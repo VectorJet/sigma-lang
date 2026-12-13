@@ -1,0 +1,605 @@
+#!/usr/bin/env -S sigc run
+/*
+ * sigma/sigil/tools/objdiff.sigs OURS.o THEIRS.o — compare two ELF ET_REL
+ * objects semantically: sigil's built-in assembler output against GNU as on
+ * the same assembly text. Exits 0 when they are equivalent.
+ *
+ * Checked: allocated/progbits section contents, sizes, flags and alignment;
+ * relocations with targets normalised to (section, offset) for local
+ * symbols; named symbols (bind, type, other, size, section, value). Mapping
+ * symbols ($x, $d, $a) and section symbols are ignored; so are sections only
+ * GAS emits for itself (.note.gnu.property, .comment). Section groups are
+ * compared by signature, flags and member set; members are keyed by
+ * name[signature] since grouped sections may share a name.
+ *
+ * Each object is reduced to a table of canonical text rows ("sec NAME",
+ * "rel NAME", "sym NAME", "group SIG", ...) and the two tables compared.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+
+func cat[p: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[p, ""]?];
+}
+
+func num[v: i64] return[own str!_] {
+    return Ok[script::pad_num[v, 0]?];
+}
+
+func u8at[d: str, o: i64] return[i64] {
+    return d[o] as i64;
+}
+
+func u16at[d: str, o: i64] return[i64] {
+    return u8at[d, o] | (u8at[d, o + 1] << 8);
+}
+
+func u32at[d: str, o: i64] return[i64] {
+    return u16at[d, o] | (u16at[d, o + 2] << 16);
+}
+
+func u64at[d: str, o: i64] return[i64] {
+    return u32at[d, o] | (u32at[d, o + 4] << 32);
+}
+
+func s32at[d: str, o: i64] return[i64] {
+    expr v = u32at[d, o];
+    if[v >= 2147483648] {
+        return v - 4294967296;
+    };
+    return v;
+}
+
+func cstr[d: str, o: i64] return[str] {
+    mut e = o;
+    limit[e < strings::len[d] && d[e] != 0][e += 1] {};
+    return d[o until e] as str;
+}
+
+store elf {
+    mut d:       str;
+    mut c64:     bool;
+    mut machine: i64;
+    mut flags:   i64;
+    // per section
+    mut sname:  vector::vector[i64]; // offset of the name in d
+    mut stype:  vector::vector[i64];
+    mut sflags: vector::vector[i64];
+    mut soff:   vector::vector[i64];
+    mut ssize:  vector::vector[i64];
+    mut slink:  vector::vector[i64];
+    mut sinfo:  vector::vector[i64];
+    mut salign: vector::vector[i64];
+    mut sent:   vector::vector[i64];
+    mut sgroup: vector::vector[i64]; // symbol index of the group's signature, -1
+    // per symbol
+    mut yname:  vector::vector[i64];
+    mut ybind:  vector::vector[i64];
+    mut ytype:  vector::vector[i64];
+    mut yother: vector::vector[i64];
+    mut yshn:   vector::vector[i64];
+    mut yvalue: vector::vector[i64];
+    mut ysize:  vector::vector[i64];
+}
+
+func vnew[] return[vector::vector[i64]] {
+    return vector::vector_new[i64][heap::default_allocator[]];
+}
+
+func load[d: str] return[elf!_] {
+    mut e = elf[
+        d = d,
+        c64 = d[4] == 2,
+        machine = u16at[d, 18],
+        flags = 0,
+        sname = vnew[],
+        stype = vnew[],
+        sflags = vnew[],
+        soff = vnew[],
+        ssize = vnew[],
+        slink = vnew[],
+        sinfo = vnew[],
+        salign = vnew[],
+        sent = vnew[],
+        sgroup = vnew[],
+        yname = vnew[],
+        ybind = vnew[],
+        ytype = vnew[],
+        yother = vnew[],
+        yshn = vnew[],
+        yvalue = vnew[],
+        ysize = vnew[],
+    ];
+    mut shoff = 0;
+    mut shent = 0;
+    mut shnum = 0;
+    mut shstr = 0;
+    if[e.c64] {
+        set shoff   = u64at[d, 40];
+        set e.flags = u32at[d, 48];
+        set shent   = u16at[d, 58];
+        set shnum   = u16at[d, 60];
+        set shstr   = u16at[d, 62];
+    } else {
+        set shoff   = u32at[d, 32];
+        set e.flags = u32at[d, 36];
+        set shent   = u16at[d, 46];
+        set shnum   = u16at[d, 48];
+        set shstr   = u16at[d, 50];
+    };
+    over[i = 0 until shnum] {
+        expr o = shoff + i * shent;
+        if[e.c64] {
+            e.sname.push[u32at[d, o]]?;
+            e.stype.push[u32at[d, o + 4]]?;
+            e.sflags.push[u64at[d, o + 8]]?;
+            e.soff.push[u64at[d, o + 24]]?;
+            e.ssize.push[u64at[d, o + 32]]?;
+            e.slink.push[u32at[d, o + 40]]?;
+            e.sinfo.push[u32at[d, o + 44]]?;
+            e.salign.push[u64at[d, o + 48]]?;
+            e.sent.push[u64at[d, o + 56]]?;
+        } else {
+            e.sname.push[u32at[d, o]]?;
+            e.stype.push[u32at[d, o + 4]]?;
+            e.sflags.push[u32at[d, o + 8]]?;
+            e.soff.push[u32at[d, o + 16]]?;
+            e.ssize.push[u32at[d, o + 20]]?;
+            e.slink.push[u32at[d, o + 24]]?;
+            e.sinfo.push[u32at[d, o + 28]]?;
+            e.salign.push[u32at[d, o + 32]]?;
+            e.sent.push[u32at[d, o + 36]]?;
+        };
+        e.sgroup.push[0 - 1]?;
+    };
+    expr stroff = e.soff.get[shstr];
+    over[i = 0 until shnum] {
+        e.sname.put[i, stroff + e.sname.get[i]];
+    };
+    over[i = 0 until shnum] {
+        if[e.stype.get[i] != 2] {
+            continue;
+        };
+        expr st = e.soff.get[e.slink.get[i]];
+        mut es  = 16;
+        if[e.c64] {
+            set es = 24;
+        };
+        over[k = 0 until e.ssize.get[i] / es] {
+            expr o = e.soff.get[i] + k * es;
+            if[e.c64] {
+                e.yname.push[st + u32at[d, o]]?;
+                e.ybind.push[u8at[d, o + 4] >> 4]?;
+                e.ytype.push[u8at[d, o + 4] & 15]?;
+                e.yother.push[u8at[d, o + 5]]?;
+                e.yshn.push[u16at[d, o + 6]]?;
+                e.yvalue.push[u64at[d, o + 8]]?;
+                e.ysize.push[u64at[d, o + 16]]?;
+            } else {
+                e.yname.push[st + u32at[d, o]]?;
+                e.yvalue.push[u32at[d, o + 4]]?;
+                e.ysize.push[u32at[d, o + 8]]?;
+                e.ybind.push[u8at[d, o + 12] >> 4]?;
+                e.ytype.push[u8at[d, o + 12] & 15]?;
+                e.yother.push[u8at[d, o + 13]]?;
+                e.yshn.push[u16at[d, o + 14]]?;
+            };
+        };
+    };
+    // tag group members with their signature
+    over[i = 0 until shnum] {
+        if[e.stype.get[i] != 17] {
+            continue;
+        };
+        expr sig = e.sinfo.get[i];
+        over[w = 1 until e.ssize.get[i] / 4] {
+            e.sgroup.put[u32at[d, e.soff.get[i] + w * 4], sig];
+        };
+        e.sgroup.put[i, sig];
+    };
+    return Ok[e];
+}
+
+func sec_name[e: elf, i: i64] return[str] {
+    return cstr[e.d, e.sname.get[i]];
+}
+
+func sym_name[e: elf, i: i64] return[str] {
+    return cstr[e.d, e.yname.get[i]];
+}
+
+// a section's key: its name, or name[signature] in a group
+func key[e: elf, i: i64] return[own str!_] {
+    expr g = e.sgroup.get[i];
+    if[g < 0] {
+        return Ok[text::concat[sec_name[e, i], ""]?];
+    };
+    return cat[[sec_name[e, i], "[", sym_name[e, g], "]"]];
+}
+
+func secname[e: elf, i: i64] return[own str!_] {
+    if[i == 0] {
+        return Ok[text::concat["*UND*", ""]?];
+    };
+    if[i == 65521] {
+        return Ok[text::concat["*ABS*", ""]?];
+    };
+    if[i == 65522] {
+        return Ok[text::concat["*COM*", ""]?];
+    };
+    return key[e, i];
+}
+
+func ignored[n: str] return[bool] {
+    expr names = [".note.gnu.property", ".comment", ".symtab", ".strtab", ".shstrtab", ""];
+    over[i = 0 until 6] {
+        if[strings::equal[n, names[i]]] {
+            return true;
+        };
+    };
+    return false;
+}
+
+func hexbytes[d: str, from: i64, n: i64] return[own str!_] {
+    mut b       = text::builder_new[heap::default_allocator[]];
+    expr digits = "0123456789abcdef";
+    over[i = 0 until n] {
+        if[from + i >= strings::len[d]] {
+            break;
+        };
+        expr c = u8at[d, from + i];
+        b.append[digits[c >> 4 until (c >> 4) + 1] as str]?;
+        b.append[digits[(c & 15) until (c & 15) + 1] as str]?;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+// the canonical rows: "kind key" -> value
+func rows[e: elf] return[script::table!_] {
+    mut t  = script::table_new[];
+    expr d = e.d;
+    expr n = e.stype.count[];
+    t.put["machine", num[e.machine]?[..]]?;
+    t.put["e_flags", num[e.flags]?[..]]?;
+    // groups: flags and the sorted member keys
+    over[i = 0 until n] {
+        if[e.stype.get[i] != 17] {
+            continue;
+        };
+        mut mb = text::builder_new[heap::default_allocator[]];
+        over[w = 1 until e.ssize.get[i] / 4] {
+            mb.append[key[e, u32at[d, e.soff.get[i] + w * 4]]?[..]]?;
+            mb.append["\n"]?;
+        };
+        expr ms     = mb.to_owned[]?;
+        expr sorted = script::sort_lines[ms[..]]?;
+        expr v = cat[[
+            "flags ",
+            num[u32at[d, e.soff.get[i]]]?[..],
+            " members ",
+            script::replace[sorted[..], "\n", " "]?[..],
+        ]]?;
+        expr k = cat[["group ", sym_name[e, e.sinfo.get[i]]]]?;
+        t.put[k[..], v[..]]?;
+    };
+    // sections
+    over[i = 0 until n] {
+        expr ty = e.stype.get[i];
+        if[ignored[sec_name[e, i]] || ty == 4 || ty == 9 || ty == 17] {
+            continue;
+        };
+        expr kk = key[e, i]?;
+        expr k  = cat[["sec ", kk[..]]]?;
+        expr v = cat[[
+            num[ty]?[..],
+            " ",
+            num[e.sflags.get[i]]?[..],
+            " ",
+            num[e.ssize.get[i]]?[..],
+            " ",
+            num[e.salign.get[i]]?[..],
+            " ",
+            num[e.sent.get[i]]?[..],
+            " ",
+            num[e.soff.get[i]]?[..],
+        ]]?;
+        t.put[k[..], v[..]]?;
+    };
+    // relocations, per target section, sorted
+    over[i = 0 until n] {
+        expr ty = e.stype.get[i];
+        if[ty != 4 && ty != 9] {
+            continue;
+        };
+        expr rela = ty == 4;
+        mut es    = 8;
+        if[e.c64 && rela] {
+            set es = 24;
+        } elif[e.c64] {
+            set es = 16;
+        } elif[rela] {
+            set es = 12;
+        };
+        mut lb = text::builder_new[heap::default_allocator[]];
+        over[k = 0 until e.ssize.get[i] / es] {
+            expr o  = e.soff.get[i] + k * es;
+            mut off = 0;
+            mut sym = 0;
+            mut typ = 0;
+            mut add = 0;
+            if[e.c64] {
+                set off = u64at[d, o];
+                set sym = u32at[d, o + 12];
+                set typ = u32at[d, o + 8];
+                if[rela] {
+                    set add = u64at[d, o + 16];
+                };
+            } else {
+                set off   = u32at[d, o];
+                expr info = u32at[d, o + 4];
+                set sym   = info >> 8;
+                set typ   = info & 255;
+                if[rela] {
+                    set add = s32at[d, o + 8];
+                };
+            };
+            expr shn = e.yshn.get[sym];
+            lb.append[script::pad_num[off, 12]?[..]]?;
+            lb.append[" "]?;
+            lb.append[num[typ]?[..]]?;
+            if[e.ytype.get[sym] == 3 || (e.ybind.get[sym] == 0 && shn != 0 && shn != 65521 && shn != 65522)] {
+                lb.append[" sec "]?;
+                lb.append[secname[e, shn]?[..]]?;
+                lb.append[" "]?;
+                lb.append[num[e.yvalue.get[sym] +% add]?[..]]?;
+            } else {
+                lb.append[" sym "]?;
+                lb.append[sym_name[e, sym]]?;
+                lb.append[" "]?;
+                lb.append[num[add]?[..]]?;
+            };
+            lb.append["\n"]?;
+        };
+        expr ls     = lb.to_owned[]?;
+        expr sorted = script::sort_lines[ls[..]]?;
+        expr tk     = key[e, e.sinfo.get[i]]?;
+        expr k      = cat[["rel ", tk[..]]]?;
+        t.put[k[..], sorted[..]]?;
+    };
+    // named symbols
+    over[i = 0 until e.yname.count[]] {
+        expr nm = sym_name[e, i];
+        expr ty = e.ytype.get[i];
+        if[strings::len[nm] == 0 || ty == 3 || ty == 4] {
+            continue;
+        };
+        // mapping symbols: $x, $d, $a and riscv's $xrv64i2p0_...
+        if[nm[0] == 36 && (strings::len[nm] == 2 || nm[2] == 46 || nm[1] == 120 || nm[1] == 100)] {
+            continue;
+        };
+        // local .L labels: only their position matters
+        if[e.ybind.get[i] == 0 && strings::starts_with[nm, ".L"]] {
+            continue;
+        };
+        expr k = cat[["sym ", nm]]?;
+        expr v = cat[[
+            "(bind ",
+            num[e.ybind.get[i]]?[..],
+            ", type ",
+            num[ty]?[..],
+            ", other ",
+            num[e.yother.get[i]]?[..],
+            ", size ",
+            num[e.ysize.get[i]]?[..],
+            ", ",
+            secname[e, e.yshn.get[i]]?[..],
+            ", value ",
+            num[e.yvalue.get[i]]?[..],
+            ")",
+        ]]?;
+        t.put[k[..], v[..]]?;
+    };
+    return Ok[t];
+}
+
+// the 5 fields of a "sec" row without the file offset
+func sec_attrs[v: str] return[str] {
+    expr k = script::ws_start[v, 5];
+    if[k < 0] {
+        return v;
+    };
+    return strings::trim[v[0 until k] as str];
+}
+
+store report {
+    mut b: text::builder;
+    mut n: i64;
+}
+
+func bad[r: report, msg: str] return[i64!_] {
+    set r.n += 1;
+    if[r.n <= 20] {
+        r.b.append[msg]?;
+        r.b.append["\n"]?;
+    };
+    return Ok[0];
+}
+
+func compare[a: elf, b: elf, ta: script::table, tb: script::table, r: report] return[i64!_] {
+    // every row key of either side, sorted
+    mut kb = text::builder_new[heap::default_allocator[]];
+    over[i = 0 until ta.count[]] {
+        kb.append[ta.key_at[i]]?;
+        kb.append["\n"]?;
+    };
+    over[i = 0 until tb.count[]] {
+        if[!ta.has[tb.key_at[i]]] {
+            kb.append[tb.key_at[i]]?;
+            kb.append["\n"]?;
+        };
+    };
+    expr ks   = kb.to_owned[]?;
+    expr keys = script::sort_lines[ks[..]]?;
+    expr s    = keys[..];
+    mut at    = 0;
+    limit[at < strings::len[s]] {
+        expr e   = script::line_end[s, at];
+        expr k   = s[at until e] as str;
+        set at   = e + 1;
+        expr inA = ta.has[k];
+        expr inB = tb.has[k];
+        if[strings::starts_with[k, "sec "]] {
+            expr name = k[4 until strings::len[k]] as str;
+            if[!inA || !inB] {
+                mut v: str = "";
+                if[inA] {
+                    set v = ta.get[k];
+                } else {
+                    set v = tb.get[k];
+                };
+                // an empty section only one side created is harmless
+                if[strings::equal[script::ws_field[v, 2], "0"]] {
+                    continue;
+                };
+                mut side: str = "gas";
+                if[inA] {
+                    set side = "ours";
+                };
+                expr m = cat[["section ", name, ": only in ", side]]?;
+                bad[r, m[..]]?;
+                continue;
+            };
+            expr va = ta.get[k];
+            expr vb = tb.get[k];
+            if[!strings::equal[sec_attrs[va], sec_attrs[vb]]] {
+                expr m = cat[[
+                    "section ",
+                    name,
+                    ": (type flags size align entsize) ",
+                    sec_attrs[va],
+                    " != ",
+                    sec_attrs[vb],
+                ]]?;
+                bad[r, m[..]]?;
+            };
+            // bytes, unless NOBITS or the sizes differ
+            expr sz = strings::parse_i64[script::ws_field[va, 2]]?;
+            if[!strings::equal[script::ws_field[va, 0], "8"] && !strings::equal[script::ws_field[vb, 0], "8"]
+                && strings::equal[script::ws_field[va, 2], script::ws_field[vb, 2]]] {
+                expr oa = strings::parse_i64[script::ws_field[va, 5]]?;
+                expr ob = strings::parse_i64[script::ws_field[vb, 5]]?;
+                over[i = 0 until sz] {
+                    if[a.d[oa + i] != b.d[ob + i]] {
+                        expr m = cat[[
+                            "section ",
+                            name,
+                            ": bytes differ at ",
+                            num[i]?[..],
+                            ": ours ",
+                            hexbytes[a.d, oa + i, 12]?[..],
+                            " gas ",
+                            hexbytes[b.d, ob + i, 12]?[..],
+                        ]]?;
+                        bad[r, m[..]]?;
+                        break;
+                    };
+                };
+            };
+            continue;
+        };
+        mut va: str = "";
+        mut vb: str = "";
+        if[inA] {
+            set va = ta.get[k];
+        };
+        if[inB] {
+            set vb = tb.get[k];
+        };
+        if[strings::equal[va, vb]] {
+            continue;
+        };
+        if[strings::starts_with[k, "rel "]] {
+            expr m = cat[[
+                "relocs ",
+                k[4 until strings::len[k]] as str,
+                ": ours-only ",
+                first_missing[va, vb]?[..],
+                " gas-only ",
+                first_missing[vb, va]?[..],
+            ]]?;
+            bad[r, m[..]]?;
+            continue;
+        };
+        expr m = cat[[k, ": ours ", or_none[va], " gas ", or_none[vb]]]?;
+        bad[r, m[..]]?;
+    };
+    return Ok[0];
+}
+
+func or_none[v: str] return[str] {
+    if[strings::len[v] == 0] {
+        return "None";
+    };
+    return v;
+}
+
+// up to 4 lines of x that are not lines of y, as "[a; b]"
+func first_missing[x: str, y: str] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    b.append["["]?;
+    mut n  = 0;
+    mut at = 0;
+    limit[at < strings::len[x] && n < 4] {
+        expr e      = script::line_end[x, at];
+        expr l      = x[at until e] as str;
+        set at      = e + 1;
+        expr needle = cat[[l, "\n"]]?;
+        expr hay    = cat[["\n", y]]?;
+        expr nl     = cat[["\n", needle[..]]]?;
+        if[!strings::contains[hay[..], nl[..]]] {
+            if[n > 0] {
+                b.append["; "]?;
+            };
+            b.append[strings::trim[l]]?;
+            set n += 1;
+        };
+    };
+    b.append["]"]?;
+    return Ok[b.to_owned[]?];
+}
+
+if[script::arg_count[] != 2] {
+    io::print["usage: objdiff.sigs ours.o theirs.o   -> exit 0 if equivalent\n"];
+    return 2;
+};
+
+expr da = script::read[script::arg[0]]?;
+expr db = script::read[script::arg[1]]?;
+over[k = 0 until 2] {
+    expr d = [da[..], db[..]][k];
+    if[strings::len[d] < 64 || !strings::starts_with[d, "\x7fELF"]] {
+        io::print[script::arg[k], ": not ELF\n"];
+        return 2;
+    };
+};
+
+mut a   = load[da[..]]?;
+mut b   = load[db[..]]?;
+expr ta = rows[a]?;
+expr tb = rows[b]?;
+mut r   = report[b = text::builder_new[heap::default_allocator[]], n = 0];
+compare[a, b, ta, tb, r]?;
+expr msgs = r.b.to_owned[]?;
+io::print[msgs[..]];
+if[r.n > 20] {
+    io::print[f"... {r.n - 20} more\n"];
+};
+
+if[r.n > 0] {
+    return 1;
+};

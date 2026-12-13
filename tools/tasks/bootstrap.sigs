@@ -1,0 +1,47 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/bootstrap.sigs — the bootstrap compiler's own suite (bootstrap/legacy/run_all_tests.py, run from bootstrap/legacy/: its sigc resolves std/ and the tests from there). Python stays on the bootstrap path
+ *
+ * The suite is self-contained (the frozen compiler, its tests, and the
+ * system nasm/ld/as/qemu/python3), so a pass is remembered under
+ * .sigma-cache/test-results/bootstrap/ by the hash of every source file under
+ * bootstrap/ (as git sees the tree: tracked and untracked, not ignored) and
+ * each tool's resolved path, size and mtime (the seed/ and tests/ symlinks
+ * are hashed through their targets); while that holds, the suite is
+ * not run again. SIGMA_TEST_NOCACHE=1 always runs it.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::process::cmd];
+use[tools::lib::check];
+
+script::set_echo[false];
+const KEY_SH: str   = "{ git ls-files -co --exclude-standard -z bootstrap | LC_ALL=C sort -z | xargs -0 sha256sum 2>/dev/null; for t in python3 nasm x86_64-linux-gnu-ld aarch64-linux-gnu-ld aarch64-linux-gnu-as qemu-aarch64 qemu-x86_64; do p=$(command -v $t) && ls -lLn --time-style=+%s \"$p\"; done; } | sha256sum";
+mut stamp: str = "";
+expr off            = script::env["SIGMA_TEST_NOCACHE"];
+if[strings::len[off] == 0 || strings::equal[off, "0"]] {
+    match script::output[["sh", "-c", KEY_SH]] {
+        Ok[k] => {
+            if[strings::len[k[..]] >= 64] {
+                set stamp = check::cat[[".sigma-cache/test-results/bootstrap/", k[0 until 64] as str]]?;
+            };
+        },
+        Err[e] => {},
+    };
+};
+
+if[strings::len[stamp] > 0 && script::exists[stamp]] {
+    io::print["bootstrap suite: unchanged since it last passed (", stamp, ")\n"];
+    return 0;
+};
+
+mut c = cmd::new[];
+c.args_from[["python3", "run_all_tests.py"]];
+c.cwd["bootstrap/legacy"];
+c.run[]?;
+if[strings::len[stamp] > 0] {
+    script::run[["mkdir", "-p", ".sigma-cache/test-results/bootstrap"]]?;
+    script::write[stamp, ""]?;
+};

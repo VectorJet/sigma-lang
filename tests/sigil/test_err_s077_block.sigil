@@ -1,0 +1,9 @@
+// S077 (frontend): a block label defined twice in one function must be
+// rejected with error[S077] (previously the second definition silently
+// merged into the first).
+pub func i64 @main() {
+@entry:
+    ret i64 0
+@entry:
+    ret i64 1
+}

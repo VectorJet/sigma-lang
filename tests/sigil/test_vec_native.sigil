@@ -1,0 +1,189 @@
+// Ch29 29.15 native tier (amd64 SSE2; lane by lane elsewhere): 18 live
+// vectors (spills), vectors live across a call, loop phis, native and
+// lane-wise ops on one value, every lane type. Exit 0 = pass, K = check K.
+func i64 @id(i64 %x) {
+@entry:
+    ret i64 %x
+}
+
+func i64 @pressure(i32 %s) {
+@entry:
+    %b = splat vec<i32, 4> %s
+    %v0 = add vec<i32, 4> %b, %b
+    %v1 = add vec<i32, 4> %v0, %b
+    %v2 = add vec<i32, 4> %v1, %b
+    %v3 = add vec<i32, 4> %v2, %b
+    %v4 = add vec<i32, 4> %v3, %b
+    %v5 = add vec<i32, 4> %v4, %b
+    %v6 = add vec<i32, 4> %v5, %b
+    %v7 = add vec<i32, 4> %v6, %b
+    %v8 = add vec<i32, 4> %v7, %b
+    %v9 = add vec<i32, 4> %v8, %b
+    %v10 = add vec<i32, 4> %v9, %b
+    %v11 = add vec<i32, 4> %v10, %b
+    %v12 = add vec<i32, 4> %v11, %b
+    %v13 = add vec<i32, 4> %v12, %b
+    %v14 = add vec<i32, 4> %v13, %b
+    %v15 = add vec<i32, 4> %v14, %b
+    %v16 = add vec<i32, 4> %v15, %b
+    %v17 = add vec<i32, 4> %v16, %b
+    %t0 = add vec<i32, 4> %v0, %v17
+    %t1 = add vec<i32, 4> %t0, %v1
+    %t2 = add vec<i32, 4> %t1, %v2
+    %t3 = add vec<i32, 4> %t2, %v3
+    %t4 = add vec<i32, 4> %t3, %v4
+    %t5 = add vec<i32, 4> %t4, %v5
+    %t6 = add vec<i32, 4> %t5, %v6
+    %t7 = add vec<i32, 4> %t6, %v7
+    %t8 = add vec<i32, 4> %t7, %v8
+    %t9 = add vec<i32, 4> %t8, %v9
+    %t10 = add vec<i32, 4> %t9, %v10
+    %t11 = add vec<i32, 4> %t10, %v11
+    %t12 = add vec<i32, 4> %t11, %v12
+    %t13 = add vec<i32, 4> %t12, %v13
+    %t14 = add vec<i32, 4> %t13, %v14
+    %t15 = add vec<i32, 4> %t14, %v15
+    %t16 = add vec<i32, 4> %t15, %v16
+    %e = extract vec<i32, 4> %t16, 3
+    %r = sext i32 %e to i64
+    ret i64 %r
+}
+
+func i64 @acrosscall() {
+@entry:
+    %a = splat vec<f32, 4> 2.5
+    %b = add vec<f32, 4> %a, %a
+    %c = call i64 @id(i64 7)
+    %d = mul vec<f32, 4> %b, %a
+    %e = extract vec<f32, 4> %d, 2
+    %i = fptosi f32 %e to i64
+    %r = add i64 %i, %c
+    ret i64 %r
+}
+
+func i64 @loop(ptr(vec<i16, 8>) %p, i64 %n) {
+@entry:
+    %z = splat vec<i16, 8> 0
+    %inc = load vec<i16, 8>, ptr(vec<i16, 8>) %p
+    jmp @body
+@body:
+    %i = phi i64 @entry 0, @body %i2
+    %acc = phi vec<i16, 8> @entry %z, @body %acc2
+    %s = phi i64 @entry 0, @body %s2
+    %acc2 = add vec<i16, 8> %acc, %inc
+    %l = extract vec<i16, 8> %acc2, 7
+    %lw = sext i16 %l to i64
+    %s2 = add i64 %s, %lw
+    %i2 = add i64 %i, 1
+    %c = cslt i64 %i2, %n
+    jnz %c, @body, @done
+@done:
+    %m = mul vec<i16, 8> %acc2, %acc2
+    %e = extract vec<i16, 8> %m, 1
+    %ew = sext i16 %e to i64
+    %r = add i64 %s2, %ew
+    ret i64 %r
+}
+
+pub func i64 @main() {
+@entry:
+    %r1 = call i64 @pressure(i32 1)
+    %b1 = cne i64 %r1, 189
+    jnz %b1, @f1, @c2
+@f1:
+    ret i64 1
+@c2:
+    %r2 = call i64 @acrosscall()
+    %b2 = cne i64 %r2, 19
+    jnz %b2, @f2, @c3
+@f2:
+    ret i64 2
+@c3:
+    %arr = alloca [i16 x 8]
+    %p0 = elem ptr([i16 x 8]) %arr, i64 0
+    store i16 1, ptr(i16) %p0
+    %p1 = elem ptr([i16 x 8]) %arr, i64 1
+    store i16 2, ptr(i16) %p1
+    %p2 = elem ptr([i16 x 8]) %arr, i64 2
+    store i16 3, ptr(i16) %p2
+    %p3 = elem ptr([i16 x 8]) %arr, i64 3
+    store i16 4, ptr(i16) %p3
+    %p4 = elem ptr([i16 x 8]) %arr, i64 4
+    store i16 5, ptr(i16) %p4
+    %p5 = elem ptr([i16 x 8]) %arr, i64 5
+    store i16 6, ptr(i16) %p5
+    %p6 = elem ptr([i16 x 8]) %arr, i64 6
+    store i16 7, ptr(i16) %p6
+    %p7 = elem ptr([i16 x 8]) %arr, i64 7
+    store i16 8, ptr(i16) %p7
+    %vp = bitcast ptr(i16) %p0 to ptr(vec<i16, 8>)
+    %r3 = call i64 @loop(ptr(vec<i16, 8>) %vp, i64 5)
+    %b3 = cne i64 %r3, 220
+    jnz %b3, @f3, @c4
+@f3:
+    ret i64 3
+@c4:
+    %k0a = splat vec<i8, 16> -3
+    %k0b = splat vec<i8, 16> 5
+    %k0s = sub vec<i8, 16> %k0a, %k0b
+    %k0d = add vec<i8, 16> %k0s, %k0a
+    %k0x = xor vec<i8, 16> %k0d, %k0b
+    %k0y = or vec<i8, 16> %k0x, %k0a
+    %k0z = and vec<i8, 16> %k0y, %k0d
+    %k0e = extract vec<i8, 16> %k0z, 15
+    %k1a = splat vec<u8, 16> 250
+    %k1b = splat vec<u8, 16> 10
+    %k1s = sub vec<u8, 16> %k1a, %k1b
+    %k1d = add vec<u8, 16> %k1s, %k1a
+    %k1x = xor vec<u8, 16> %k1d, %k1b
+    %k1y = or vec<u8, 16> %k1x, %k1a
+    %k1z = and vec<u8, 16> %k1y, %k1d
+    %k1e = extract vec<u8, 16> %k1z, 15
+    %k2a = splat vec<i16, 8> -300
+    %k2b = splat vec<i16, 8> 7
+    %k2s = sub vec<i16, 8> %k2a, %k2b
+    %k2d = add vec<i16, 8> %k2s, %k2a
+    %k2x = xor vec<i16, 8> %k2d, %k2b
+    %k2y = or vec<i16, 8> %k2x, %k2a
+    %k2z = and vec<i16, 8> %k2y, %k2d
+    %k2e = extract vec<i16, 8> %k2z, 7
+    %k3a = splat vec<u32, 4> 4000000000
+    %k3b = splat vec<u32, 4> 5
+    %k3s = sub vec<u32, 4> %k3a, %k3b
+    %k3d = add vec<u32, 4> %k3s, %k3a
+    %k3x = xor vec<u32, 4> %k3d, %k3b
+    %k3y = or vec<u32, 4> %k3x, %k3a
+    %k3z = and vec<u32, 4> %k3y, %k3d
+    %k3e = extract vec<u32, 4> %k3z, 3
+    %k4a = splat vec<i64, 2> -9
+    %k4b = splat vec<i64, 2> 4
+    %k4s = sub vec<i64, 2> %k4a, %k4b
+    %k4d = add vec<i64, 2> %k4s, %k4a
+    %k4x = xor vec<i64, 2> %k4d, %k4b
+    %k4y = or vec<i64, 2> %k4x, %k4a
+    %k4z = and vec<i64, 2> %k4y, %k4d
+    %k4e = extract vec<i64, 2> %k4z, 1
+    %k5a = splat vec<f64, 2> 1.5
+    %k5b = splat vec<f64, 2> 0.25
+    %k5s = sub vec<f64, 2> %k5a, %k5b
+    %k5d = add vec<f64, 2> %k5s, %k5a
+    %k5x = mul vec<f64, 2> %k5d, %k5b
+    %k5z = div vec<f64, 2> %k5x, %k5b
+    %k5e = extract vec<f64, 2> %k5z, 1
+    %k0n = cne i8 %k0e, -11
+    %k1n = cne u8 %k1e, 234
+    %k2n = cne i16 %k2e, -608
+    %k3n = cne u32 %k3e, 3705032698
+    %k4n = cne i64 %k4e, -22
+    %k5n = cne f64 %k5e, 2.75
+    %o0 = or i1 %k0n, %k1n
+    %o1 = or i1 %o0, %k2n
+    %o2 = or i1 %o1, %k3n
+    %o3 = or i1 %o2, %k4n
+    %o4 = or i1 %o3, %k5n
+    jnz %o4, @f4, @ok
+@f4:
+    ret i64 4
+@ok:
+    ret i64 0
+}

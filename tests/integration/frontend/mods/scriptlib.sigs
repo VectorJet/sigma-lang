@@ -1,0 +1,9 @@
+// An imported script module (script_import*.sig*): its declarations are the
+// importer's to use, its top-level statements never run.
+use[std::io];
+
+io::print["scriptlib body ran\n"];
+
+export func twice[x: i64] return[i64] {
+    return x * 2;
+}

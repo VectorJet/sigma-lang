@@ -1,0 +1,13 @@
+// A script module whose exported functions use f-strings: their bodies go
+// through the module's interface (.sigi), which must write each f-string
+// piece back as a plain string (script_import_fstring.sigs).
+use[std::fmt::buffer];
+
+export func label[name: str, n: i64] return[own str!_] {
+    return buffer::cat[[f"{name}: {n} item(s), {{braces}} kept, next {n + 1}{name}"]];
+}
+
+export func pieces[x: i64] return[own str!_] {
+    return buffer::cat[[f"a{x}b", f"[{x * 2}]", f"""two
+lines {x}"""]];
+}

@@ -1,0 +1,80 @@
+{
+  "main function": {
+    "prefix": "main",
+    "body": [
+      "func main[] return[${1:void}] {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Program entry point"
+  },
+  "function": {
+    "prefix": "func",
+    "body": [
+      "func ${1:name}[${2:params}] return[${3:void}] {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with a return type"
+  },
+  "operation": {
+    "prefix": "op",
+    "body": [
+      "op ${1:name}[self: ${2:Type}] return[${3:void}] {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Store operation"
+  },
+  "store": {
+    "prefix": "store",
+    "body": [
+      "store ${1:Name} {",
+      "\tmut ${2:field}: ${3:i64};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Store (type) definition"
+  },
+  "constant": {
+    "prefix": "const",
+    "body": [
+      "const ${1:NAME}: ${2:i64} = ${3:0};"
+    ],
+    "description": "Constant declaration"
+  },
+  "use": {
+    "prefix": "use",
+    "body": [
+      "use[${1:std::io}];"
+    ],
+    "description": "Import a module"
+  },
+  "if": {
+    "prefix": "if",
+    "body": [
+      "if[${1:condition}] {",
+      "\t$0",
+      "};"
+    ],
+    "description": "Conditional"
+  },
+  "match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "\t${2:Ok[v]} => { $0 };",
+      "}"
+    ],
+    "description": "Match expression"
+  },
+  "limit loop": {
+    "prefix": "limit",
+    "body": [
+      "limit[${1:i} < ${2:n}][${3:i} += 1] {",
+      "\t$0",
+      "};"
+    ],
+    "description": "The Sigma loop construct"
+  }
+}

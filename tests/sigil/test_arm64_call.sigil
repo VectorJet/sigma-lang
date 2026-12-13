@@ -1,0 +1,30 @@
+// Scalar integer argument, return-value, and void-call lowering.
+
+func i32 @add_values(i32 %left, i32 %right) {
+@entry:
+    %sum = add i32 %left, %right
+    ret i32 %sum
+}
+
+func void @observe(i32 %value) {
+@entry:
+    ret void
+}
+
+func i32 @main() {
+@entry:
+    %shared = copy i32 20
+    %same = ceq i32 1, 1
+    jnz %same, @equal, @different
+
+@equal:
+    jmp @done
+
+@different:
+    jmp @done
+
+@done:
+    %sum = call i32 @add_values(i32 %shared, i32 22)
+    call void @observe(i32 %sum)
+    ret i32 %sum
+}

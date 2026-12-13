@@ -1,0 +1,110 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/fuzz/sigil_shrink.sigs FILE.ssa SIGIL WORKDIR — shrink a sigil_diff
+ * mismatch: delete instructions while -O0 and -O2 still disagree. Prints the
+ * smaller function and both results.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+// the lines of a (list text) without line i
+func without[lines: str, i: i64] return[own str!_] {
+    mut b  = text::builder_new[heap::default_allocator[]];
+    mut at = 0;
+    mut k  = 0;
+    limit[at < strings::len[lines]][k += 1] {
+        expr e = script::line_end[lines, at];
+        if[k != i] {
+            b.append[lines[at until e + 1] as str]?;
+        };
+        set at = e + 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+func line_at[lines: str, i: i64] return[str] {
+    mut at = 0;
+    over[k = 0 until i] {
+        set at = script::line_end[lines, at] + 1;
+    };
+    return lines[at until script::line_end[lines, at]] as str;
+}
+
+// the exit code at -O o, or -1 when a tool failed or it timed out
+func res[lines: str, o: str, sigil: str, work: str] return[i64!_] {
+    expr p = cat[[work, "/r.ssa"]]?;
+    script::write[p[..], lines]?;
+    expr asm = cat[[work, "/r", o, ".s"]]?;
+    expr exe = cat[[work, "/r", o]]?;
+    expr ol  = cat[["-O", o]]?;
+    if[script::status[[sigil, ol[..], "-e", "main", p[..], "-o", asm[..]]]? != 0] {
+        return Ok[0 - 1];
+    };
+    expr obj = cat[[exe[..], ".o"]]?;
+    if[script::status[["gcc", "-c", asm[..], "-o", obj[..]]]? != 0 || script::status[["build/sigld", obj[..], "-o", exe[..]]]? != 0] {
+        return Ok[0 - 1];
+    };
+    mut c = cmd::new[];
+    c.args_from[["timeout", "10", exe[..]]];
+    c.stdout["/dev/null"];
+    expr code = c.status[]?;
+    if[code == 124] {
+        return Ok[0 - 1];
+    };
+    return Ok[code];
+}
+
+func bad[lines: str, sigil: str, work: str] return[bool!_] {
+    expr a = res[lines, "0", sigil, work]?;
+    expr b = res[lines, "2", sigil, work]?;
+    return Ok[a >= 0 && b >= 0 && a != b];
+}
+
+expr src   = script::arg[0];
+expr sigil = script::arg[1];
+expr work  = script::arg[2];
+cmd::set_echo[false];
+expr t0        = script::read[src]?;
+mut lines = cat[[t0[..], "\n"]]?;
+if[!bad[lines[..], sigil, work]?] {
+    io::eprint[["sigil_shrink: the input does not mismatch\n"]];
+    return 1;
+};
+
+// the end of the first function: its "}" line
+mut fend = 0;
+limit[!strings::equal[line_at[lines[..], fend], "}"]][fend += 1] {};
+mut changed = true;
+limit[changed] {
+    set changed = false;
+    mut i  = fend - 1;
+    limit[i > 1][i -= 1] {
+        expr l = line_at[lines[..], i];
+        if[strings::starts_with[l, "@"] || strings::starts_with[l, "\tret"] || strings::starts_with[l, "\tjnz"] || strings::starts_with[l, "\tjmp"] || strings::starts_with[l, "\t%p"]] {
+            continue;
+        };
+        expr t = without[lines[..], i]?;
+        if[bad[t[..], sigil, work]?] {
+            set lines = t;
+            set fend -= 1;
+            set changed = true;
+        };
+    };
+};
+
+over[k = 0 to fend] {
+    io::print[line_at[lines[..], k], "\n"];
+};
+
+expr r0 = res[lines[..], "0", sigil, work]?;
+expr r2 = res[lines[..], "2", sigil, work]?;
+io::print[f"O0 {r0} O2 {r2}\n"];

@@ -1,0 +1,11 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/fe-term.sigs — sigma/lib/term: the integration suite and the PTY harness
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+task::sigc_test["tests/integration/term", ""]?;
+task::harness["term"]?;

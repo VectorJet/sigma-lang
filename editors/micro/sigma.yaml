@@ -1,0 +1,47 @@
+# Sigma for micro: copy to ~/.config/micro/syntax/sigma.yaml.
+# Highlighting follows editors/vscode/syntaxes/sigma.tmLanguage.json.
+filetype: sigma
+
+detect:
+    filename: "\\.(sig|sigs|sigma)$"
+    header: "^#!.*sigc"
+
+rules:
+    - identifier: "\\b[a-z_][A-Za-z0-9_]*\\s*\\["
+    - type: "\\b[A-Z][A-Za-z0-9_]*\\b"
+    - constant: "\\b[A-Z][A-Z0-9_]+\\b"
+    - preproc: "@[A-Za-z_][A-Za-z0-9_]*"
+    - preproc: "^#!.*"
+    - statement: "\\b(if|elif|else|match|limit|return|break|continue|guard|halt|over|use|until|in|to|where|as|from|step|reverse)\\b"
+    - statement: "\\b(caps|constraint|defaults|defer|derive|env|errdefer|interface|internc|inv|invariant|link|on|onerror|packed|post|pre|pred|predicate|section|should_fail|skip|swap|syntax|take|targets|test|timeline|timeout|wrt|zork|sizeof)\\b"
+    - type.keyword: "\\b(func|op|store|union|errset|type|effect|closure|complex|matrix|tensor|foreign|expr|mut|set|const)\\b"
+    - type.keyword: "\\b(export|public|private|internal|pure|readonly|isolated|noescape|inout|own|unsafe|comptime|mode)\\b"
+    - symbol.operator: "\\b(addr|deref|and|or|nor|xor|not)\\b"
+    - type: "\\b(int|u1|float|byte|bit|bool|char|str|cstr|ptr|rawptr|voidptr|slice|rawslice|array|tuple|void|any|num|word|logical|container|callable|aggregate|structype|optype|variable|sym|usize|isize|[iuf](8|16|32|64|128))\\b"
+    - constant.bool: "\\b(true|false)\\b"
+    - constant: "\\b(null|infty)\\b"
+    - constant.number: "\\b(0[xX][0-9A-Fa-f_]+|0[oO][0-7_]+|0[bB][01_]+|[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9_]+)?)\\b"
+    - symbol.operator: "<<\\||>>\\||\\+\\+|[-+*]%|[-+*]\\||\\*\\*|<<|>>|==|!=|<=|>=|&&|\\|\\||=>|->|::|\\.\\.|\\^\\^|[-+*/%&|^~!?=<>]"
+    - symbol.brackets: "[][{}()]"
+    - constant.string:
+        start: "[rcf]?\"\"\""
+        end: "\"\"\""
+        rules:
+            - constant.specialChar: "\\\\(x[0-9A-Fa-f]{2}|[ntr0\\\\\"'])"
+    - constant.string:
+        start: "[rcf]?\""
+        end: "\""
+        skip: "\\\\."
+        rules:
+            - constant.specialChar: "\\\\(x[0-9A-Fa-f]{2}|[ntr0\\\\\"'])"
+    - constant.string: "b?'(\\\\.|[^'\\\\])'"
+    - comment:
+        start: "//"
+        end: "$"
+        rules:
+            - todo: "(TODO|FIXME|XXX|NOTE):?"
+    - comment:
+        start: "/\\*"
+        end: "\\*/"
+        rules:
+            - todo: "(TODO|FIXME|XXX|NOTE):?"

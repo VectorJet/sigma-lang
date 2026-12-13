@@ -1,0 +1,13 @@
+# Symbols sigc/semantic.sig exports (build.sh localizes every other global).
+semantic_run
+sem_error_flag
+g_zork_line
+g_zork_col
+g_zork_name1
+g_zork_name2
+g_zork_type1
+g_zork_type2
+g_zork_count1
+g_zork_count2
+g_zork_node
+g_zork_scope

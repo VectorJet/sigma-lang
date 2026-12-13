@@ -1,0 +1,72 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/asdiff.sigs — the safety net for assembler changes:
+ * a sample of the
+ * cached sigIL (.sigma-cache/std/mod/<arch>/ and the tool runners
+ * .runner.sigil under .sigma-cache/tool/) goes through a baseline sigil and
+ * build/sigil, at -O0/-O1/-O2, with and without -g, the way a unit compile
+ * runs it (-t <arch> [-O] [-g] --object -o x.o), and the objects, exit codes
+ * and stderr must be byte-identical.
+ *
+ * The baseline is build/asdiff/sigil.base, copied from build/sigil when it is
+ * missing (ASDIFF_REBASE=1 copies it again): take it on the unchanged tree.
+ * ASDIFF_ARCHS (default "amd64 arm64 rv64 arm32"), ASDIFF_STEP (every Nth
+ * file, default 200: ~25 s; 20 for a full proof), ASDIFF_OPTS (default "-O0 -O2"), ASDIFF_JOBS
+ * (default 2), ASDIFF_RUNNERS=1 adds the tool runners (serially: they are
+ * big). arm32 has no cache (sigc stops at sigIL for it): sigil's own test
+ * files stand in. An arch with no cached sigIL is skipped; a compile the
+ * OOM killer stopped (exit 137) is listed, not counted as a difference.
+ */
+caps[fs, proc, env];
+use[std::script];
+
+script::set_echo[false];
+
+script::run[["mkdir", "-p", "build/asdiff"]]?;
+script::run[[
+    "sh",
+    "-c",
+    r"""set -u; d=build/asdiff; base=$d/sigil.base; new=build/sigil
+if [ ! -x "$base" ] || [ "${ASDIFF_REBASE:-0}" = 1 ]; then cp $new $base; echo "baseline: copied $new"; fi
+step=${ASDIFF_STEP:-200}; opts=${ASDIFF_OPTS:--O0 -O2}; jobs=${ASDIFF_JOBS:-2}
+rm -f $d/diffs $d/oom; rm -rf $d/w.*; : > $d/list; : > $d/runners
+for a in ${ASDIFF_ARCHS:-amd64 arm64 rv64 arm32}; do
+  t=$a; [ $a = amd64 ] && t=amd64_sysv
+  fs=$(find .sigma-cache/std/mod/$a -maxdepth 1 -name '*.sigil' 2>/dev/null | sort | awk -v s=$step 'NR % s == 1')
+  # arm32: sigc stops at sigIL there, so nothing is cached; sigil's own tests
+  [ -z "$fs" ] && [ $a = arm32 ] && fs=$( { find sigma/sigil/test -name '*.ssa'; find tests/sigil -name '*.sigil'; } | sort | awk -v s=$((step / 40 + 1)) 'NR % s == 1')
+  [ -z "$fs" ] && { echo "SKIP $a: no cached sigIL"; continue; }
+  for f in $fs; do for o in $opts; do for g in '' -g; do echo "$t $o $g|$f"; done; done; done >> $d/list
+done
+# the tool runners (19 MB of sigIL) only on request, one compile at a time
+if [ "${ASDIFF_RUNNERS:-0}" = 1 ]; then
+  for f in $(find .sigma-cache/tool -name '*.runner.sigil' | sort); do
+    for o in $opts; do for g in '' -g; do echo "arm64 $o $g|$f"; done; done
+  done > $d/runners
+fi
+n=$(cat $d/list $d/runners | wc -l); echo "comparing $n compiles"
+export base new d
+one='fl=${1%%|*}; f=${1#*|}; set -- $fl; t=$1; o=$2; g=${3:-}
+  w=$(mktemp -d $d/w.XXXXXX)
+  $base -t $t $o $g --object -o $w/a.o $f 2>$w/a.err; ra=$?
+  $new  -t $t $o $g --object -o $w/b.o $f 2>$w/b.err; rb=$?
+  if [ $ra = 137 ] || [ $rb = 137 ]; then echo "OOM (not compared): -t $t $o $g $f" >> $d/oom; rm -rf $w; exit 0; fi
+  bad=
+  [ $ra = $rb ] || bad="exit $ra vs $rb"
+  # a failing compile names its repro file (pid) and its own -o: not compared
+  for x in a b; do
+    grep -o "/tmp/sigil-repro-[0-9]*[.]sigil" $w/$x.err | xargs -r rm -f
+    sed "s|sigil-repro-[0-9]*|sigil-repro-N|g; s|$w/$x[.]o|OUT|g; s|$base |SIGIL |g; s|$new |SIGIL |g; s|^sigil[.]base:|sigil:|" $w/$x.err > $w/$x.norm
+  done
+  cmp -s $w/a.norm $w/b.norm || bad="$bad stderr"
+  if [ -f $w/a.o ] || [ -f $w/b.o ]; then cmp -s $w/a.o $w/b.o || bad="$bad object"; fi
+  [ -n "$bad" ] && echo "DIFF ($bad): -t $t $o $g $f" >> $d/diffs
+  rm -rf $w; exit 0'
+tr '\n' '\0' < $d/list | xargs -0 -P "$jobs" -n 1 sh -c "$one" asdiff
+tr '\n' '\0' < $d/runners | xargs -0 -r -P 1 -n 1 sh -c "$one" asdiff
+[ -f $d/oom ] && { cat $d/oom; echo "NOTE $(wc -l < $d/oom) compiles OOM-killed, not compared (lower ASDIFF_JOBS)"; }
+nd=0; [ -f $d/diffs ] && nd=$(wc -l < $d/diffs)
+if [ $nd != 0 ]; then head -20 $d/diffs; echo "FAIL $nd of $n compiles differ (all in $d/diffs)"; exit 1; fi
+echo "PASS $n compiles byte-identical to the baseline"
+""",
+]]?;

@@ -1,0 +1,6 @@
+// caps[...] names only known capabilities.
+// expect-error: S117
+caps[fs, internet];
+use[std::io];
+
+io::print["x\n"];

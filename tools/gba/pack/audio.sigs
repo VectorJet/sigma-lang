@@ -1,0 +1,788 @@
+/*
+ * tools/gba/pack/audio.sigs — [[music]] (a ProTracker module for
+ * gba::music), [[soundbank]] (samples for gba::sfx), [[audio]] (one sound
+ * for the direct sound channels, PCM or ADPCM, from memory or streamed) and
+ * [[data]] (a file as it is).
+ */
+use[std::script];
+use[std::core::strings];
+use[std::encoding::document];
+use[std::collections::text];
+use[std::collections::vector];
+use[std::alloc::heap];
+use[tools::gba::pack::core];
+use[tools::gba::pack::gfx];
+use[tools::gba::pack::ctx];
+use[tools::gba::pack::json];
+use[tools::gba::pack::sound];
+
+const TICKS_PER_SECOND: i64 = 60;
+
+// streamed rates (one video frame holds a whole number of samples) and
+// samples per frame
+const STREAM_RATES: array[i64, 20] = [
+    5734,
+    96,
+    10512,
+    176,
+    13379,
+    224,
+    18157,
+    304,
+    21024,
+    352,
+    26758,
+    448,
+    31536,
+    528,
+    36314,
+    608,
+    40137,
+    672,
+    42048,
+    704,
+];
+
+// a sound bank sample
+store Smp {
+    mut name:    str;
+    mut pcm8:    vector::vector[i64];
+    mut pcm16:   vector::vector[i64];
+    mut rate:    i64;
+    mut ls:      i64;
+    mut le:      i64;
+    mut vol:     i64;
+    mut base_hz: i64;
+    mut stream:  bool;
+    mut adpcm:   bool;
+    mut length:  i64;
+}
+
+store Sound {
+    mut r: ctx::Res;
+    // music
+    mut mod:    sound::Module;
+    mut song:   i64;
+    mut sblobs: vector::vector[i64];
+    // soundbank
+    mut samples: vector::vector[Smp];
+    mut table:   i64;
+    // audio
+    mut src_rate:  i64;
+    mut rate:      i64;
+    mut adpcm:     bool;
+    mut lp:        bool;
+    mut voice:     i64;
+    mut stream:    bool;
+    mut per_frame: i64;
+    mut nsamples:  i64;
+    mut pcm:       str;
+    mut data:      i64;
+    mut buf:       i64;
+    // data
+    mut raw:  str;
+    mut size: i64;
+}
+
+export func new[c: ctx::Ctx, idx: i64, kind: str, spec: i64, base_dir: str] return[Sound!_] {
+    return Ok[Sound[
+        r = ctx::res_new[c, idx, kind, spec, base_dir]?,
+        mod = sound::Module[
+            title = "",
+            channels = 4,
+            song_length = 1,
+            restart = 0,
+            orders = "",
+            npatterns = 0,
+            patterns = "",
+            samples = vector::vector_new[sound::Sample][heap::default_allocator[]],
+        ],
+        song = 0 - 1,
+        sblobs = core::ivec[],
+        samples = vector::vector_new[Smp][heap::default_allocator[]],
+        table = 0 - 1,
+        src_rate = 0,
+        rate = 0,
+        adpcm = false,
+        lp = false,
+        voice = 0,
+        stream = false,
+        per_frame = 0,
+        nsamples = 0,
+        pcm = "",
+        data = 0 - 1,
+        buf = 0,
+        raw = "",
+        size = 0,
+    ]];
+}
+
+func is_kind[s: Sound, k: str] return[bool] {
+    return core::eq[s.r.kind, k];
+}
+
+export func analyse[c: ctx::Ctx, s: Sound] return[i64!_] {
+    if[is_kind[s, "music"]] {
+        expr p    = ctx::path_of[c, s.r, "source"]?;
+        set s.mod = sound::mod_load[p[..]]?;
+        if[s.mod.channels > 8] {
+            core::fail[core::cat[[
+                "music ",
+                s.r.name,
+                ": ",
+                s.mod.channels,
+                " channels (the mixer has 8 voices)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        return Ok[0];
+    };
+    if[is_kind[s, "soundbank"]] {
+        return bank_analyse[c, s];
+    };
+    if[is_kind[s, "audio"]] {
+        return audio_analyse[c, s];
+    };
+    // data
+    expr p = ctx::path_of[c, s.r, "source"]?;
+    match script::read[p[..]] {
+        Ok[d] => { set s.raw = d; },
+        Err[e] => {
+            core::fail[core::cat[[
+                "cannot read ",
+                p[..],
+                ": [Errno 2] No such file or directory: ",
+                core::repr[p[..]]?[..],
+            ]]?[..]];
+            return Err[core::failed[]];
+        },
+    };
+    return Ok[0];
+}
+
+func clamp8[v: i64] return[i64] {
+    return core::imax[0 - 128, core::imin[127, v >> 8]];
+}
+
+func bank_analyse[c: ctx::Ctx, s: Sound] return[i64!_] {
+    expr d    = c.d;
+    expr spec = s.r.spec;
+    expr list = ctx::sget[d, spec, "sample"];
+    if[list < 0 || !ctx::truthy[d, list]] {
+        core::fail[core::cat[["soundbank ", s.r.name, " lists no [[soundbank.sample]]"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut e = d.first[list];
+    limit[e >= 0][e = d.next[e]] {
+        if[!ctx::has[d, e, "name"] || !ctx::has[d, e, "source"]] {
+            core::fail[core::cat[["soundbank ", s.r.name, ": every sample needs a name and a source"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr nm = core::ident[ctx::sstr[d, e, "name", ""]]?;
+        over[i = 0 until s.samples.count[]] {
+            if[core::eq[s.samples.get[i].name, nm[..]]] {
+                core::fail[core::cat[[
+                    "soundbank ",
+                    s.r.name,
+                    ": sample name ",
+                    core::repr[nm[..]]?[..],
+                    " used twice",
+                ]]?[..]];
+                return Err[core::failed[]];
+            };
+        };
+        expr src  = script::join[s.r.base_dir, ctx::sstr[d, e, "source", ""]]?;
+        expr wav  = sound::read_wav[src[..]]?;
+        expr rate = ctx::sint[d, e, "rate", core::imin[wav.rate, 22050]];
+        if[rate < 2000 || rate > 48000] {
+            core::fail[core::cat[["soundbank ", s.r.name, ": sample ", nm[..], ": rate must be 2000..48000"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr n0   = sound::out_count[wav.mono.count[], rate, wav.rate];
+        mut pcm16 = sound::resample_n[wav.mono, (wav.rate as f64) / (rate as f64), n0];
+        if[ctx::sbool[d, e, "normalize", false]] {
+            mut peak = 1;
+            over[i = 0 until pcm16.count[]] {
+                expr v   = pcm16.get[i];
+                set peak = core::imax[peak, core::imax[v, 0 - v]];
+            };
+            mut p2 = core::ivec[];
+            over[i = 0 until pcm16.count[]] {
+                p2.push[core::pdiv[pcm16.get[i] * 32767, peak]];
+            };
+            set pcm16 = p2;
+        };
+        mut pcm8 = core::ivec[];
+        over[i = 0 until pcm16.count[]] {
+            pcm8.push[clamp8[pcm16.get[i]]];
+        };
+        expr stream = ctx::sbool[d, e, "stream", false];
+        expr codec  = ctx::sstr[d, e, "codec", "pcm"];
+        if[!core::eq[codec, "pcm"] && !core::eq[codec, "adpcm"]] {
+            core::fail[core::cat[["soundbank ", s.r.name, ": sample ", nm[..], ": codec must be pcm or adpcm"]]?[..]];
+            return Err[core::failed[]];
+        };
+        expr adpcm = core::eq[codec, "adpcm"];
+        if[adpcm && !stream] {
+            core::fail[core::cat[[
+                "soundbank ",
+                s.r.name,
+                ": sample ",
+                nm[..],
+                ": ADPCM samples are streamed (stream = true): the mixer plays 8-bit PCM",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        if[stream && !adpcm] {
+            // the feeder copies whole words
+            limit[pcm8.count[] % 4 != 0] {
+                pcm8.push[0];
+            };
+        };
+        expr lv       = ctx::sget[d, e, "loop"];
+        mut ls        = 0;
+        mut le        = 0;
+        mut loop_list = false;
+        if[lv >= 0 && d.kind[lv] == 1 && d.as_bool[lv]] {
+            set le = pcm8.count[];
+        } elif[lv >= 0 && ctx::truthy[d, lv] && d.kind[lv] == 5] {
+            set loop_list = true;
+            set ls        = ctx::as_int[d, d.at[lv, 0]];
+            set le        = ctx::as_int[d, d.at[lv, 1]];
+            if[!(0 <= ls && ls < le && le <= pcm8.count[])] {
+                core::fail[core::cat[[
+                    "soundbank ",
+                    s.r.name,
+                    ": sample ",
+                    nm[..],
+                    ": loop ",
+                    ctx::repr_of[d, lv]?[..],
+                    " is outside the sample (",
+                    pcm8.count[],
+                    " samples)",
+                ]]?[..]];
+                return Err[core::failed[]];
+            };
+        } elif[lv >= 0 && ctx::truthy[d, lv]] {
+            // a truthy non-list: as Python, it is indexed (an int is not)
+            set loop_list = true;
+        };
+        expr vol     = ctx::sint[d, e, "volume", 255];
+        expr base_hz = ctx::sint[d, e, "base_hz", 440];
+        if[!(0 <= vol && vol <= 255 && 1 <= base_hz && base_hz <= 65535)] {
+            core::fail[core::cat[[
+                "soundbank ",
+                s.r.name,
+                ": sample ",
+                nm[..],
+                ": volume 0..255 and base_hz 1..65535",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        if[stream && loop_list] {
+            core::fail[core::cat[[
+                "soundbank ",
+                s.r.name,
+                ": sample ",
+                nm[..],
+                ": a streamed sample loops as a whole (loop = true)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        s.samples.push[Smp[
+            name = nm,
+            pcm8 = pcm8,
+            pcm16 = pcm16,
+            rate = rate,
+            ls = ls,
+            le = le,
+            vol = vol,
+            base_hz = base_hz,
+            stream = stream,
+            adpcm = adpcm,
+            length = 0,
+        ]];
+    };
+    return Ok[0];
+}
+
+func audio_analyse[c: ctx::Ctx, s: Sound] return[i64!_] {
+    expr d         = c.d;
+    expr spec      = s.r.spec;
+    expr path      = ctx::path_of[c, s.r, "source"]?;
+    expr wav       = sound::read_wav[path[..]]?;
+    set s.src_rate = wav.rate;
+    expr sv        = ctx::sget[d, spec, "stream"];
+    expr want      = sv >= 0 && ctx::truthy[d, sv];
+    mut dflt       = 16384;
+    if[want] {
+        set dflt = 18157;
+    };
+    set s.rate = ctx::sint[d, spec, "rate", dflt];
+    if[s.rate < 2000 || s.rate > 65536] {
+        core::fail[core::cat[["audio ", s.r.name, ": rate must be 2000..65536"]]?[..]];
+        return Err[core::failed[]];
+    };
+    expr codec = ctx::sstr[d, spec, "codec", "pcm"];
+    if[!core::eq[codec, "pcm"] && !core::eq[codec, "adpcm"]] {
+        core::fail[core::cat[["audio ", s.r.name, ": codec must be pcm or adpcm"]]?[..]];
+        return Err[core::failed[]];
+    };
+    set s.adpcm = core::eq[codec, "adpcm"];
+    set s.lp    = ctx::sbool[d, spec, "loop", false];
+    set s.voice = ctx::sint[d, spec, "voice", 0];
+    if[s.voice != 0 && s.voice != 1] {
+        core::fail[core::cat[["audio ", s.r.name, ": voice must be 0 or 1 (the two direct sound channels)"]]?[..]];
+        return Err[core::failed[]];
+    };
+    mut out_n = sound::out_count[wav.mono.count[], s.rate, wav.rate];
+    // a sound the 16-bit sample counter cannot track (65535 samples) is streamed from ROM instead
+    set s.stream = out_n > 65535;
+    if[sv >= 0] {
+        set s.stream = want;
+    };
+    set s.per_frame = 0;
+    if[s.stream] {
+        mut near = STREAM_RATES[0];
+        over[i = 1 until 10] {
+            expr r = STREAM_RATES[i * 2];
+            if[core::imax[r - s.rate, s.rate - r] < core::imax[near - s.rate, s.rate - near]] {
+                set near = r;
+            };
+        };
+        if[(core::imax[near - s.rate, s.rate - near] as f64) > (near as f64) * 0.02] {
+            core::fail[core::cat[[
+                "audio ",
+                s.r.name,
+                ": streamed sounds play at a rate where a video frame holds whole samples: ",
+                "5734, 10512, 13379, 18157, 21024, 26758, 31536, 36314, 40137, 42048 (rate = ",
+                s.rate,
+                " is not one of them)",
+            ]]?[..]];
+            return Err[core::failed[]];
+        };
+        if[near != s.rate] {
+            ctx::warn[
+                c,
+                core::cat[["audio ", s.r.name, ": rate ", s.rate, " snapped to ", near, " for streaming"]]?[..],
+            ]?;
+        };
+        set s.rate = near;
+        over[i = 0 until 10] {
+            if[STREAM_RATES[i * 2] == near] {
+                set s.per_frame = STREAM_RATES[i * 2 + 1];
+            };
+        };
+        set out_n = sound::out_count[wav.mono.count[], s.rate, wav.rate];
+    };
+    expr out       = sound::resample_n[wav.mono, (wav.rate as f64) / (s.rate as f64), out_n];
+    set s.nsamples = out.count[];
+    if[s.adpcm] {
+        set s.pcm = sound::adpcm_encode[out]?;
+        return Ok[0];
+    };
+    mut data = core::ivec[];
+    over[i = 0 until out.count[]] {
+        data.push[clamp8[out.get[i]]];
+    };
+    if[s.stream] {
+        // whole frames (a loop includes the silence)
+        limit[data.count[] % s.per_frame != 0] {
+            data.push[0];
+        };
+        set s.nsamples = data.count[];
+    } else {
+        limit[data.count[] % 4 != 0 || data.count[] < 8] {
+            data.push[0];
+        };
+        if[!s.lp] {
+            // silence past the end until the timer notices
+            over[i = 0 until 512] {
+                data.push[0];
+            };
+        };
+    };
+    mut b = core::builder[];
+    over[i = 0 until data.count[]] {
+        core::put8[b, data.get[i]]?;
+    };
+    set s.pcm = b.to_owned[]?;
+    return Ok[0];
+}
+
+export func build[c: ctx::Ctx, s: Sound] return[i64!_] {
+    mut bl = core::ivec[];
+    if[is_kind[s, "music"]] {
+        expr m = s.mod;
+        over[i = 0 until m.samples.count[]] {
+            expr sm = m.samples.get[i];
+            mut b   = core::builder[];
+            b.append[sm.data]?;
+            limit[b.count[] % 4 != 0] {
+                core::put8[b, 0]?;
+            };
+            if[b.count[] == 0] {
+                core::zeros[b, 4]?;
+            };
+            expr label = core::cat[[s.r.name, "_s", s.sblobs.count[]]]?;
+            s.sblobs.push[ctx::res_blob_mode[c, s.r, label[..], b.as_str[], "none"]?];
+        };
+        expr size  = 48 + 128 + 31 * 20 + core::slen[m.patterns];
+        set s.song = ctx::late_blob[c, s.r.idx, core::cat[[s.r.name, "_song"]]?[..], size, ctx::LATE_SONG]?;
+        bl.push[s.song];
+        over[i = 0 until s.sblobs.count[]] {
+            bl.push[s.sblobs.get[i]];
+        };
+        set s.r.blobs = bl;
+        return Ok[0];
+    };
+    if[is_kind[s, "soundbank"]] {
+        mut data_blobs = core::ivec[];
+        mut any_adpcm  = false;
+        over[i = 0 until s.samples.count[]] {
+            mut sm = s.samples.get[i];
+            mut b  = core::builder[];
+            if[sm.adpcm] {
+                set any_adpcm = true;
+                b.append[sound::adpcm_encode[sm.pcm16]?[..]]?;
+                set sm.length = sm.pcm16.count[];
+            } else {
+                over[k = 0 until sm.pcm8.count[]] {
+                    core::put8[b, sm.pcm8.get[k]]?;
+                };
+                limit[b.count[] % 4 != 0] {
+                    core::put8[b, 0]?;
+                };
+                set sm.length = sm.pcm8.count[];
+            };
+            s.samples.put[i, sm];
+            expr label = core::cat[[s.r.name, "_", sm.name]]?;
+            data_blobs.push[ctx::res_blob_mode[c, s.r, label[..], b.as_str[], "none"]?];
+        };
+        if[any_adpcm] {
+            ctx::need_adpcm_steps[c]?;
+        };
+        set s.sblobs = data_blobs;
+        set s.table = ctx::late_blob[
+            c,
+            s.r.idx,
+            core::cat[[s.r.name, "_table"]]?[..],
+            8 + 24 * s.samples.count[],
+            ctx::LATE_BANK,
+        ]?;
+        bl.push[s.table];
+        over[i = 0 until data_blobs.count[]] {
+            bl.push[data_blobs.get[i]];
+        };
+        set s.r.blobs = bl;
+        return Ok[0];
+    };
+    if[is_kind[s, "audio"]] {
+        set s.data = ctx::res_blob_mode[c, s.r, core::cat[[s.r.name, "_pcm"]]?[..], s.pcm, "none"]?;
+        bl.push[s.data];
+        set s.r.blobs = bl;
+        if[s.adpcm && s.stream] {
+            ctx::need_adpcm_steps[c]?;
+        } elif[s.adpcm] {
+            expr owner = core::cat[[s.r.name, " samples"]]?;
+            set s.buf  = c.ewram_start + c.ewram.alloc[(s.nsamples + 3) / 4 + 1, owner[..], 1, 0, 0, 0, 0]? * 4;
+            ctx::need_adpcm_steps[c]?;
+        };
+        return Ok[0];
+    };
+    // data
+    set s.size = core::slen[s.raw];
+    mut b      = core::builder[];
+    b.append[s.raw]?;
+    limit[b.count[] % 4 != 0] {
+        core::put8[b, 0]?;
+    };
+    set s.data = ctx::res_blob[c, s.r, s.r.name, b.as_str[]]?;
+    bl.push[s.data];
+    set s.r.blobs = bl;
+    return Ok[0];
+}
+
+// a late blob (a song, a bank's table), once the offsets are known
+export func fill[c: ctx::Ctx, s: Sound] return[own str!_] {
+    if[is_kind[s, "music"]] {
+        expr m    = s.mod;
+        expr base = c.blobs.get[s.song].off;
+        mut head  = core::ivec[];
+        head.push[m.channels];
+        head.push[31];
+        head.push[m.song_length];
+        head.push[m.restart];
+        head.push[6];
+        head.push[125];
+        head.push[m.npatterns];
+        head.push[64];
+        head.push[base + 48];
+        head.push[base + 48 + 128 + 31 * 20];
+        head.push[base + 48 + 128];
+        head.push[0];
+        mut table = core::ivec[];
+        over[i = 0 until m.samples.count[]] {
+            expr sm = m.samples.get[i];
+            table.push[c.blobs.get[s.sblobs.get[i]].off];
+            table.push[core::slen[sm.data]];
+            table.push[sm.loop_start];
+            table.push[sm.loop_end];
+            table.push[sm.volume | (sm.finetune << 8)];
+        };
+        mut b = core::builder[];
+        b.append[gfx::pack_u32[head]?[..]]?;
+        b.append[m.orders]?;
+        core::zeros[b, 128 - core::slen[m.orders]]?;
+        b.append[gfx::pack_u32[table]?[..]]?;
+        b.append[m.patterns]?;
+        return b.to_owned[];
+    };
+    // a sound bank's table
+    mut w = core::ivec[];
+    w.push[s.samples.count[]];
+    if[c.adpcm_steps >= 0] {
+        w.push[c.blobs.get[c.adpcm_steps].off];
+    } else {
+        w.push[0];
+    };
+    over[i = 0 until s.samples.count[]] {
+        expr sm   = s.samples.get[i];
+        mut flags = 0;
+        if[sm.stream] {
+            set flags = flags | 1;
+        };
+        if[sm.adpcm] {
+            set flags = flags | 2;
+        };
+        w.push[c.blobs.get[s.sblobs.get[i]].off];
+        w.push[sm.length];
+        w.push[sm.ls];
+        w.push[sm.le];
+        w.push[sm.rate];
+        w.push[sm.vol | (flags << 8) | (sm.base_hz << 16)];
+    };
+    return gfx::pack_u32[w];
+}
+
+func tf[b: bool] return[str] {
+    if[b] {
+        return "true";
+    };
+    return "false";
+}
+
+export func sigma[c: ctx::Ctx, s: Sound, L: text::builder] return[i64!_] {
+    expr N = s.r.big;
+    expr n = s.r.name;
+    if[is_kind[s, "music"]] {
+        expr m    = s.mod;
+        mut title = core::builder[];
+        over[i = 0 until core::slen[m.title]] {
+            if[m.title[i] == 34] {
+                title.append["'"]?;
+            } else {
+                title.append[core::byte_str[m.title[i] as i64]]?;
+            };
+        };
+        mut used = 0;
+        over[i = 0 until m.samples.count[]] {
+            if[core::slen[m.samples.get[i].data] > 0] {
+                set used += 1;
+            };
+        };
+        core::line[
+            L,
+            [f"// music {n}: \"{title.as_str[]}\", {m.channels} channels, {m.song_length} orders, {m.npatterns} patterns, {used} samples"],
+        ]?;
+        core::line[L, [f"const {N}_SONG: u32 = {c.blobs.get[s.song].off};      // for music::play"]]?;
+        core::line[L, [f"const {N}_CHANNELS: u32 = {m.channels};"]]?;
+        core::line[L, [""]]?;
+        return Ok[0];
+    };
+    if[is_kind[s, "soundbank"]] {
+        core::line[
+            L,
+            [f"// sound bank {n}: {s.samples.count[]} samples (blob offset of the table below; sample numbers for gba::sfx)"],
+        ]?;
+        core::line[L, [f"const {N}_BANK: u32 = {c.blobs.get[s.table].off};"]]?;
+        over[i = 0 until s.samples.count[]] {
+            expr sm  = s.samples.get[i];
+            expr up  = core::upper[sm.name]?;
+            mut tail = core::builder[];
+            if[sm.le != 0] {
+                tail.append[", loops"]?;
+            };
+            if[sm.stream] {
+                tail.append[", streamed "]?;
+                if[sm.adpcm] {
+                    tail.append["adpcm"]?;
+                } else {
+                    tail.append["pcm"]?;
+                };
+            };
+            core::line[
+                L,
+                [f"const {N}_{up[..]}: u32 = {i};      // {sm.length} samples at {sm.rate} Hz{tail.as_str[]}"],
+            ]?;
+        };
+        core::line[L, [""]]?;
+        return Ok[0];
+    };
+    if[is_kind[s, "data"]] {
+        expr b = c.blobs.get[s.data];
+        core::line[L, [f"// data {n}: {s.size} bytes"]]?;
+        core::line[L, [f"const {N}_OFFSET: u32 = {b.off};"]]?;
+        core::line[L, [f"const {N}_SIZE: u32 = {s.size};"]]?;
+        core::line[L, [f"const {N}_METHOD: u32 = {b.method};"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// put the data at `dst` (word aligned, RAM or VRAM)"]]?;
+        core::line[L, [f"func {n}_load[dst: u32] {{"]]?;
+        core::line[L, [f"    packed::unpack[{b.off}, {b.method}, {core::slen[b.raw]}, dst];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        return Ok[0];
+    };
+    expr ticks = core::pyround[((s.nsamples * TICKS_PER_SECOND) as f64) / (s.rate as f64)];
+    mut what   = "signed 8-bit PCM";
+    if[s.adpcm] {
+        set what = "4-bit ADPCM";
+    };
+    mut how = core::builder[];
+    if[s.stream] {
+        how.append["streamed from ROM, "]?;
+    };
+    if[s.lp] {
+        how.append["looping"]?;
+    } else {
+        how.append["plays once"]?;
+    };
+    core::line[
+        L,
+        [f"// audio {n}: {s.nsamples} samples at {s.rate} Hz, {what}, {how.as_str[]} (about {ticks} ticks)"],
+    ]?;
+    core::line[L, [f"const {N}_RATE: u32 = {s.rate};"]]?;
+    core::line[L, [f"const {N}_SAMPLES: u32 = {s.nsamples};"]]?;
+    core::line[L, [f"const {N}_TICKS: u32 = {ticks};      // length in 1/60 s"]]?;
+    core::line[L, [f"const {N}_OFFSET: u32 = {c.blobs.get[s.data].off};"]]?;
+    core::line[L, [""]]?;
+    mut restarts = "";
+    if[s.lp] {
+        set restarts = " and restarts it";
+    };
+    if[s.stream] {
+        mut codec = 0;
+        mut steps = "0";
+        if[s.adpcm] {
+            set codec = 1;
+            set steps = "ADPCM_STEPS";
+        };
+        core::line[L, [f"const {N}_PER_FRAME: u32 = {s.per_frame};     // samples per video frame at this rate"]]?;
+        core::line[L, [f"const {N}_CODEC: u32 = {codec};         // 0 PCM, 1 ADPCM"]]?;
+        core::line[L, [""]]?;
+        core::line[L, ["// nothing to prepare: the data is decoded from ROM while it plays"]]?;
+        core::line[L, [f"func {n}_load[] {{"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[
+            L,
+            [f"// start streaming on voice {s.voice}; every frame call stream::vblank[] right after the vertical blank and then"],
+        ]?;
+        core::line[L, ["// stream::update[] (or stream::frame[] for both)"]]?;
+        core::line[L, [f"func {n}_play[] {{"]]?;
+        core::line[
+            L,
+            [f"    stream::start[{s.voice}, {N}_OFFSET, {N}_SAMPLES, {N}_PER_FRAME, {N}_CODEC, {tf[s.lp]}, {steps}];"],
+        ]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } elif[s.adpcm] {
+        core::line[L, [f"const {N}_BUFFER: u32 = {s.buf};   // EWRAM: the decoded samples"]]?;
+        core::line[L, [""]]?;
+        core::line[L, [f"// decode the sound into {N}_BUFFER (call once, before {n}_play[])"]]?;
+        core::line[L, [f"func {n}_load[] {{"]]?;
+        core::line[L, ["    packed::adpcm_start[];"]]?;
+        core::line[L, [f"    packed::adpcm_run[ADPCM_STEPS, {N}_OFFSET, {N}_BUFFER, {N}_SAMPLES];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[
+            L,
+            [f"// start the sound; call sound::pcm_update[] once per frame (it stops the sound at its end{restarts})"],
+        ]?;
+        core::line[L, [f"func {n}_play[] {{"]]?;
+        core::line[L, [f"    sound::pcm_play_n[{N}_BUFFER, {N}_RATE, {N}_SAMPLES, {tf[s.lp]}];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    } else {
+        core::line[L, ["// nothing to prepare: the samples play straight from ROM"]]?;
+        core::line[L, [f"func {n}_load[] {{"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+        core::line[
+            L,
+            [f"// start the sound; call sound::pcm_update[] once per frame (it stops the sound at its end{restarts})"],
+        ]?;
+        core::line[L, [f"func {n}_play[] {{"]]?;
+        core::line[L, [f"    sound::pcm_play_n[packed::blob[] + {N}_OFFSET, {N}_RATE, {N}_SAMPLES, {tf[s.lp]}];"]]?;
+        core::line[L, ["}"]]?;
+        core::line[L, [""]]?;
+    };
+    return Ok[0];
+}
+
+export func info[c: ctx::Ctx, s: Sound, d: document::document, o: i64] return[i64!_] {
+    if[is_kind[s, "music"]] {
+        expr m   = s.mod;
+        mut used = 0;
+        over[i = 0 until m.samples.count[]] {
+            if[core::slen[m.samples.get[i].data] > 0] {
+                set used += 1;
+            };
+        };
+        json::put_str[d, o, "title", m.title]?;
+        json::put_int[d, o, "channels", m.channels]?;
+        json::put_int[d, o, "orders", m.song_length]?;
+        json::put_int[d, o, "patterns", m.npatterns]?;
+        json::put_int[d, o, "samples", used]?;
+        return Ok[0];
+    };
+    if[is_kind[s, "soundbank"]] {
+        expr ss = json::put_obj[d, o, "samples"]?;
+        over[i = 0 until s.samples.count[]] {
+            expr sm = s.samples.get[i];
+            expr x  = json::put_obj[d, ss, sm.name]?;
+            json::put_int[d, x, "length", sm.length]?;
+            json::put_int[d, x, "rate", sm.rate]?;
+            mut lp = core::ivec[];
+            lp.push[sm.ls];
+            lp.push[sm.le];
+            json::put_ints[d, x, "loop", lp]?;
+            json::put_int[d, x, "volume", sm.vol]?;
+            json::put_int[d, x, "base_hz", sm.base_hz]?;
+            json::put_bool[d, x, "stream", sm.stream]?;
+            if[sm.adpcm] {
+                json::put_str[d, x, "codec", "adpcm"]?;
+            } else {
+                json::put_str[d, x, "codec", "pcm"]?;
+            };
+        };
+        return Ok[0];
+    };
+    if[is_kind[s, "data"]] {
+        json::put_int[d, o, "bytes", s.size]?;
+        return Ok[0];
+    };
+    json::put_int[d, o, "rate", s.rate]?;
+    json::put_int[d, o, "source_rate", s.src_rate]?;
+    json::put_int[d, o, "samples", s.nsamples]?;
+    if[s.adpcm] {
+        json::put_str[d, o, "codec", "adpcm"]?;
+    } else {
+        json::put_str[d, o, "codec", "pcm"]?;
+    };
+    json::put_bool[d, o, "loop", s.lp]?;
+    json::put_bool[d, o, "stream", s.stream]?;
+    json::put_int[d, o, "per_frame", s.per_frame]?;
+    json::put_int[d, o, "voice", s.voice]?;
+    return Ok[0];
+}

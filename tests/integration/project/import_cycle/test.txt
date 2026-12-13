@@ -1,0 +1,10 @@
+sigc main.sig -o app
+run app host 15
+sigc main.sig -o app -v
+output sigc: ev hit
+output sigc: c hit
+sigc --whole main.sig -o app_whole
+run app_whole host 15
+sigc-fail D049 init-cycle.sig -o bad
+sigc-fail D049 --whole init-cycle.sig -o bad
+sigc-fail S047 const-cycle.sig -o bad

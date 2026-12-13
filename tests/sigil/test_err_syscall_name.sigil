@@ -1,0 +1,7 @@
+// Syscalls by name resolve per target (book 29.10): AArch64 and RISC-V
+// have no `open` (only `openat`), so naming it is C085 there.
+pub func i64 @main() {
+@entry:
+    %fd = syscall open, i64 0, i64 0
+    ret i64 0
+}

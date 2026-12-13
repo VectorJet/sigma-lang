@@ -1,0 +1,17 @@
+// Runtime checks: chk null / chk bounds must not trap on valid pointers.
+data @x = { i32 42 }
+
+pub func i32 @read(ptr(i32) %p) {
+@entry:
+    chk null %p
+    chk bounds %p, i32
+    %v = load i32, ptr(i32) %p
+    ret i32 %v
+}
+
+pub func i32 @main() {
+@entry:
+    %p = addr @x
+    %r = call i32 @read(ptr(i32) %p)
+    ret i32 %r
+}

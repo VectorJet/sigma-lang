@@ -1,0 +1,12 @@
+// chk align on a misaligned pointer must jump to __panic_align, which
+// prints "Misaligned access" to stderr and exits with code 8 (R008).
+// Target-agnostic: compiled with rt_<target>.sigil.
+data @x = { i64 42 }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @x
+    %q = add i64 %p, 1
+    chk align %q, i64 8
+    ret i64 0
+}

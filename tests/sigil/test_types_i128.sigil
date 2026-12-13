@@ -1,0 +1,27 @@
+// i128/u128 (book 28.1.1): 16-byte memory-resident values. The frontend
+// lexes/parses them and supports the memory paths — data emits .octa,
+// alloca gets a 16-byte slot, struct fields lay out at 16 bytes, offset
+// strides by the element size. Register-class operations are rejected
+// with a clear error until the backend grows 128-bit support.
+// a=42 (first i64 of the i128), c=65 (char at +16), f=90 (struct field)
+// -> exit 42+65+90 = 197.
+data @big = { i128 42, char 65, u128 7 }
+type @Pair = { i128, char };
+
+pub func i64 @main() {
+@entry:
+    %p = addr @big
+    %a = load i64, ptr(i64) %p
+    %p2 = offset ptr(i8) %p, i64 16
+    %p2_char = bitcast ptr(i8) %p2 to ptr(char)
+    %c = load char, ptr(char) %p2_char
+    %u = zext char %c to i64
+    %s = alloca @Pair
+    %f = field ptr(@Pair) %s, i64 1
+    store char 90, ptr(char) %f
+    %c2 = load char, ptr(char) %f
+    %w = zext char %c2 to i64
+    %sum = add i64 %a, %u
+    %tot = add i64 %sum, %w
+    ret i64 %tot
+}

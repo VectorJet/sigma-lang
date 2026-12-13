@@ -1,0 +1,10 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigma.sigs — the tree's own build.sig (book 24.3): the stdlib and examples/, per target
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+script::run[["build/sigc", "--build"]]?;

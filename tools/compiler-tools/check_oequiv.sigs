@@ -1,0 +1,155 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/check_oequiv.sigs — -O equivalence: every listed
+ * sigil fixture must exit with the same code at -O0, -O1 and -O2, on all
+ * three targets (SIGIL, default build/sigil; linked by sigld, run under
+ * qemu-user as the sigil gates do). Run from the repository root.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+use[std::process::cmd];
+use[tools::lib::sigil];
+
+// fixture name : expected exit (unused here: the levels must agree) [: rt]
+const FIXTURES: str = """test_arm64_main:42
+test_arm64_call:42
+test_arm64_add:42
+test_arm64_integer:42
+test_arm64_compare:1
+test_arm64_phi_jnz:42
+test_arm64_phi_swap:21
+test_arm64_regalloc_spill:78
+test_arm64_load_store:37
+test_arm64_const:36
+test_arm64_convert:158
+test_arm64_chk:42:rt
+test_arm64_data:30
+test_arm64_jmp:37
+test_arm64_jnz_true:42
+test_arm64_jnz_false:7
+test_arm64_store_load:42
+test_rv64_lui_addi:189
+test_types_char:131
+test_types_i128:197
+test_types_utf8:90
+test_ptr_void:42:rt
+test_arm64_chk_bounds_len:42:rt
+test_arm64_halt:10
+test_arm64_indirect_call:42
+""";
+
+func oe_cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+// argv (one per line) run with stdout to out; its exit code
+func run_to[argv: str, out: str] return[i64!_] {
+    mut c = script::cmd_of_lines[argv];
+    c.stdout[out];
+    c.stderr["/dev/null"];
+    return Ok[c.status[]?];
+}
+
+// the exit code of base (under qemu when it is not "")
+func run_exit[qemu: str, base: str] return[i64] {
+    mut c = cmd::new[];
+    if[strings::len[qemu] > 0] {
+        c.arg[qemu];
+    };
+    c.arg[base];
+    c.stdout["/dev/null"];
+    c.stderr["/dev/null"];
+    match c.status[] {
+        Ok[code] => { return code; },
+        Err[e] => { return 0 - 1; }, // a signal: compared as -1
+    };
+}
+
+mut sigil: str = script::env["SIGIL"];
+if[strings::len[sigil] == 0] {
+    set sigil = "build/sigil";
+};
+
+expr host      = script::output[["uname", "-m"]]?;
+expr native    = strings::starts_with[host[..], "x86_64"];
+mut mism  = 0;
+mut total = 0;
+expr fx        = FIXTURES;
+mut at    = 0;
+limit[at < strings::len[fx]] {
+    expr e    = script::line_end[fx, at];
+    expr line = fx[at until e] as str;
+    set at    = e + 1;
+    if[strings::len[line] == 0] {
+        continue;
+    };
+    expr c1 = strings::find_byte[line, 58];
+    if[c1 < 0] {
+        continue;
+    };
+    expr name = line[0 until c1] as str;
+    expr rt   = strings::ends_with[line, ":rt"];
+    expr src  = oe_cat[["tests/sigil/", name, ".sigil"]]?;
+    over[ti = 0 until 3] {
+        expr t             = ["amd64", "arm64", "rv64"][ti];
+        expr st            = ["amd64_sysv", "arm64", "rv64"][ti];
+        mut qemu: str = ["qemu-x86_64", "qemu-aarch64", "qemu-riscv64"][ti];
+        if[ti == 0 && native] {
+            set qemu = "";
+        };
+        expr base       = oe_cat[["build/oe_", name, "_", t]]?;
+        mut failed = false;
+        over[o = 0 until 3] {
+            expr ol       = ["0", "1", "2"][o];
+            expr asm      = oe_cat[[base[..], ".", ol, ".s"]]?;
+            mut argv = oe_cat[[sigil, "\n-O", ol, "\n-t\n", st, "\n"]]?;
+            if[rt] {
+                set argv = oe_cat[[argv[..], "runtime/arch/rt_", t, ".sigil\n"]]?;
+            };
+            set argv = oe_cat[[argv[..], src[..], "\n"]]?;
+            if[run_to[argv[..], asm[..]]? != 0] {
+                set failed = true;
+                break;
+            };
+            expr bin = oe_cat[[base[..], ".", ol]]?;
+            if[!oe_links[t, asm[..], bin[..]]] {
+                set failed = true;
+                break;
+            };
+        };
+        set total += 1;
+        if[failed] {
+            io::print[f"COMPILE FAIL {t} {src[..]}\n"];
+            set mism += 1;
+            continue;
+        };
+        expr b0 = oe_cat[[base[..], ".0"]]?;
+        expr b1 = oe_cat[[base[..], ".1"]]?;
+        expr b2 = oe_cat[[base[..], ".2"]]?;
+        expr g0 = run_exit[qemu, b0[..]];
+        expr g1 = run_exit[qemu, b1[..]];
+        expr g2 = run_exit[qemu, b2[..]];
+        if[g0 != g1 || g0 != g2] {
+            io::print[f"MISMATCH {t} {src[..]}: -O0={g0} -O1={g1} -O2={g2}\n"];
+            set mism += 1;
+        };
+    };
+};
+
+io::print[f"== -O equivalence: {total} compiles, {mism} mismatches\n"];
+if[mism > 0] {
+    return 1;
+};
+
+// asm linked into bin by sigld with the static C library
+func oe_links[t: str, asm: str, bin: str] return[bool] {
+    match sigil::link[t, [asm], bin, sigil::LIBC] {
+        Ok[_] => { return true; },
+        Err[e] => { return false; },
+    };
+    return false;
+}

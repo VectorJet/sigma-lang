@@ -1,0 +1,7 @@
+// S074: an unsigned value cannot be stored through ptr(i32).
+func void @main() {
+@entry:
+    %p = alloca i32
+    store u32 7, ptr(i32) %p
+    ret void
+}

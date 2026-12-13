@@ -1,0 +1,7 @@
+// @unsafe in a script needs the unsafe capability, which is not a default.
+// expect-error: S116
+use[std::io];
+
+@unsafe {
+    io::print["x\n"];
+};

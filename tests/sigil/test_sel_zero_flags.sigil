@@ -1,0 +1,26 @@
+// An i64 flag from cond ? 1 : 0 becomes a cmov; the zero it selects
+// must not be made with xor between the compare and the cmov (xor clobbers
+// the flags). flag(7) = 1, flag(3) = 0: main returns 10.
+func i64 @flag(i64 %x) {
+@entry:
+    %s = alloca i64
+    store i64 0, ptr(i64) %s
+    %c = ceq i64 %x, 7
+    jnz %c, @a, @b
+@a:
+    store i64 1, ptr(i64) %s
+    jmp @j
+@b:
+    jmp @j
+@j:
+    %v = load i64, ptr(i64) %s
+    ret i64 %v
+}
+pub func i64 @main() {
+@entry:
+    %r1 = call i64 @flag(i64 7)
+    %r2 = call i64 @flag(i64 3)
+    %r3 = mul i64 %r1, 10
+    %r = add i64 %r3, %r2
+    ret i64 %r
+}

@@ -1,0 +1,17 @@
+// Phase 2 ARM64 backend: unconditional jmp across three blocks written out
+// of execution order (@third appears in source before @second, which is
+// the block that actually jumps to it). This means naive source-order
+// fallthrough would land in the wrong block and produce a visibly wrong
+// answer instead of the correct one, so the test only passes if jmp
+// targets and block labels are both honored.
+func i32 @main() {
+@entry:
+    %a = copy i32 10
+    jmp @second
+@third:
+    %c = add i32 %b, 5
+    ret i32 %c
+@second:
+    %b = add i32 %a, 22
+    jmp @third
+}

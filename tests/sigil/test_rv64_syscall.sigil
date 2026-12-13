@@ -1,0 +1,11 @@
+// Syscall op (book 29.10): Linux RISC-V 64 write(64) via the sigIL
+// syscall instruction. Number in a7, args in a0..a5, result in a0. The
+// test program must print "Hi!" and exit with the byte count (3).
+data @msg = { b "Hi!" }
+
+pub func i64 @main() {
+@entry:
+    %p = addr @msg
+    %n = syscall i64 64, i64 1, ptr(i64) %p, i64 3
+    ret i64 %n
+}

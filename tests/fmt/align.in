@@ -1,0 +1,19 @@
+// alignment groups: =, store field types, trailing comments
+const SHORT: i64 = 1;
+const A_MUCH_LONGER_NAME: i64 = 2;
+
+const RESET: i64 = 3; // a blank line starts a new group
+store point {
+    x: i64;   // across
+    mut longer_name: i64;
+    y: f64;   // a field without a comment
+}
+func f[] {
+    expr x = 1;
+    expr longerName = 2;
+    g[x];
+    expr after = 3;
+    expr multi = g[
+        x];
+    expr next = 4;
+}

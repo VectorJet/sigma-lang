@@ -1,0 +1,11 @@
+build
+output app: program app (x86_64-linux-gnu, release)
+output app_rv: program out/app-rv (riscv64-linux-gnu, size)
+output app_arm: program app_arm (aarch64-linux-gnu, profile)
+run app amd64 0 36\n
+run out/app-rv rv64 0 36\n
+run app_arm arm64 0 36\n
+# one target and what it depends on
+build app_rv
+output app_rv: up to date
+no-output app_arm

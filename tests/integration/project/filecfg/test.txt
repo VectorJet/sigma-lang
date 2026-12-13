@@ -1,0 +1,21 @@
+# book 24.19: files[...] rules and @build[...] lines set one file's options
+build
+output app: program app
+run app host 45
+# a file's own @build that agrees with the rule is fine
+write hot/fast.sig @build[opt = O2]\nexport func spin[n: i64] return[i64] { return n; }\n
+build
+run app host 10
+# two sources that disagree: D052 naming both
+write hot/fast.sig @build[opt = O1]\nexport func spin[n: i64] return[i64] { return n; }\n
+build-fail D052
+output Conflicting per-file build setting 'opt': O2 (build.sig:6) and O1
+# an unknown setting
+write hot/fast.sig @build[speed = max]\nexport func spin[n: i64] return[i64] { return n; }\n
+build-fail D052
+output Unknown per-file build setting 'speed=max'
+output std::build defines opt = O0 | O1 | O2
+# files[...] needs a pattern and a setting
+write build.sig use[std::build::plan];\nfunc main[] { expr app = plan::target["app"]; app.compile["main.sig"]; app.files_at["hot/*.sig", plan::list[], 3]; plan::emit[]; }\n
+build-fail D043
+output needs a pattern and at least one setting

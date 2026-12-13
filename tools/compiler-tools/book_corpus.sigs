@@ -1,0 +1,218 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/book_corpus.sigs — the book's code samples as a
+ * frontend test corpus (book 32.4). Run from the repository root.
+ *
+ * Extracts every ```sigma block of the book (the .md files in docs/book/parts) into build/book/,
+ * then runs build/sigc on each in fragment mode and reports how many the
+ * frontend accepts, per chapter. This is the progress measure for "as much of
+ * the book as possible".
+ *
+ * The book elides code with `...`; the tool replaces a standalone `...` with
+ * the identifier `_elided_` so the surrounding code can still be checked. A
+ * block whose comments name a parse-phase code (P0xx / L0xx) documents an
+ * error and is expected to be rejected.
+ *
+ * Usage: book_corpus.sigs [--stage parse] [--frontend PATH] [--dir DIR]
+ *                         [--chapter N] [--show-failures]
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+use[std::alloc::heap];
+use[std::process::cmd];
+
+func slen[s: str] return[i64] {
+    return strings::len[s];
+}
+
+func cat[parts: noescape slice[str]] return[own str!_] {
+    return Ok[text::join[parts, ""]?];
+}
+
+func word_or_dot[c: u8] return[bool] {
+    return strings::is_alnum[c] || c == 95 || c == 46;
+}
+
+// every standalone "..." (no word character or '.' on either side) as _elided_
+func elide[t: str] return[own str!_] {
+    mut b = text::builder_new[heap::default_allocator[]];
+    mut i = 0;
+    expr n     = slen[t];
+    limit[i < n] {
+        if[i + 3 <= n && t[i] == 46 && t[i + 1] == 46 && t[i + 2] == 46
+            && (i == 0 || !word_or_dot[t[i - 1]]) && (i + 3 == n || !word_or_dot[t[i + 3]])] {
+            b.append["_elided_"]?;
+            set i += 3;
+            continue;
+        };
+        b.append[t[i until i + 1] as str]?;
+        set i += 1;
+    };
+    return Ok[b.to_owned[]?];
+}
+
+mut frontend: str = "build/sigc";
+mut outdir: str   = "build/book";
+mut chapter: str  = "";
+mut show          = false;
+mut ai            = 0;
+limit[ai < script::arg_count[]][ai += 1] {
+    expr a = script::arg[ai];
+    if[strings::equal[a, "--show-failures"]] {
+        set show = true;
+    } elif[strings::equal[a, "--frontend"]] {
+        set ai += 1;
+        set frontend = script::arg[ai];
+    } elif[strings::equal[a, "--dir"]] {
+        set ai += 1;
+        set outdir = script::arg[ai];
+    } elif[strings::equal[a, "--chapter"]] {
+        set ai += 1;
+        set chapter = script::arg[ai];
+    } elif[strings::equal[a, "--stage"]] {
+        set ai += 1;
+        if[!strings::equal[script::arg[ai], "parse"]] {
+            io::eprint[["book_corpus: --stage must be parse\n"]];
+            return 2;
+        };
+    } else {
+        io::eprint[[f"book_corpus: unknown argument {a}\n"]];
+        return 2;
+    };
+};
+script::run[["mkdir", "-p", outdir]]?;
+mut err_re = regex::compile["\\b([PL]0\\d\\d)\\b", 0]?;
+mut m      = regex::captures_new[];
+// part -> "total good"; the failures
+mut total_of = script::table_new[];
+mut good_of  = script::table_new[];
+mut fails    = text::builder_new[heap::default_allocator[]];
+mut nfail    = 0;
+mut out      = text::builder_new[heap::default_allocator[]];
+
+expr parts = script::glob["docs/book/parts/*.md"]?;
+expr ps    = parts[..];
+mut pp = 0;
+limit[pp < slen[ps]] {
+    expr pe   = script::line_end[ps, pp];
+    expr path = ps[pp until pe] as str;
+    set pp    = pe + 1;
+    expr base = script::basename[path];
+    expr part = base[0 until slen[base] - 3] as str;
+    expr src  = script::read[path]?;
+    expr s    = src[..];
+    mut inside = false;
+    mut buf    = text::builder_new[heap::default_allocator[]];
+    mut start  = 0;
+    mut n      = 0;
+    mut ln     = 1;
+    mut at     = 0;
+    limit[at < slen[s]][ln += 1] {
+        expr e    = script::line_end[s, at];
+        expr line = s[at until e] as str;
+        set at    = e + 1;
+        expr st   = strings::trim[line];
+        if[!inside && strings::starts_with[st, "```sigma"]] {
+            set inside = true;
+            buf.clear[];
+            set start = ln;
+        } elif[inside && strings::starts_with[st, "```"]] {
+            set inside = false;
+            set n += 1;
+            expr txt  = buf.to_owned[]?;
+            expr num  = script::pad_num[n, 2]?;
+            expr name = cat[[part, "_", num[..]]]?;
+            expr body = elide[txt[..]]?;
+            expr fp   = cat[[outdir, "/", name[..], ".sig"]]?;
+            script::write[fp[..], body[..]]?;
+            if[slen[chapter] > 0 && !strings::contains[part, chapter]] {
+                continue;
+            };
+            expr expect_err = err_re.search[txt[..], 0, m];
+            // stderr into a file: the first lines are shown for failures
+            expr errp = cat[[fp[..], ".err"]]?;
+            mut c = cmd::new[];
+            c.args_from[[frontend, "--parse", "--fragment", fp[..]]];
+            c.stdout["/dev/null"];
+            c.stderr[errp[..]];
+            expr rc       = c.status[]?;
+            expr rejected = rc != 0;
+            mut ok   = !rejected;
+            if[expect_err] {
+                set ok = rejected;
+            };
+            mut t = 0;
+            mut g = 0;
+            if[total_of.has[part]] {
+                set t = strings::parse_i64[total_of.get[part]]?;
+                set g = strings::parse_i64[good_of.get[part]]?;
+            };
+            set t += 1;
+            if[ok] {
+                set g += 1;
+            };
+            expr ts = script::pad_num[t, 0]?;
+            expr gs = script::pad_num[g, 0]?;
+            total_of.put[part, ts[..]]?;
+            good_of.put[part, gs[..]]?;
+            if[!ok] {
+                set nfail += 1;
+                if[show] {
+                    expr et       = script::read[errp[..]]?;
+                    expr err      = strings::trim[et[..]];
+                    // its first six lines
+                    mut k    = 0;
+                    mut cut  = 0;
+                    limit[cut < slen[err] && k < 6] {
+                        set cut = script::line_end[err, cut] + 1;
+                        set k += 1;
+                    };
+                    if[cut > slen[err]] {
+                        set cut = slen[err];
+                    };
+                    expr sl = script::pad_num[start, 0]?;
+                    expr f  = cat[["\n--- ", name[..], " (docs/book/parts/", part, ".md:", sl[..], ")\n", err[0 until cut] as str, "\n"]]?;
+                    fails.append[f[..]]?;
+                };
+            };
+        } elif[inside] {
+            buf.append[line]?;
+            buf.append["\n"]?;
+        };
+    };
+};
+mut total = 0;
+mut good  = 0;
+mut kb    = text::builder_new[heap::default_allocator[]];
+over[i = 0 until total_of.count[]] {
+    kb.append[total_of.key_at[i]]?;
+    kb.append["\n"]?;
+};
+expr kt = kb.to_owned[]?;
+expr ks = script::sort_lines[kt[..]]?;
+mut kp = 0;
+limit[kp < slen[ks[..]]] {
+    expr e    = script::line_end[ks[..], kp];
+    expr part = ks[kp until e] as str;
+    set kp    = e + 1;
+    expr t    = strings::parse_i64[total_of.get[part]]?;
+    expr g    = strings::parse_i64[good_of.get[part]]?;
+    set total += t;
+    set good += g;
+    expr pn = script::pad_right[part, 12]?;
+    expr gn = script::pad_left[script::pad_num[g, 0]?[..], 3]?;
+    expr tn = script::pad_left[script::pad_num[t, 0]?[..], 3]?;
+    io::print[f"  {pn[..]} {gn[..]}/{tn[..]}\n"];
+};
+io::print[f"book corpus (parse): {good}/{total} blocks accepted\n"];
+if[show] {
+    expr ft = fails.to_owned[]?;
+    io::print[ft[..]];
+};
+if[nfail > 0] {
+    return 1;
+};

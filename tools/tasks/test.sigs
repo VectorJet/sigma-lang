@@ -1,0 +1,12 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/test.sigs — every test (`make test`): the CI gate
+ * (tools/tasks/ci.sigs) plus sigld's own suite, std::encoding's conformance
+ * suites (when build/external/formats is there) and the unsafe audit. The GBA emulator
+ * suite (tools/tasks/gba.sigs) needs a display and is run on its own.
+ */
+caps[fs, proc, env];
+use[std::script];
+
+script::set_echo[false];
+script::run[["build/sigc", "run", "tools/tasks/ci.sigs", "--", "sigld", "formats", "unsafe-audit", "progress-schema"]]?;

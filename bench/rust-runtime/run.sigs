@@ -1,0 +1,168 @@
+#!/usr/bin/env -S sigc run
+/*
+ * bench/rust-runtime/run.sigs — Sigma against Rust on Rust's own runtime
+ * benchmark suite (rustc-perf collector/runtime-benchmarks). Builds each
+ * Rust group with `cargo build --release` and each Sigma port with
+ * `sigc -O2`, runs both pinned to one core (taskset -c CORE, default 7),
+ * and prints the fastest wall time of each benchmark (1 warm-up, 3 timed
+ * runs on both sides). Run from the repository root; fetch the suite first
+ * with bench/rust-runtime/fetch.sigs.
+ *   sigc run bench/rust-runtime/run.sigs [CORE]
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::text::regex];
+
+expr RB = "build/external/rustc-perf/collector/runtime-benchmarks";
+if[!script::is_dir[RB]] {
+    io::print["build/external/rustc-perf missing: run sigc run bench/rust-runtime/fetch.sigs\n"];
+    return 1;
+};
+
+mut core = script::arg[0];
+if[strings::len[core] == 0] {
+    set core = "7";
+};
+
+expr tmp    = script::temp_dir["rust-runtime"]?;
+expr corpus = text::join[[tmp[..], "/sherlock.txt"], ""]?;
+expr gz = script::output[[
+    "gzip",
+    "-dc",
+    "build/external/rustc-perf/collector/runtime-benchmarks/data/sherlock.txt.gz",
+]]?;
+script::write[corpus[..], gz[..]]?;
+expr events = "build/external/rustc-perf/collector/runtime-benchmarks/parsing/data/github-events.json";
+
+// rust group dir, sigma port, extra argument for the sigma binary
+mut groups: array[str, 18] = [
+    "nbody",
+    "nbody",
+    "",
+    "hashmap",
+    "hashmap",
+    "",
+    "fmt",
+    "fmt",
+    "",
+    "parsing",
+    "parsing",
+    events,
+    "text-search",
+    "text_search",
+    corpus[..],
+    "raytracer",
+    "raytracer",
+    "",
+];
+
+// fastest of "name ns ..." lines for name, or -1
+func best_sigma[out: str, name: str] return[i64] {
+    mut best = 0 - 1;
+    mut at   = 0;
+    limit[at < strings::len[out]] {
+        expr e    = script::line_end[out, at];
+        expr line = out[at..e - 1];
+        if[strings::equal[script::ws_field[line, 0], name]] {
+            expr ns = num[script::ws_field[line, 1]];
+            if[best < 0 || ns < best] {
+                set best = ns;
+            };
+        };
+        set at = e + 1;
+    };
+    return best;
+}
+
+func num[s: str] return[i64] {
+    match strings::parse_i64[s] {
+        Ok[v] => { return v; },
+        Err[e] => { return 0 - 1; },
+    };
+    return 0 - 1;
+}
+
+// "  1234.5 ms" for ns
+// v right-aligned in width columns
+func print_right[v: i64, width: i64] {
+    mut d = 1;
+    mut x = v;
+    limit[x >= 10][x = x / 10] {
+        set d += 1;
+    };
+    over[i = d until width] {
+        io::print[" "];
+    };
+    io::print[v];
+}
+
+func print_ms[ns: i64] {
+    print_right[ns / 1000000, 10];
+    io::print[".", (ns / 100000) % 10, " ms"];
+}
+
+mut nameres = regex::compile["\"name\":\"([^\"]+)\"", 0]?;
+mut wallres = regex::compile["\"wall_time\":\\{\"secs\":(\\d+),\"nanos\":(\\d+)\\}", 0]?;
+mut m       = regex::captures_new[];
+mut m2      = regex::captures_new[];
+
+io::print["benchmark                         rust           sigma   sigma/rust\n"];
+over[g = 0 until 6] {
+    expr dir   = groups[g * 3];
+    expr port  = groups[g * 3 + 1];
+    expr extra = groups[g * 3 + 2];
+    expr crate = text::join[[RB, "/", dir], ""]?;
+    script::output_all[[
+        "cargo",
+        "build",
+        "--release",
+        "-q",
+        "--manifest-path",
+        text::join[[crate[..], "/Cargo.toml"], ""]?[..],
+    ]]?;
+    expr rbin = text::join[[crate[..], "/target/release/", dir, "-bench"], ""]?;
+    expr sbin = text::join[[tmp[..], "/", port], ""]?;
+    expr ssrc = text::join[["bench/rust-runtime/", port, ".sig"], ""]?;
+    script::run[["build/sigc", "--whole", ssrc[..], "-O2", "-o", sbin[..]]]?;
+    expr rout = script::output[["taskset", "-c", core[..], rbin[..], "run", "--warmups", "1", "--iterations", "3"]]?;
+    expr sout = script::output[["taskset", "-c", core[..], sbin[..], extra]]?;
+    // one JSON object per line: {"Result":{"name":...,"stats":[{... "wall_time":{...}}, ...]}}
+    mut at = 0;
+    limit[at < strings::len[rout[..]]] {
+        expr e    = script::line_end[rout[..], at];
+        expr line = rout[at..e - 1];
+        if[nameres.search[line, 0, m]] {
+            expr name = line[m.start[1]..m.end[1] - 1];
+            mut rbest = 0 - 1;
+            mut wat   = 0;
+            limit[wallres.search[line, wat, m2]] {
+                expr ns = num[line[m2.start[1]..m2.end[1] - 1]] * 1000000000 + num[line[m2.start[2]..m2.end[2] - 1]];
+                if[rbest < 0 || ns < rbest] {
+                    set rbest = ns;
+                };
+                set wat = m2.next[];
+            };
+            expr sbest = best_sigma[sout[..], name];
+            expr label = script::pad_right[name, 24]?;
+            io::print[label[..]];
+            print_ms[rbest];
+            if[sbest < 0] {
+                io::print["   (not ported)\n"];
+            } else {
+                print_ms[sbest];
+                expr ratio = (sbest * 100) / rbest;
+                print_right[ratio / 100, 9];
+                io::print[".", (ratio / 10) % 10, ratio % 10, "x\n"];
+            };
+        };
+        set at = e + 1;
+    };
+};
+
+m.deinit[];
+m2.deinit[];
+script::remove_tree[tmp[..]]?;
+return 0;

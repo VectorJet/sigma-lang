@@ -1,0 +1,2 @@
+﻿// a byte order mark and no final newline
+const A: i64 = 1;

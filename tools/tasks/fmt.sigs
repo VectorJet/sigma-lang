@@ -1,0 +1,16 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/fmt.sigs — sigc fmt (book 27.12) over the maintained trees; --check only reports. The frozen compiler (seed dialect) and tests/ (deliberately malformed fixtures) are left out
+ */
+caps[fs, proc, env];
+use[std::script];
+use[tools::lib::task];
+
+script::set_echo[false];
+use[std::core::strings];
+const DIRS: str = "sigma/lib\nsigma/sigld\nsigma/sigil\nsigma/compiler/core\nsigma/compiler/cli\nsigma/compiler/driver\nsigma/compiler/features\nsigma/compiler/infrastructure\nsigma/compiler/meta\nsigma/zork\nexamples\nbench\n";
+if[script::arg_count[] > 0 && strings::equal[script::arg[0], "--check"]] {
+    task::run_list[["build/sigc", "fmt", "--check"], DIRS]?;
+} else {
+    task::run_list[["build/sigc", "fmt"], DIRS]?;
+};

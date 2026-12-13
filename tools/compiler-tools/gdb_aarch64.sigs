@@ -1,0 +1,104 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/compiler-tools/gdb_aarch64.sigs BINARY [ARG ...] -- GDB-OPTION ... —
+ * run an AArch64 test binary under QEMU's GDB stub and execute GDB commands
+ * (GDB, default gdb-multiarch, else gdb on an AArch64 host; QEMU_AARCH64, default qemu-aarch64).
+ *
+ * QEMU owns the guest process; GDB connects to the guest CPU rather than
+ * trying to ptrace the qemu-aarch64 binfmt launcher on an x86-64 host.
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::core::strings];
+use[std::collections::text];
+use[std::alloc::heap];
+
+if[script::arg_count[] < 3] {
+    io::eprint[["usage: gdb_aarch64.sigs BINARY [ARG ...] -- GDB-OPTION ...\n"]];
+    return 2;
+};
+
+expr binary = script::arg[0];
+mut dd      = 1;
+limit[dd < script::arg_count[] && !strings::equal[script::arg[dd], "--"]][dd += 1] {};
+if[dd >= script::arg_count[]] {
+    io::eprint[["gdb_aarch64.sigs: missing -- before GDB options\n"]];
+    return 2;
+};
+
+if[dd + 1 >= script::arg_count[]] {
+    io::eprint[["gdb_aarch64.sigs: expected at least one GDB option\n"]];
+    return 2;
+};
+
+mut gdb: str = script::env["GDB"];
+if[strings::len[gdb] == 0] {
+    set gdb = "gdb-multiarch";
+    // the host's own gdb debugs an AArch64 guest on an AArch64 host
+    expr gm = script::which["gdb-multiarch"]?;
+    expr m  = script::output[["uname", "-m"]]?;
+    if[strings::len[gm[..]] == 0 && strings::starts_with[m[..], "aarch64"]] {
+        set gdb = "gdb";
+    };
+};
+
+mut qemu: str = script::env["QEMU_AARCH64"];
+if[strings::len[qemu] == 0] {
+    set qemu = "qemu-aarch64";
+};
+
+over[i = 0 until 2] {
+    expr tool = [gdb, qemu][i];
+    if[strings::len[script::which[tool]?[..]] == 0] {
+        io::eprint[[f"gdb_aarch64.sigs: {tool} not found\n"]];
+        return 127;
+    };
+};
+
+if[!script::exists[binary]] {
+    io::eprint[[f"gdb_aarch64.sigs: not an executable: {binary}\n"]];
+    return 1;
+};
+
+// a port for the stub (another listener there makes qemu fail, as with
+// any picked-then-released port)
+expr port = script::pad_num[20000 + (script::millis[] % 30000), 0]?;
+mut qa    = text::builder_new[heap::default_allocator[]];
+qa.append[qemu]?;
+qa.append["\n-g\n"]?;
+qa.append[port[..]]?;
+qa.append["\n"]?;
+qa.append[binary]?;
+qa.append["\n"]?;
+over[i = 1 until dd] {
+    qa.append[script::arg[i]]?;
+    qa.append["\n"]?;
+};
+
+expr qargv = qa.to_owned[]?;
+mut qc     = script::cmd_of_lines[qargv[..]];
+qc.stdout["/dev/null"];
+qc.stderr["/dev/null"];
+expr qpid = qc.spawn[]?;
+// give QEMU user mode time to create its GDB listener
+script::sleep_ms[100];
+mut ga = text::builder_new[heap::default_allocator[]];
+ga.append[gdb]?;
+ga.append["\n-q\n-batch\n-ex\n"]?;
+expr fl = text::concat["file ", binary]?;
+ga.append[fl[..]]?;
+ga.append["\n-ex\n"]?;
+expr tr = text::concat["target remote 127.0.0.1:", port[..]]?;
+ga.append[tr[..]]?;
+ga.append["\n"]?;
+over[i = dd + 1 until script::arg_count[]] {
+    ga.append[script::arg[i]]?;
+    ga.append["\n"]?;
+};
+
+expr gargv = ga.to_owned[]?;
+expr rc    = script::status_lines[gargv[..]]?;
+script::kill[qpid, 15];
+script::wait[qpid];
+return rc;

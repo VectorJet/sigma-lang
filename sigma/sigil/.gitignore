@@ -1,0 +1,10 @@
+*.o
+qbe
+config.h
+.flags
+.comfile
+*.out
+*~
+qbe-sigma
+srcpos/srcpos.gen.sigil
+srcpos/srcpos.gen.s

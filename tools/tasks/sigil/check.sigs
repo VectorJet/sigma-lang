@@ -1,0 +1,9 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/tasks/sigil/check.sigs — the stock QBE regression suite
+ * (sigma/sigil/test, the .ssa files) through sigil's own build (make -C sigma/sigil check).
+ */
+caps[fs, proc, env];
+use[std::script];
+
+script::run[["make", "-C", "sigma/sigil", "check"]]?;

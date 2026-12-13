@@ -1,0 +1,4 @@
+# sigc fmt rules for this repository (SIGMA.toml [fmt] rules points here).
+# Diagnostic and integration fixtures are intentionally malformed or kept at
+# exact source positions; feprep is still written in the bootstrap dialect.
+ignore = ["tests/**", "tools/compiler-tools/feprep.sig"]

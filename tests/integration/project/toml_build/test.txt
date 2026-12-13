@@ -1,0 +1,3 @@
+build
+output app: program app (aarch64-linux-gnu, debug)
+run app arm64 8

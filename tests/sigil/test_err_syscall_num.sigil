@@ -1,0 +1,7 @@
+// C085 (book 29.14): unknown syscall number must be rejected at compile
+// time with error[C085], before any code is emitted.
+pub func i64 @main() {
+@entry:
+    %n = syscall i64 999, i64 1
+    ret i64 %n
+}
