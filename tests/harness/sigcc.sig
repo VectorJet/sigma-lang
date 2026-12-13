@@ -200,6 +200,7 @@ func invalid_case[name: str] {
     mut want: str = "";
     if[strings::ends_with[name, "/unsigned_enum_overflow"]] { set want = "integer literal exceeds the 64-bit range"; };
     if[strings::ends_with[name, "/mixed_signed_u64_enum"]] { set want = "128-bit backing type, which sigcc does not support"; };
+    if[strings::ends_with[name, "/static_assert"]] { set want = "static assertion failed: intentional static assertion failure"; };
     expr x = r[[G_cc1, "--emit-decls", "-x", "c", "-o", harness::cat[[d, "/x.decls"]], hdr]];
     test::check[x.code != 0, "unexpectedly accepted"];
     test::check[want.len > 0 && strings::contains[harness::cat[[x.out, x.err]], want], harness::cat[["rejected for an unexpected reason:\n", x.out, x.err]]];

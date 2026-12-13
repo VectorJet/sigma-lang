@@ -59,9 +59,9 @@ private func release_site[] return[str] {
     mut i: i64 = 0;
     limit[i <= (p.len as i64)][i += 1] {
         if[i == (p.len as i64) || p[i as u64] == 58] {
-            expr d = p[(start as u64) until (i as u64)];
+            expr d    = p[(start as u64) until (i as u64)];
             set start = i + 1;
-            expr exe = cat[[d, "/sig"]];
+            expr exe  = cat[[d, "/sig"]];
             if[d.len > 0 && stat::is_file[exe]] {
                 match link::canonicalize[exe] {
                     Ok[real] => {
@@ -136,8 +136,17 @@ private func clean_path[raw: str, buf: mut slice[u8]] return[i64] {
 }
 
 private func send_text[stream: noescape ptr[tcp::TcpStream], status: i64, msg: str] {
-    expr head = cat[["HTTP/1.1 ", num[status], " ", codec::status_text[status], "\r\nContent-Type: text/plain; charset=utf-8\r\n",
-        "Content-Length: ", num[msg.len as i64], "\r\nConnection: close\r\n\r\n", msg]];
+    expr head = cat[[
+        "HTTP/1.1 ",
+        num[status],
+        " ",
+        codec::status_text[status],
+        "\r\nContent-Type: text/plain; charset=utf-8\r\n",
+        "Content-Length: ",
+        num[msg.len as i64],
+        "\r\nConnection: close\r\n\r\n",
+        msg,
+    ]];
     match stream.write_all[head] {
         Ok[k] => {},
         Err[e] => {},
@@ -156,8 +165,14 @@ private func send_file[stream: noescape ptr[tcp::TcpStream], p: str, head_only: 
                     return false;
                 },
             };
-            expr head = cat[["HTTP/1.1 200 OK\r\nContent-Type: ", mime[p], "\r\nContent-Length: ", num[size], "\r\n",
-                "Cache-Control: no-cache\r\nConnection: close\r\n\r\n"]];
+            expr head = cat[[
+                "HTTP/1.1 200 OK\r\nContent-Type: ",
+                mime[p],
+                "\r\nContent-Length: ",
+                num[size],
+                "\r\n",
+                "Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
+            ]];
             match stream.write_all[head] {
                 Ok[k] => {},
                 Err[e] => {

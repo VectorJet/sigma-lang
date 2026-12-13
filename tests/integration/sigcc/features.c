@@ -1,9 +1,21 @@
 #include <stdint.h>
 
+_Static_assert(sizeof(int) == 4, "int is 32 bits");
+_Static_assert((6 * 7) == 42, "file-scope arithmetic");
+_Static_assert((1u << 4) == 16u, "file-scope shifts");
+
 typedef struct { int x; double y; } pt;
 typedef struct { long a, b, c, d; } big;
 struct flags { unsigned r : 1; unsigned w : 1; unsigned mode : 3; int sv : 4; };
 union u { int i; float f; };
+struct asserted_members {
+  _Static_assert(sizeof(long) >= 4, "struct member-list assertion");
+  int value;
+};
+union asserted_union {
+  _Static_assert(sizeof(int) == 4, "union member-list assertion");
+  int value;
+};
 enum color { RED, GREEN = 5, BLUE };
 
 static int counter;
@@ -40,6 +52,9 @@ uint32_t crc32_update(uint32_t crc, const uint8_t *buf, uint64_t len) {
 }
 
 int main(void) {
+  _Static_assert(sizeof(char) == 1, "block-scope assertion");
+  _Static_assert((9 % 4) == 1, "block-scope remainder");
+  for (_Static_assert(1, "for-initializer assertion"); 0; ) { }
   int ok = 0;
   pt p = make_pt(3, 1.5);
   if (p.x == 3 && p.y > 1.0 && p.y < 2.0) ok |= 1;

@@ -1347,7 +1347,10 @@ export func drv_header[name: i64, importer: i64] return[i64] {
     vec_push[av, "-o"];
     vec_push[av, inf];
     vec_push[av, cf];
-    if[drv_run[av, "/dev/null", 1] != 0] {
+    // Keep sigcc's diagnostics visible. Redirecting both streams to
+    // /dev/null made a C parse/preprocess failure look like a missing
+    // header (D040), hiding the actual diagnostic such as C087.
+    if[drv_run[av, cstr_at[0], 0] != 0] {
         write_text[cstr_addr[inf], ""];
     };
     return cstr_addr[inf];

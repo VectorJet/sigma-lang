@@ -164,6 +164,7 @@ static Node *funcall(Token **rest, Token *tok, Node *node);
 static Node *unary(Token **rest, Token *tok);
 static Node *primary(Token **rest, Token *tok);
 static Token *parse_typedef(Token *tok, Type *basety);
+static Token *static_assert_decl(Token *tok);
 static bool is_function(Token *tok);
 static Token *function(Token *tok, Type *basety, VarAttr *attr);
 static Token *global_variable(Token *tok, Type *basety, VarAttr *attr);
@@ -2197,7 +2198,11 @@ static Node *stmt(Token **rest, Token *tok) {
     brk_label = node->brk_label = new_unique_name();
     cont_label = node->cont_label = new_unique_name();
 
-    if (is_typename(tok)) {
+    if (equal(tok, "_Static_assert")) {
+      // A static assertion is also a declaration, and is permitted in the
+      // declaration form of a for initializer.
+      tok = static_assert_decl(tok);
+    } else if (is_typename(tok)) {
       Type *basety = declspec(&tok, tok, NULL);
       node->init = declaration(&tok, tok, basety, NULL);
     } else {
@@ -2322,6 +2327,13 @@ static Node *compound_stmt(Token **rest, Token *tok) {
   enter_scope();
 
   while (!equal(tok, "}")) {
+    // C11 static assertions are declarations, but they produce no runtime
+    // code or object. Check them while parsing the enclosing block.
+    if (equal(tok, "_Static_assert")) {
+      tok = static_assert_decl(tok);
+      continue;
+    }
+
     if (is_typename(tok) && !equal(tok->next, ":")) {
       VarAttr attr = {};
       Type *basety = declspec(&tok, tok, &attr);
@@ -2509,6 +2521,7 @@ static bool is_const_expr(Node *node) {
   case ND_SUB:
   case ND_MUL:
   case ND_DIV:
+  case ND_MOD:
   case ND_BITAND:
   case ND_BITOR:
   case ND_BITXOR:
@@ -2541,6 +2554,36 @@ static bool is_const_expr(Node *node) {
 
 int64_t const_expr(Token **rest, Token *tok) {
   return const_expr_typed(rest, tok, NULL);
+}
+
+// C11 static-assert-declaration = _Static_assert ( constant-expression ,
+//                                                  string-literal ) ;
+// It is valid at file and block scope and has no generated representation.
+static Token *static_assert_decl(Token *tok) {
+  Token *start = tok;
+  tok = skip(tok->next, "(");
+
+  Node *expr = conditional(&tok, tok);
+  add_type(expr);
+  if (!is_integer(expr->ty) || !is_const_expr(expr))
+    error_tok(start, "static assertion is not an integer constant expression");
+  int64_t value = eval(expr);
+
+  tok = skip(tok, ",");
+  if (tok->kind != TK_STR)
+    error_tok(tok, "static assertion message must be a string literal");
+  char *message = tok->str;
+  // Accept adjacent string literals; only the first is needed in a failure
+  // diagnostic. Consume the complete string-literal sequence.
+  do {
+    tok = tok->next;
+  } while (tok->kind == TK_STR);
+
+  tok = skip(tok, ")");
+  tok = skip(tok, ";");
+  if (!value)
+    error_tok(start, "static assertion failed: %s", message);
+  return tok;
 }
 
 static int64_t const_expr_typed(Token **rest, Token *tok, bool *is_unsigned) {
@@ -3244,6 +3287,12 @@ static void struct_members(Token **rest, Token *tok, Type *ty) {
   int idx = 0;
 
   while (!equal(tok, "}")) {
+    // C11 permits static assertions among struct/union member declarations.
+    if (equal(tok, "_Static_assert")) {
+      tok = static_assert_decl(tok);
+      continue;
+    }
+
     VarAttr attr = {};
     Type *basety = declspec(&tok, tok, &attr);
     bool first = true;
@@ -4319,6 +4368,13 @@ Obj *parse(Token *tok) {
   decl_tail = &decl_head;
 
   while (tok->kind != TK_EOF) {
+    // Like typedefs, a file-scope static assertion is consumed by the
+    // parser and does not contribute a declaration to the imported ABI.
+    if (equal(tok, "_Static_assert")) {
+      tok = static_assert_decl(tok);
+      continue;
+    }
+
     VarAttr attr = {};
     Type *basety = declspec(&tok, tok, &attr);
 
