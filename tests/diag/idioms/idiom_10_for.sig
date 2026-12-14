@@ -1,7 +1,7 @@
 // Idiom: for_( is not Sigma; the registry supplies the rewrite.
 // expect-error: P001
-// expect-diag: Sigma has no C-style for statement
+// expect-diag: Write 'over[i = lo until hi] { ... }' for a half-open range.
 func main[] {
-    for (;;) {
+    for (i = 0; i < 10; i++) {
     }
 }

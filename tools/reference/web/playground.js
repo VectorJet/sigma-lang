@@ -15,11 +15,30 @@ const SDK_PATH = "/tmp/sigma-sdk"; // matches tools/reference/site.mjs
 const SIG_FLAGS = "-t aarch64 -O1 --no-receipt"; // matches tools/reference/site.mjs
 const DRAFT_KEY = "sigma-playground-draft";
 
+async function encodeSharedSource(source) {
+  if (typeof CompressionStream === "undefined") throw new Error("This browser cannot compress share links");
+  const stream = new Blob([source]).stream().pipeThrough(new CompressionStream("gzip"));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+async function decodeSharedSource(encoded) {
+  if (typeof DecompressionStream === "undefined") throw new Error("This browser cannot open compressed share links");
+  const binary = atob(encoded.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (encoded.length % 4)) % 4));
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).text();
+}
+
 const $ = (id) => document.getElementById(id);
 const src = $("play-src");
 const hlCode = $("play-hl");
 const runBtn = $("play-run");
 const status = $("play-status");
+const shareBtn = $("play-share");
 
 const css = document.createElement("link");
 css.rel = "stylesheet";
@@ -70,6 +89,7 @@ const filter = $("play-filter");
 const list = $("play-list");
 let examples = [];
 let current = ""; // the loaded example's id, or "" once edited
+let shared = false;
 let active = -1;
 
 const labelOf = (ex) => ex.section || ex.page;
@@ -172,10 +192,11 @@ function showExample(id) {
 }
 
 src.addEventListener("input", () => {
-  if (current) {
+  if (current || shared) {
     current = "";
+    shared = false;
     pickName.textContent = "Your code";
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + location.search);
   }
 });
 
@@ -204,6 +225,76 @@ new ResizeObserver(() => fit.fit()).observe($("play-term"));
 let shell = null;
 let mem = null;
 let runs = 0;
+let activeRun = null;
+const outputDecoder = new TextDecoder();
+
+function finishRun(exitCode) {
+  const finished = activeRun;
+  activeRun = null;
+  runBtn.disabled = false;
+  runBtn.textContent = "Run";
+  runBtn.title = "Ctrl+Enter";
+  status.textContent = finished?.stopping
+    ? `Stopped${exitCode == null ? "" : ` (exit ${exitCode})`}`
+    : `Finished${exitCode == null ? "" : ` (exit ${exitCode})`}`;
+}
+
+function receiveShellOutput(bytes) {
+  const chunk = typeof bytes === "string" ? bytes : outputDecoder.decode(bytes, { stream: true });
+  const state = activeRun;
+  if (!state) {
+    term.write(chunk);
+    return;
+  }
+
+  if (state.markerSeen) {
+    const after = state.pending + chunk;
+    const result = after.match(/^:(\d+)\r?\n/);
+    if (!result) {
+      state.pending = after;
+      return;
+    }
+    term.write(after.slice(result[0].length));
+    finishRun(Number(result[1]));
+    return;
+  }
+
+  const combined = state.pending + chunk;
+  const markerAt = combined.indexOf(state.marker);
+  if (markerAt >= 0) {
+    term.write(combined.slice(0, markerAt));
+    const after = combined.slice(markerAt + state.marker.length);
+    const result = after.match(/^:(\d+)\r?\n/);
+    if (result) {
+      term.write(after.slice(result[0].length));
+      finishRun(Number(result[1]));
+    } else {
+      // The PTY may split the marker, colon, exit code and newline over
+      // separate chunks. Hold the suffix until the complete status arrives.
+      state.markerSeen = true;
+      state.pending = after;
+    }
+    return;
+  }
+
+  // Keep only a suffix that could be the start of the completion marker, so
+  // ordinary program output remains live even when the program never exits.
+  let hold = Math.min(combined.length, state.marker.length - 1);
+  while (hold > 0 && !state.marker.startsWith(combined.slice(-hold))) hold--;
+  const visible = combined.length - hold;
+  if (visible) term.write(combined.slice(0, visible));
+  state.pending = combined.slice(visible);
+}
+
+function stopRun() {
+  if (!shell || !activeRun || activeRun.stopping) return;
+  activeRun.stopping = true;
+  runBtn.disabled = true;
+  runBtn.textContent = "Stopping…";
+  runBtn.title = "Interrupting the running program";
+  status.textContent = "Stopping…";
+  shell.write("\x03");
+}
 
 async function boot() {
   status.textContent = "Booting Linux…";
@@ -233,30 +324,69 @@ async function boot() {
     cwd: "/tmp/play",
     env: { PATH: `${SDK_PATH}/build:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, PS1: "play$ ", HOME: "/tmp/play" },
   });
-  shell.output.pipeTo(new WritableStream({ write: (b) => term.write(b) }));
+  shell.output.pipeTo(new WritableStream({ write: receiveShellOutput }));
   term.onData((d) => shell.write(d));
   term.onResize(({ cols, rows }) => shell.resize(cols, rows));
   shell.ended.then(() => {
     term.write("\r\n\x1b[2m[shell ended: reload the page for a new one]\x1b[0m\r\n");
     shell = null;
+    activeRun = null;
     runBtn.disabled = true;
+    runBtn.textContent = "Run";
     status.textContent = "Shell ended";
   });
-  status.textContent = "Ready";
+  status.textContent = "Ready · Ctrl+Enter to run";
   runBtn.disabled = false;
 }
 
 function run() {
+  if (activeRun) {
+    stopRun();
+    return;
+  }
   if (!shell || runBtn.disabled) return;
   const n = ++runs;
+  const marker = `__SIGMA_PLAYGROUND_DONE_${n}__`;
+  activeRun = { marker, pending: "", stopping: false };
+  runBtn.disabled = false;
+  runBtn.textContent = "Stop";
+  runBtn.title = "Stop the program (Ctrl+C)";
+  status.textContent = "Running… · Stop or Ctrl+C to interrupt";
   // A fresh name each time: the guest may cache a mounted file's old size for a second.
   mem.writeFile(`/main-${n}.sig`, src.value);
   shell.write(
-    `clear; cp /mnt/play/main-${n}.sig main.sig && sig main.sig ${SIG_FLAGS} -o main && ./main; echo "[exit $?]"\n`,
+    `clear; rm -f main; cp /mnt/play/main-${n}.sig main.sig && sig main.sig ${SIG_FLAGS} -o main && ./main; code=$?; printf '\\r\\n\\137\\137SIGMA_PLAYGROUND_DONE_%s__:%s\\r\\n' '${n}' "$code"\n`,
   );
   term.focus();
 }
 runBtn.addEventListener("click", run);
+
+async function share() {
+  shareBtn.disabled = true;
+  shareBtn.textContent = "Compressing…";
+  try {
+    const encoded = await encodeSharedSource(src.value);
+    const url = new URL(location.href);
+    url.hash = `src=${encoded}`;
+    history.replaceState(null, "", url);
+    shared = true;
+    if (await copyText(url.href)) {
+      shareBtn.textContent = "Copied";
+      status.textContent = "Share link copied to clipboard";
+    } else {
+      shareBtn.textContent = "Share";
+      status.textContent = "Link ready — copy it from the address bar";
+    }
+  } catch (err) {
+    status.textContent = `Could not create share link: ${err.message || err}`;
+    shareBtn.textContent = "Share";
+  }
+  shareBtn.disabled = false;
+  setTimeout(() => {
+    shareBtn.textContent = "Share";
+  }, 1600);
+}
+shareBtn.addEventListener("click", share);
 
 /* ---- context menu ------------------------------------------------------ */
 
@@ -267,13 +397,31 @@ const mod = isMac ? "⌘" : "Ctrl+";
 async function copyText(t) {
   try {
     await navigator.clipboard.writeText(t);
-  } catch {}
+    return true;
+  } catch {
+    // Clipboard API access can be denied after the async compression step or
+    // in an embedded browser. Keep Share useful with the synchronous fallback.
+    const input = document.createElement("textarea");
+    input.value = t;
+    input.readOnly = true;
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    input.style.pointerEvents = "none";
+    document.body.appendChild(input);
+    input.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {}
+    input.remove();
+    return copied;
+  }
 }
 
 function editorItems() {
   const sel = src.value.slice(src.selectionStart, src.selectionEnd);
   return [
-    { label: "Run", key: `${mod}Enter`, act: run, off: !shell },
+    { label: activeRun ? "Stop" : "Run", key: activeRun ? "Ctrl+C" : `${mod}Enter`, act: activeRun ? stopRun : run, off: !shell },
     "-",
     { label: "Cut", key: `${mod}X`, off: !sel, act: () => (copyText(sel), document.execCommand("insertText", false, "")) },
     { label: "Copy", key: `${mod}C`, off: !sel, act: () => copyText(sel) },
@@ -312,7 +460,7 @@ function termItems() {
     { label: "Select all", act: () => term.selectAll() },
     "-",
     { label: "Run", key: `${mod}Enter`, off: !shell, act: run },
-    { label: "Interrupt", key: "Ctrl+C", off: !shell, act: () => shell.write("\x03") },
+    { label: "Interrupt", key: "Ctrl+C", off: !shell, act: () => (activeRun ? stopRun() : shell.write("\x03")) },
     { label: "Clear", act: () => term.clear() },
   ];
 }
@@ -378,9 +526,24 @@ let draft = null;
 try {
   draft = localStorage.getItem(DRAFT_KEY);
 } catch {}
-if (!(wanted && showExample(wanted))) {
-  if (draft) setSource(draft);
-  else if (examples[0]) showExample(examples[0].id);
+if (wanted.startsWith("src=")) {
+  try {
+    setSource(await decodeSharedSource(wanted.slice(4)));
+    pickName.textContent = "Shared code";
+    shared = true;
+  } catch (err) {
+    status.textContent = `Could not open share link: ${err.message || err}`;
+    if (examples[0]) showExample(examples[0].id);
+  }
+} else if (!(wanted && showExample(wanted))) {
+  if (draft) {
+    setSource(draft);
+    pickName.textContent = "Your code";
+  } else {
+    const hello = examples.find((ex) => ex.page === "examples/basics" && ex.section === "hello.sig");
+    if (hello) showExample(hello.id);
+    else if (examples[0]) showExample(examples[0].id);
+  }
 }
 
 boot().catch((err) => {

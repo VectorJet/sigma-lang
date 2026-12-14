@@ -805,6 +805,16 @@ export func parse_stmt[] return[i64] {
     @unsafe {
         expr t = cur_tok[];
         expr k = as_tok[t].kind;
+        /*
+         * A C-style loop is one invalid statement, not a series of unrelated
+         * expression errors. Diagnose it at the keyword (where the idiom
+         * registry can explain the rewrite), then recover over its header and
+         * body as a unit.
+         */
+        if[k == T_IDENT && peek_kind[1] == T_LPAREN && (range_is[tok_txt[t], as_tok[t].len, "for"] == 1 || range_is[tok_txt[t], as_tok[t].len, "while"] == 1 || range_is[tok_txt[t], as_tok[t].len, "foreach"] == 1)] {
+            parse_error["a loop statement uses Sigma's bracket syntax"];
+            return foreign_stmt[t];
+        };
         if[k == T_IDENT && ext_find[t, 2] != 0] {
             // a statement extension (book 22.17): its generator's call
             expr est = node_at[N_EXPRSTMT, t];

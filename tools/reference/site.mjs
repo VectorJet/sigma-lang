@@ -477,6 +477,7 @@ function playBody() {
       </div>
     </div>
     <span class="play-status" id="play-status" role="status">Starting…</span>
+    <button id="play-share" type="button" class="play-btn">Share</button>
     <button id="play-reset" type="button" class="play-btn">Reset</button>
     <button id="play-run" type="button" class="play-btn primary" disabled title="Ctrl+Enter">Run</button>
   </div>
@@ -486,7 +487,7 @@ function playBody() {
       <div class="play-editor"><pre class="play-hl" aria-hidden="true"><code id="play-hl"></code></pre><textarea id="play-src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Sigma source"></textarea></div>
     </section>
     <section class="play-pane" aria-label="Terminal">
-      <div class="pane-head">terminal <span class="pane-note">Linux in your browser · <code>sig</code> is on PATH</span></div>
+      <div class="pane-head">terminal <span class="pane-note">Linux in your browser · <code>sig</code> is on PATH · Stop or Ctrl+C interrupts a run</span></div>
       <div class="play-term" id="play-term"></div>
     </section>
   </div>
@@ -524,6 +525,9 @@ async function repoExamples() {
   const desc = new Map();
   for (const m of readme.matchAll(/^\|\s*`([^`]+\.sig)`[^|]*\|\s*(.+?)\s*\|\s*$/gm)) desc.set(m[1], m[2]);
   const out = [];
+  // Put a no-argument, immediately runnable program first. The playground's
+  // initial Run should demonstrate Sigma, not fail because an example needs
+  // a file path or command-line arguments.
   for (const dir of (await readdir(exDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort()) {
     if (dir === "gba" || dir === "c-interop") continue; // GBA ROMs; C needs a C toolchain in the guest
     for (const f of (await readdir(join(exDir, dir))).filter((f) => f.endsWith(".sig")).sort()) {
@@ -543,6 +547,8 @@ async function repoExamples() {
       out.push({ id: exampleId(code), page: `examples/${dir}`, section: f, desc: desc.get(f) || "", code });
     }
   }
+  const hello = out.findIndex((e) => e.page === "examples/basics" && e.section === "hello.sig");
+  if (hello > 0) out.unshift(out.splice(hello, 1)[0]);
   return out;
 }
 

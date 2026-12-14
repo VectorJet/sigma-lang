@@ -2,6 +2,8 @@
 
 # Sigma
 
+**[Try Sigma in your browser](https://vectorjet.github.io/sigma-lang/playground.html)** — edit, compile and run Sigma without installing anything.
+
 Sigma is a general-purpose systems programming language with a self-hosted
 frontend, a typed intermediate representation (sigIL), native code generation,
 and a growing standard library. Its design emphasizes explicit control over

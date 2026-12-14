@@ -50,7 +50,11 @@ mode[functional];
     "Sigma writes a loop condition in brackets.",
     "Write limit[c] { ... }.",
 ];
-@zork idiom["for_(", "Sigma has no C-style for statement.", "Write a limit loop, or for[i in lo until hi]."];
+@zork idiom[
+    "for_(",
+    "Sigma has no C-style for statement.",
+    "Write 'over[i = lo until hi] { ... }' for a half-open range.",
+];
 @zork idiom["foreach_(", "Sigma iterates with for[name in collection].", "Write for[item in items] { ... }."];
 @zork idiom["switch_(", "Sigma matches with match.", "Write match[x] { pattern => value, ... }."];
 @zork idiom["case_", "Sigma match arms are written pattern => value.", "Write the arm as pattern => value."];
