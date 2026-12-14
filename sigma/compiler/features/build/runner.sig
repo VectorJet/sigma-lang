@@ -44,7 +44,7 @@ use[
     gget_G_self,
     from sigma::compiler::driver::driver
 ];
-use[pr_run from sigma::compiler::driver::progress];
+use[pr_plain_run, pr_run from sigma::compiler::driver::progress];
 use[cpu_count, plan_load from sigma::compiler::features::build::schedule];
 use[handoff_dump from sigma::compiler::features::build::handoff];
 use[host_arch from sigma::compiler::features::build::schedule];
@@ -523,6 +523,15 @@ func harness_exec[runner: cstr, name: cstr, extra: i64] return[i64] {
     mut i: i64 = 0;
     limit[i < vec_len[extra]][i += 1] {
         vec_push[rav, cstr_at[vec_at[extra, i]]];
+    };
+    // A server is meant to keep this process alive until Ctrl-C. Running it
+    // under pr_run would keep the compiler's live progress footer in its
+    // "starting" state for the entire lifetime of the server. Keep the
+    // foreground process and its output, but do not install that footer.
+    if[cstr_eq[cstr_addr[name], "doc"] == 1
+        && vec_len[extra] > 0
+        && cstr_eq[vec_at[extra, 0], "serve"] == 1] {
+        return pr_plain_run[rav];
     };
     return pr_run[rav, cat2["sigc ", name]];
 }

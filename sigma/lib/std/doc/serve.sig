@@ -8,7 +8,8 @@
  *   DIR        the site to serve; default the first of $SIGMA_REFERENCE,
  *              ./build/reference/site (a checkout after
  *              `node tools/reference/site.mjs --run`) and
- *              <sig's dir>/../share/sigma/reference (a release)
+ *              <sig's dir>/../share/sigma/reference (a release, whether
+ *              invoked by path or found on PATH)
  *   --port N   default 8000
  *   --host H   default 127.0.0.1 (0.0.0.0 to serve the network)
  *
@@ -30,6 +31,7 @@ use[std::net::tcp];
 use[std::http::codec];
 use[std::process::args];
 use[std::process::env];
+use[std::zork];
 
 const USAGE: str = "usage: sig doc serve [DIR] [--port N] [--host H]\n";
 
@@ -52,8 +54,42 @@ private func site_ok[dir: str] return[bool] {
     return dir.len > 0 && stat::is_file[cat[[dir, "/index.html"]]];
 }
 
-// <dir of the sig on PATH, symlinks resolved>/../share/sigma/reference
+private func site_error[message: str, fix: str] return[i64] {
+    mut r = zork::error["D041", message];
+    r.banner["Driver"];
+    r.fix[fix];
+    zork::report[r];
+    return 2;
+}
+
+// <dir of the running sig, symlinks resolved>/../share/sigma/reference
+private func release_site_for[exe: str] return[str] {
+    match link::canonicalize[exe] {
+        Ok[real] => {
+            expr site = cat[[path::dirname[real], "/../share/sigma/reference"]];
+            if[site_ok[site]] {
+                return site;
+            };
+        },
+        Err[e] => {},
+    };
+    return "";
+}
+
 private func release_site[] return[str] {
+    // In a self-contained release, build/tools/doc.runner is a symlink to
+    // the sig image. Canonicalizing argv[0] follows it back to bin/sig, even
+    // when the user invoked that image as ./bin/sig (not through PATH).
+    expr program = args::program[];
+    if[strings::contains[program, "/"]] {
+        expr site = release_site_for[program];
+        if[site.len > 0] {
+            return site;
+        };
+    };
+
+    // When invoked as `sig`, argv[0] is usually just the basename; locate it
+    // through PATH, then resolve symlinks before looking beside the binary.
     expr p     = env::get["PATH"];
     mut start  = 0;
     mut i: i64 = 0;
@@ -63,14 +99,9 @@ private func release_site[] return[str] {
             set start = i + 1;
             expr exe  = cat[[d, "/sig"]];
             if[d.len > 0 && stat::is_file[exe]] {
-                match link::canonicalize[exe] {
-                    Ok[real] => {
-                        expr site = cat[[path::dirname[real], "/../share/sigma/reference"]];
-                        if[site_ok[site]] {
-                            return site;
-                        };
-                    },
-                    Err[e] => {},
+                expr site = release_site_for[exe];
+                if[site.len > 0] {
+                    return site;
                 };
             };
         };
@@ -261,12 +292,16 @@ func run[from: i64] return[i64] {
     if[dir.len == 0] {
         set dir = default_site[];
         if[dir.len == 0] {
-            io::eprint[["sig doc serve: no site found (give DIR, set SIGMA_REFERENCE, or install a release with share/sigma/reference)\n"]];
-            return 2;
+            return site_error[
+                "No documentation site found",
+                "Pass the directory containing index.html: `sig doc serve DIR`, or set SIGMA_REFERENCE.",
+            ];
         };
     } elif[!site_ok[dir]] {
-        io::eprint[[cat[["sig doc serve: ", dir, " has no index.html\n"]]]];
-        return 2;
+        return site_error[
+            cat[["The directory '", dir, "' has no index.html"]],
+            "Pass the site directory containing index.html, not the index.html file itself.",
+        ];
     };
     match net::listen_tcp["tcp", cat[[host, ":", port]]] {
         Ok[listener] => {
