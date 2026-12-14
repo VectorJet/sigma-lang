@@ -15,9 +15,7 @@ import { FitAddon } from "./xterm/addon-fit.mjs";
 const SDK_PATH = "/tmp/sigma-sdk"; // matches tools/reference/site.mjs
 const SIG_FLAGS = "-t aarch64 -O1 --no-receipt"; // matches tools/reference/site.mjs
 const DRAFT_KEY = "sigma-playground-draft";
-const INPUT_KEY = "sigma-playground-stdin";
 const SNAPSHOT_DB = "sigma-playground-state";
-const SHARE_V2 = "sigma-playground-v2:";
 
 async function encodeSharedSource(source) {
   if (typeof CompressionStream === "undefined") throw new Error("This browser cannot compress share links");
@@ -39,7 +37,6 @@ async function decodeSharedSource(encoded) {
 
 const $ = (id) => document.getElementById(id);
 const src = $("play-src");
-const stdin = $("play-stdin");
 const hlCode = $("play-hl");
 const runBtn = $("play-run");
 const status = $("play-status");
@@ -67,11 +64,6 @@ src.addEventListener("input", () => {
   paint();
   try {
     localStorage.setItem(DRAFT_KEY, src.value);
-  } catch {}
-});
-stdin.addEventListener("input", () => {
-  try {
-    localStorage.setItem(INPUT_KEY, stdin.value);
   } catch {}
 });
 src.addEventListener("scroll", () => {
@@ -497,15 +489,10 @@ async function run() {
   term.write("\x1b[2J\x1b[H");
   // A fresh name each time: the guest may cache a mounted file's old size for a second.
   mem.writeFile(`/main-${n}.sig`, src.value);
-  const input = stdin.value;
-  if (input.length) mem.writeFile("/stdin.txt", input);
   try {
     // Run in a dedicated PTY instead of as a child of the interactive shell.
     // unkernel can then signal/close the program without sacrificing the shell.
-    // A supplied stdin payload is replayed from a mounted file and then EOFs;
-    // an empty field leaves the PTY connected for interactive terminal input.
-    const inputRedirect = input.length ? " < /mnt/play/stdin.txt" : "";
-    const session = await vm.spawn("/bin/sh", ["-c", `cp /mnt/play/main-${n}.sig main.sig && sig main.sig ${SIG_FLAGS} -o main && exec ./main${inputRedirect}`], {
+    const session = await vm.spawn("/bin/sh", ["-c", `cp /mnt/play/main-${n}.sig main.sig && sig main.sig ${SIG_FLAGS} -o main && exec ./main`], {
       cols: term.cols,
       rows: term.rows,
       cwd: "/tmp/play",
@@ -546,8 +533,7 @@ async function share() {
   shareBtn.disabled = true;
   shareBtn.textContent = "Compressing…";
   try {
-    const payload = SHARE_V2 + JSON.stringify({ source: src.value, stdin: stdin.value });
-    const encoded = await encodeSharedSource(payload);
+    const encoded = await encodeSharedSource(src.value);
     const url = new URL(location.href);
     url.hash = `src=${encoded}`;
     history.replaceState(null, "", url);
@@ -710,40 +696,21 @@ try {
 } catch {}
 if (wanted.startsWith("src=")) {
   try {
-    const decoded = await decodeSharedSource(wanted.slice(4));
-    if (decoded.startsWith(SHARE_V2)) {
-      const sharedState = JSON.parse(decoded.slice(SHARE_V2.length));
-      if (typeof sharedState.source !== "string" || typeof sharedState.stdin !== "string")
-        throw new Error("invalid shared playground state");
-      setSource(sharedState.source);
-      stdin.value = sharedState.stdin;
-      try {
-        localStorage.setItem(INPUT_KEY, stdin.value);
-      } catch {}
-    } else {
-      // Links created before stdin was added contain the source text alone.
-      setSource(decoded);
-    }
+    setSource(await decodeSharedSource(wanted.slice(4)));
     pickName.textContent = "Shared code";
     shared = true;
   } catch (err) {
     status.textContent = `Could not open share link: ${err.message || err}`;
     if (examples[0]) showExample(examples[0].id);
   }
-} else {
-  try {
-    const savedInput = localStorage.getItem(INPUT_KEY);
-    if (savedInput !== null) stdin.value = savedInput;
-  } catch {}
-  if (!(wanted && showExample(wanted))) {
-    if (draft) {
-      setSource(draft);
-      pickName.textContent = "Your code";
-    } else {
-      const hello = examples.find((ex) => ex.page === "examples/basics" && ex.section === "hello.sig");
-      if (hello) showExample(hello.id);
-      else if (examples[0]) showExample(examples[0].id);
-    }
+} else if (!(wanted && showExample(wanted))) {
+  if (draft) {
+    setSource(draft);
+    pickName.textContent = "Your code";
+  } else {
+    const hello = examples.find((ex) => ex.page === "examples/basics" && ex.section === "hello.sig");
+    if (hello) showExample(hello.id);
+    else if (examples[0]) showExample(examples[0].id);
   }
 }
 

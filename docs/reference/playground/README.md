@@ -29,12 +29,9 @@ Safari 27+.
 ## The playground page
 
 `playground.html` has an editor, a list of every runnable example in the
-reference, a standard-input field, and a terminal on an interactive shell in
-the guest. Run compiles and executes the editor contents in a separate PTY,
-leaving that shell usable for manual commands, with `sig` on `PATH`. Text in
-the standard-input field is sent to the program and then closed (EOF); leave
-it empty to type directly into the terminal. The field is saved locally and
-included in new share links. Older source-only share links still work.
+reference, and a terminal on an interactive shell in the guest. Run compiles
+and executes the editor contents in a separate PTY, leaving that shell usable
+for manual commands, with `sig` on `PATH`.
 
 The page compiles in the browser with the real compiler. `play/sdk.tgz` holds
 `build/sig`, `runtime/`, the std sources, and a std module cache warmed by

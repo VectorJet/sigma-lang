@@ -5,13 +5,15 @@
  * The program is loaded from a file; ',' reads one byte from stdin and '.'
  * writes one byte to stdout. EOF stores zero, so ,[.,] echoes stdin to EOF:
  *     printf ',[.,]' > echo.bf
- *     printf 'hello' | ./build/brainfuck echo.bf
+ *     ./build/brainfuck echo.bf    (type text, then press Ctrl+D)
+ * or: printf 'hello' | ./build/brainfuck echo.bf
  * The 30,000-cell tape wraps byte values but not the data pointer. Bracket
  * scans detect malformed programs instead of wandering out of bounds.
  */
 
 use[std::io];
 use[std::io::writer];
+use[std::io::reader];
 use[std::fs::file];
 use[std::fs::error];
 use[std::process::args];
@@ -78,6 +80,7 @@ func run[program: str] return[i64] {
     mut dp: i64 = 0;
     mut ip: i64 = 0;
     expr output = writer::stdout[];
+    expr input = reader::stdin[];
 
     limit[ip < (program.len as i64)] {
         expr instruction = program[ip];
@@ -109,7 +112,11 @@ func run[program: str] return[i64] {
             set ip += 1;
         } elif[instruction == 44] {
             mut one: array[u8, 1];
-            match file::read[0, one[..]] {
+            mut address: i64 = 0;
+            @unsafe {
+                set address = bitcast[addr[one[0]], i64];
+            };
+            match input.read_some[address, 1] {
                 Ok[n] => {
                     if[n == 0] {
                         set tape[dp] = 0;

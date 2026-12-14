@@ -482,15 +482,11 @@ function playBody() {
     <button id="play-run" type="button" class="play-btn primary" disabled title="Ctrl+Enter">Run</button>
   </div>
   <div class="play-panes">
-    <section class="play-pane editor-pane" aria-label="Editor">
+    <section class="play-pane" aria-label="Editor">
       <div class="pane-head">main.sig</div>
       <div class="play-editor"><pre class="play-hl" aria-hidden="true"><code id="play-hl"></code></pre><textarea id="play-src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Sigma source"></textarea></div>
     </section>
-    <section class="play-pane stdin-pane" aria-label="Standard input">
-      <label class="pane-head" for="play-stdin">standard input <span class="pane-note">Sent on Run, then EOF · leave empty for terminal input</span></label>
-      <textarea id="play-stdin" class="play-stdin" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Program standard input" placeholder="Text read by io::readln, Brainfuck ',' and other stdin calls…"></textarea>
-    </section>
-    <section class="play-pane terminal-pane" aria-label="Terminal">
+    <section class="play-pane" aria-label="Terminal">
       <div class="pane-head">terminal <span class="pane-note">Linux in your browser · <code>sig</code> is on PATH · Stop or Ctrl+C interrupts a run</span></div>
       <div class="play-term" id="play-term"></div>
     </section>
