@@ -570,6 +570,36 @@ export func drv_run_tool[av: i64, outp_text: cstr, errtoo: i64, replay: i64] ret
     return r;
 }
 
+/*
+ * A header import has one expected sigcc failure: an include that cannot be
+ * opened. The driver reports that as D040 after seeing an empty declarations
+ * file. Other sigcc failures (notably C087 from a static assertion in the
+ * header) must remain visible. Capture the structured report so only the
+ * missing-include diagnostic is consumed here.
+ */
+export func drv_run_header[av: i64, outp_text: cstr, errtoo: i64] return[i64] {
+    mut stem: i64 = G_outbase;
+    if[stem == 0] {
+        set stem = cstr_addr["sigc"];
+    };
+    expr path = cstr_addr[cat3[cstr_at[stem], ".zork", cstr_at[int_text[G_nzork]]]];
+    set G_nzork += 1;
+    drv_unlink[path];
+    set G_spawn_env  = cstr_addr[cat2["SIGMA_ZORK_REPORTS=", cstr_at[path]]];
+    expr r           = drv_run[av, outp_text, errtoo];
+    set G_spawn_env  = 0;
+    expr reports     = read_file[path];
+    mut missing: i64 = 0;
+    if[reports != 0 && mem_find[buf_data[reports], buf_len[reports], "cannot open file", 16] >= 0] {
+        set missing = 1;
+    };
+    if[missing == 0] {
+        zork_ingest[path];
+    };
+    drv_unlink[path];
+    return r;
+}
+
 mut G_nquery: i64 = 0;
 
 // a toolchain-context question for sigil (tool 0) or sigcc (tool 1) about
@@ -1347,10 +1377,8 @@ export func drv_header[name: i64, importer: i64] return[i64] {
     vec_push[av, "-o"];
     vec_push[av, inf];
     vec_push[av, cf];
-    // Keep sigcc's diagnostics visible. Redirecting both streams to
-    // /dev/null made a C parse/preprocess failure look like a missing
-    // header (D040), hiding the actual diagnostic such as C087.
-    if[drv_run[av, cstr_at[0], 0] != 0] {
+    // A missing include is D040; a real C error in the header remains C087.
+    if[drv_run_header[av, cstr_at[0], 0] != 0] {
         write_text[cstr_addr[inf], ""];
     };
     return cstr_addr[inf];
