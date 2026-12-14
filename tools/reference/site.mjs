@@ -587,6 +587,14 @@ if (withRun) {
     await copyFile(join(unkernelDir, f), join(ukOut, f));
   for (const f of ["LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"])
     await copyFile(join(unkernelDir, "..", f), join(ukOut, f));
+  // Invalidate a saved browser VM whenever either the Sigma SDK or unkernel
+  // changes. The browser can then restore the already-unpacked toolchain.
+  const sdkVersion = createHash("sha256");
+  sdkVersion.update(await readFile(join(outDir, "play", "sdk.tgz")));
+  sdkVersion.update(await readFile(join(webDir, "playground.js")));
+  for (const f of ["web.mjs", "unkernel.wasm", "_chunks/core.mjs", "_chunks/client.mjs"])
+    sdkVersion.update(await readFile(join(ukOut, f)));
+  await writeFile(join(outDir, "play", "sdk.version"), `${sdkVersion.digest("hex")}\n`);
   rmSync(scratch, { recursive: true, force: true });
   console.log(`reference site: ${compiled} examples compiled for aarch64`);
 }

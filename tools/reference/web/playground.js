@@ -1,11 +1,12 @@
 /* The playground: an editor, the reference's examples, and a terminal.
  *
  * The page boots unkernel (Linux compiled to WebAssembly) and unpacks
- * play/sdk.tgz at SDK_PATH in the guest: the real compiler, the runtime,
- * the std sources, and a warm std module cache. The terminal is a shell on
- * a pty in the guest. Run copies the editor's text into the guest and types
- * the compile-and-run command into that shell, so everything happens in the
- * open, and the shell stays usable for `sig` by hand.
+ * play/sdk.tgz at SDK_PATH on the first visit: the real compiler, runtime,
+ * std sources, and a warm std module cache. That idle guest is snapshotted
+ * in IndexedDB and restored on later visits, avoiding another SDK download
+ * and extraction. The terminal is a shell on a pty in the guest. Run copies
+ * the editor's text into the guest and executes it in a separate pty, leaving
+ * the interactive shell usable for `sig` by hand.
  */
 import { hl } from "./highlight.js";
 import { Terminal } from "./xterm/xterm.mjs";
@@ -14,6 +15,7 @@ import { FitAddon } from "./xterm/addon-fit.mjs";
 const SDK_PATH = "/tmp/sigma-sdk"; // matches tools/reference/site.mjs
 const SIG_FLAGS = "-t aarch64 -O1 --no-receipt"; // matches tools/reference/site.mjs
 const DRAFT_KEY = "sigma-playground-draft";
+const SNAPSHOT_DB = "sigma-playground-state";
 
 async function encodeSharedSource(source) {
   if (typeof CompressionStream === "undefined") throw new Error("This browser cannot compress share links");
@@ -223,13 +225,100 @@ fit.fit();
 new ResizeObserver(() => fit.fit()).observe($("play-term"));
 
 let shell = null;
+let runSession = null;
 let mem = null;
+let vm = null;
 let runs = 0;
 let activeRun = null;
-const outputDecoder = new TextDecoder();
+
+function openSnapshotDb() {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB is unavailable"));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(SNAPSHOT_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("snapshots", { keyPath: "version" });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("could not open the playground cache"));
+    request.onblocked = () => reject(new Error("the playground cache is blocked by another tab"));
+  });
+}
+
+async function readSnapshot(version) {
+  const db = await openSnapshotDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("snapshots", "readonly");
+      const request = tx.objectStore("snapshots").get(version);
+      request.onsuccess = async () => {
+        const record = request.result;
+        if (!record?.bytes) return resolve(null);
+        try {
+          const bytes = new Uint8Array(record.bytes);
+          if (!record.compressed) return resolve(bytes);
+          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+          resolve(new Uint8Array(await new Response(stream).arrayBuffer()));
+        } catch (error) {
+          reject(error);
+        }
+      };
+      request.onerror = () => reject(request.error || new Error("could not read the playground cache"));
+      tx.onabort = () => reject(tx.error || new Error("the playground cache read was aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function writeSnapshot(version, bytes) {
+  const db = await openSnapshotDb();
+  try {
+    let stored = bytes;
+    let compressed = false;
+    if (typeof CompressionStream !== "undefined") {
+      try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+        stored = new Uint8Array(await new Response(stream).arrayBuffer());
+        compressed = true;
+      } catch (error) {
+        console.warn("Could not compress the saved Sigma workspace; storing it uncompressed", error);
+      }
+    }
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("snapshots", "readwrite");
+      const store = tx.objectStore("snapshots");
+      store.clear(); // Keep one version; old kernel snapshots can be sizeable.
+      store.put({ version, bytes: stored.slice().buffer, compressed });
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("could not save the playground cache"));
+      tx.onabort = () => reject(tx.error || new Error("the playground cache write was aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function clearSnapshot(version) {
+  const db = await openSnapshotDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("snapshots", "readwrite");
+      tx.objectStore("snapshots").delete(version);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("could not clear the playground cache"));
+      tx.onabort = () => reject(tx.error || new Error("the playground cache clear was aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function clearStopTimers(state) {
+  for (const timer of state?.stopTimers || []) clearTimeout(timer);
+  if (state) state.stopTimers = [];
+}
 
 function finishRun(exitCode) {
   const finished = activeRun;
+  clearStopTimers(finished);
   activeRun = null;
   runBtn.disabled = false;
   runBtn.textContent = "Run";
@@ -239,125 +328,204 @@ function finishRun(exitCode) {
     : `Finished${exitCode == null ? "" : ` (exit ${exitCode})`}`;
 }
 
-function receiveShellOutput(bytes) {
-  const chunk = typeof bytes === "string" ? bytes : outputDecoder.decode(bytes, { stream: true });
-  const state = activeRun;
-  if (!state) {
-    term.write(chunk);
-    return;
-  }
-
-  if (state.markerSeen) {
-    const after = state.pending + chunk;
-    const result = after.match(/^:(\d+)\r?\n/);
-    if (!result) {
-      state.pending = after;
-      return;
-    }
-    term.write(after.slice(result[0].length));
-    finishRun(Number(result[1]));
-    return;
-  }
-
-  const combined = state.pending + chunk;
-  const markerAt = combined.indexOf(state.marker);
-  if (markerAt >= 0) {
-    term.write(combined.slice(0, markerAt));
-    const after = combined.slice(markerAt + state.marker.length);
-    const result = after.match(/^:(\d+)\r?\n/);
-    if (result) {
-      term.write(after.slice(result[0].length));
-      finishRun(Number(result[1]));
-    } else {
-      // The PTY may split the marker, colon, exit code and newline over
-      // separate chunks. Hold the suffix until the complete status arrives.
-      state.markerSeen = true;
-      state.pending = after;
-    }
-    return;
-  }
-
-  // Keep only a suffix that could be the start of the completion marker, so
-  // ordinary program output remains live even when the program never exits.
-  let hold = Math.min(combined.length, state.marker.length - 1);
-  while (hold > 0 && !state.marker.startsWith(combined.slice(-hold))) hold--;
-  const visible = combined.length - hold;
-  if (visible) term.write(combined.slice(0, visible));
-  state.pending = combined.slice(visible);
+function pipeOutput(session) {
+  const decoder = new TextDecoder();
+  session.output.pipeTo(new WritableStream({
+    write(bytes) {
+      term.write(typeof bytes === "string" ? bytes : decoder.decode(bytes, { stream: true }));
+    },
+    close() {
+      const tail = decoder.decode();
+      if (tail) term.write(tail);
+    },
+  }));
 }
 
 function stopRun() {
-  if (!shell || !activeRun || activeRun.stopping) return;
-  activeRun.stopping = true;
+  if (!runSession || !activeRun || activeRun.stopping) return;
+  const state = activeRun;
+  state.stopping = true;
   runBtn.disabled = true;
   runBtn.textContent = "Stopping…";
-  runBtn.title = "Interrupting the running program";
+  runBtn.title = "Sending SIGINT to the running program";
   status.textContent = "Stopping…";
-  shell.write("\x03");
+  try {
+    // Each Run gets its own PTY. Signal that process directly; never signal
+    // the persistent interactive shell that remains available to the user.
+    runSession.kill("SIGINT");
+  } catch (error) {
+    console.warn("PTY SIGINT failed; falling back to Ctrl+C input", error);
+    runSession.write("\x03");
+  }
+  // A program can deliberately ignore SIGINT. Escalate rather than leaving
+  // the Stop button stuck forever. Only this run's PTY is affected.
+  state.stopTimers = [
+    setTimeout(() => {
+      if (activeRun === state && runSession) runSession.kill("SIGTERM");
+    }, 500),
+    setTimeout(() => {
+      if (activeRun === state && runSession) runSession.kill("SIGKILL");
+    }, 1500),
+  ];
 }
 
-async function boot() {
-  status.textContent = "Booting Linux…";
-  term.write("\x1b[2mBooting Linux in your browser (unkernel)…\x1b[0m\r\n");
-  const uk = await import(new URL("unkernel/web.mjs", document.baseURI).href);
-  mem = new uk.MemoryFs();
-  const [vm, sdk] = await Promise.all([
-    uk.createKernel({ mounts: { "/mnt/play": mem } }),
-    fetch("play/sdk.tgz").then((r) => {
-      if (!r.ok) throw new Error(`play/sdk.tgz: ${r.status}`);
-      return r.arrayBuffer();
-    }),
-  ]);
-  status.textContent = "Unpacking the compiler…";
-  term.write("\x1b[2mUnpacking the Sigma toolchain…\x1b[0m\r\n");
-  mem.writeFile("/sdk.tgz", new Uint8Array(sdk));
-  const r = await vm.exec(
-    "/bin/sh",
-    ["-c", `mkdir -p ${SDK_PATH} /tmp/play && tar xzf /mnt/play/sdk.tgz -C ${SDK_PATH}`],
-    { timeout: 120000 },
-  );
-  if (r.exitCode !== 0) throw new Error(r.stderr || "unpacking the toolchain failed");
-
-  shell = await vm.spawn("/bin/sh", [], {
+async function startShell() {
+  const session = await vm.spawn("/bin/sh", [], {
     cols: term.cols,
     rows: term.rows,
     cwd: "/tmp/play",
     env: { PATH: `${SDK_PATH}/build:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, PS1: "play$ ", HOME: "/tmp/play" },
   });
-  shell.output.pipeTo(new WritableStream({ write: receiveShellOutput }));
-  term.onData((d) => shell.write(d));
-  term.onResize(({ cols, rows }) => shell.resize(cols, rows));
-  shell.ended.then(() => {
-    term.write("\r\n\x1b[2m[shell ended: reload the page for a new one]\x1b[0m\r\n");
+  shell = session;
+  pipeOutput(session);
+  session.ended.then(() => {
+    if (shell !== session) return;
     shell = null;
-    activeRun = null;
-    runBtn.disabled = true;
-    runBtn.textContent = "Run";
-    status.textContent = "Shell ended";
+    term.write("\r\n\x1b[2m[shell ended: reload the page for a new one]\x1b[0m\r\n");
+    if (!activeRun) {
+      runBtn.disabled = true;
+      runBtn.textContent = "Run";
+      status.textContent = "Shell ended";
+    }
+  });
+}
+
+async function boot() {
+  status.textContent = "Loading Linux runtime…";
+  term.write("\x1b[2mLoading Linux in your browser (unkernel)…\x1b[0m\r\n");
+  const uk = await import(new URL("unkernel/web.mjs", document.baseURI).href);
+
+  let version = "";
+  try {
+    const response = await fetch("play/sdk.version", { cache: "no-cache" });
+    if (response.ok) version = (await response.text()).trim();
+  } catch (error) {
+    console.warn("Could not check the cached toolchain version", error);
+  }
+
+  let saved = null;
+  if (version) {
+    try {
+      saved = await readSnapshot(version);
+    } catch (error) {
+      console.warn("Could not read the cached Sigma workspace", error);
+    }
+  }
+
+  if (saved) {
+    status.textContent = "Restoring the cached compiler…";
+    term.write("\x1b[2mRestoring the saved Linux + Sigma toolchain…\x1b[0m\r\n");
+    try {
+      vm = await uk.createKernel({ restore: uk.decodeSnapshot(saved) });
+      term.write("\x1b[2mRestored; no toolchain download or extraction needed.\x1b[0m\r\n");
+    } catch (error) {
+      console.warn("The saved Sigma workspace could not be restored; rebuilding it", error);
+      vm = null;
+      try {
+        await clearSnapshot(version);
+      } catch (clearError) {
+        console.warn("Could not remove the stale Sigma workspace", clearError);
+      }
+    }
+  }
+
+  if (!vm) {
+    status.textContent = "Booting Linux…";
+    term.write("\x1b[2mFirst run: preparing the Sigma toolchain…\x1b[0m\r\n");
+    vm = await uk.createKernel();
+    const response = await fetch("play/sdk.tgz");
+    if (!response.ok) throw new Error(`play/sdk.tgz: ${response.status}`);
+    const sdk = new Uint8Array(await response.arrayBuffer());
+    status.textContent = "Installing the compiler…";
+    term.write("\x1b[2mUnpacking the Sigma toolchain (first run only)…\x1b[0m\r\n");
+    const mkdir = await vm.exec("/bin/mkdir", ["-p", SDK_PATH, "/tmp/play"]);
+    if (mkdir.exitCode !== 0) throw new Error(mkdir.stderr || "could not prepare the toolchain directory");
+    const unpack = await vm.exec("/bin/tar", ["xzf", "-", "-C", SDK_PATH], {
+      input: sdk,
+      timeout: 120000,
+    });
+    if (unpack.exitCode !== 0) throw new Error(unpack.stderr || "unpacking the toolchain failed");
+
+    if (version) {
+      status.textContent = "Saving the warm start…";
+      try {
+        const snapshot = await vm.snapshot({ dropCaches: true });
+        await writeSnapshot(version, uk.encodeSnapshot(snapshot));
+        term.write("\x1b[2mSaved the warm start for the next visit.\x1b[0m\r\n");
+      } catch (error) {
+        console.warn("Could not persist the Sigma workspace; this visit will still work", error);
+        term.write("\x1b[2mWarm-start caching is unavailable in this browser; future visits will boot normally.\x1b[0m\r\n");
+      }
+    }
+  }
+
+  // Mount the editor's scratch files after restoring the VM. The saved
+  // snapshot intentionally has no host mounts, so it stays portable.
+  mem = new uk.MemoryFs();
+  await vm.mount("/mnt/play", mem);
+  await startShell();
+  term.onData((d) => (runSession || shell)?.write(d));
+  term.onResize(({ cols, rows }) => {
+    shell?.resize(cols, rows);
+    runSession?.resize(cols, rows);
   });
   status.textContent = "Ready · Ctrl+Enter to run";
   runBtn.disabled = false;
 }
 
-function run() {
+async function run() {
   if (activeRun) {
     stopRun();
     return;
   }
-  if (!shell || runBtn.disabled) return;
+  if (!shell || !vm || runBtn.disabled) return;
   const n = ++runs;
-  const marker = `__SIGMA_PLAYGROUND_DONE_${n}__`;
-  activeRun = { marker, pending: "", stopping: false };
-  runBtn.disabled = false;
-  runBtn.textContent = "Stop";
-  runBtn.title = "Stop the program (Ctrl+C)";
-  status.textContent = "Running… · Stop or Ctrl+C to interrupt";
+  const state = { stopping: false, stopTimers: [] };
+  activeRun = state;
+  runBtn.disabled = true;
+  runBtn.textContent = "Starting…";
+  runBtn.title = "Starting the compiler";
+  status.textContent = "Starting…";
+  term.write("\x1b[2J\x1b[H");
   // A fresh name each time: the guest may cache a mounted file's old size for a second.
   mem.writeFile(`/main-${n}.sig`, src.value);
-  shell.write(
-    `clear; rm -f main; cp /mnt/play/main-${n}.sig main.sig && sig main.sig ${SIG_FLAGS} -o main && ./main; code=$?; printf '\\r\\n\\137\\137SIGMA_PLAYGROUND_DONE_%s__:%s\\r\\n' '${n}' "$code"\n`,
-  );
-  term.focus();
+  try {
+    // Run in a dedicated PTY instead of as a child of the interactive shell.
+    // unkernel can then signal/close the program without sacrificing the shell.
+    const session = await vm.spawn("/bin/sh", ["-c", `cp /mnt/play/main-${n}.sig main.sig && sig main.sig ${SIG_FLAGS} -o main && exec ./main`], {
+      cols: term.cols,
+      rows: term.rows,
+      cwd: "/tmp/play",
+      env: { PATH: `${SDK_PATH}/build:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: "/tmp/play" },
+    });
+    if (activeRun !== state) {
+      session.kill("SIGKILL");
+      return;
+    }
+    runSession = session;
+    pipeOutput(session);
+    session.ended.then((end) => {
+      if (runSession === session) runSession = null;
+      if (activeRun !== state) return;
+      finishRun(end.type === "exit" ? end.code : null);
+    }, (error) => {
+      if (runSession === session) runSession = null;
+      if (activeRun !== state) return;
+      console.error("Playground run session failed", error);
+      finishRun(null);
+    });
+    runBtn.disabled = false;
+    runBtn.textContent = "Stop";
+    runBtn.title = "Stop the program (Ctrl+C)";
+    status.textContent = "Running… · Stop or Ctrl+C to interrupt";
+    term.focus();
+  } catch (error) {
+    if (activeRun === state) {
+      finishRun(null);
+      status.textContent = `Could not start run: ${error.message || error}`;
+      term.write(`\r\n\x1b[31m${error.message || error}\x1b[0m\r\n`);
+    }
+  }
 }
 runBtn.addEventListener("click", run);
 
