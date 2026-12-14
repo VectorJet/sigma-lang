@@ -80,7 +80,7 @@ func run[program: str] return[i64] {
     mut dp: i64 = 0;
     mut ip: i64 = 0;
     expr output = writer::stdout[];
-    expr input = reader::stdin[];
+    expr input  = reader::stdin[];
 
     limit[ip < (program.len as i64)] {
         expr instruction = program[ip];
