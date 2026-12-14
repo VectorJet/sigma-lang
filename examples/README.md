@@ -37,7 +37,7 @@ build/sigc examples/basics/hello.sig -o build/hello && ./build/hello
 | `siglisp.sig` + `siglisp/` | A multi-module Lisp interpreter, reader and symbolic math |
 | `life.sig` | Conway's Game of Life with buffered terminal output |
 | `radio.sig` | TCP server/client, name resolution and typed socket APIs |
-| `brainfuck.sig` | Bounded interpreter with bracket validation |
+| `brainfuck.sig` | Bounded interpreter with bracket validation, byte-wise stdin, and zero-on-EOF input |
 | `calculator.sig` | Input parsing and checked integer arithmetic |
 | `editor.sig` | A bounded terminal editor with save/discard handling |
 | `goto.sig` | An explicit program-counter state machine |

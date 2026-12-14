@@ -2,9 +2,12 @@
  * examples/apps/brainfuck.sig — a small, safe Brainfuck interpreter.
  *
  * Run: ./build/brainfuck program.bf
- * The program is loaded from a file; ',' reads from stdin and '.' writes to
- * stdout. The 30,000-cell tape wraps byte values but not the data pointer.
- * Bracket scans detect malformed programs instead of wandering out of bounds.
+ * The program is loaded from a file; ',' reads one byte from stdin and '.'
+ * writes one byte to stdout. EOF stores zero, so ,[.,] echoes stdin to EOF:
+ *     printf ',[.,]' > echo.bf
+ *     printf 'hello' | ./build/brainfuck echo.bf
+ * The 30,000-cell tape wraps byte values but not the data pointer. Bracket
+ * scans detect malformed programs instead of wandering out of bounds.
  */
 
 use[std::io];

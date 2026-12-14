@@ -568,8 +568,20 @@ html[data-theme="dark"] #search { background: rgba(0, 0, 0, .62); }
 }
 .play-btn.primary { color: #fff; background: var(--acc); border-color: var(--acc); }
 .play-btn:disabled { opacity: .5; cursor: default; }
-.play-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.play-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 9rem;
+  grid-template-areas: "editor terminal" "stdin terminal";
+  gap: .75rem;
+}
 .play-pane { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); background: var(--bg2); }
+.editor-pane { grid-area: editor; }
+.stdin-pane { grid-area: stdin; }
+.stdin-pane .pane-head { display: block; }
+.terminal-pane { grid-area: terminal; }
 .pane-head {
   font: 11px/1 var(--mono);
   letter-spacing: .06em;
@@ -580,6 +592,23 @@ html[data-theme="dark"] #search { background: rgba(0, 0, 0, .62); }
 }
 .pane-note { text-transform: none; letter-spacing: 0; margin-left: .5rem; }
 .pane-note code { font-size: inherit; }
+.play-stdin {
+  display: block;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  padding: .55rem .7rem;
+  color: var(--fg);
+  background: var(--bg);
+  font: 12.5px/1.5 var(--mono);
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.play-stdin::placeholder { color: var(--mute); opacity: .75; }
 .play-editor { position: relative; flex: 1; min-height: 0; }
 .play-editor .play-hl, .play-editor textarea {
   position: absolute;
@@ -606,6 +635,10 @@ html[data-theme="dark"] #search { background: rgba(0, 0, 0, .62); }
 .play-term { flex: 1; min-height: 0; background: #0f1115; padding: .4rem; }
 @media (max-width: 860px) {
   .play { height: auto; }
-  .play-panes { grid-template-columns: 1fr; }
-  .play-pane { height: 26rem; }
+  .play-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 26rem 10rem 26rem;
+    grid-template-areas: "editor" "stdin" "terminal";
+  }
+  .play-pane { height: auto; }
 }
