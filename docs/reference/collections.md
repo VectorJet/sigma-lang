@@ -33,6 +33,54 @@ container, so a program imports only what it uses.
   default, so a missing key needs no match.
 - A `hashmap` and `hashset` take a `str` or `i64` key through their
   constructor; there is no user hash function in the current library.
+
+## Maps and sets
+
+| Type | Constructor | Key |
+|---|---|---|
+| map | `hashmap_i64[V][alloc]`, `hashmap_str[V][alloc]` | `i64` or `str` |
+| set | `hashset_i64[alloc]`, `hashset_str[alloc]` | `i64` or `str` |
+| map | `stringmap[alloc]` | `str`, value `i64` |
+
+A map and a set grow through the allocator, so their insertions return
+`T!E`:
+
+- `m.put[key, value]` returns `Ok[was_present]`. It replaces an existing
+  value and keeps the count.
+- `m.get_or[key, default]` returns the value or the default. `m.contains[key]`
+  is a `bool`. `m.get_ptr[key]` returns a pointer to the value, or `0` when
+  the key is absent.
+- `m.remove[key]` returns `true` when it removed the key.
+- `s.insert[value]` returns `Ok[fresh]`. `s.contains[value]` is a `bool`, and
+  `s.remove[value]` returns `true` when it removed the value.
+- `count` is the number of entries. `clear` keeps the allocation and empties
+  the table; `deinit` frees it.
+- A map's iteration order is not specified. `next_slot[i]` and `key_at[slot]`
+  visit each entry once; the order may change after an insertion.
+- A set stores membership only. To change the value behind a key, use a map.
+
+```sigma run title="A map and a set"
+use[std::io];
+use[std::alloc::heap];
+use[hashmap_i64 from std::collections::hashmap];
+use[hashset_i64 from std::collections::hashset];
+
+func main[] {
+    mut m = hashmap_i64[i64][heap::default_allocator[]];
+    m.put[7, 70];
+    m.put[9, 90];
+    io::print[m.count[], " ", m.get_or[7, 0], " ", m.get_or[8, 0 - 1], "\n"];
+    mut s = hashset_i64[heap::default_allocator[]];
+    s.insert[3];
+    s.insert[3];
+    io::print[s.count[], " ", s.contains[3], " ", s.contains[4], "\n"];
+}
+```
+
+```text expect=0
+2 70 -1
+1 true false
+```
 - A `text::builder` takes an allocator, and its `to_owned` returns an owned
   `str` or an allocation error.
 - Freeing is a call on the module: `text::free[s]`. A container has a

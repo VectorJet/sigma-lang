@@ -10,10 +10,12 @@ error.
 |---|---|---|
 | `#[foreign("C")]` | a function declaration | the body comes from C |
 | `#[unsafe_ffi]` | a function | calls foreign code; checks the boundary |
+| `#[packed]` | a store | removes the padding between fields |
 | `#[c_enum]` | a store enum | keeps C enumerator values and aliases |
 | `#[track_caller]` | a function | the caller's site is used for diagnostics |
 | `#[unchecked]` | a function | disables the selected runtime checks |
 | `#[noalias]` | a function returning a pointer | every call returns a fresh object |
+| `#[zork ...]` | a declaration | library diagnostic metadata; see [Zork](zork.md) |
 
 ## Rules
 
@@ -23,6 +25,8 @@ error.
   function, unless the function is already `@unsafe`.
 - `#[c_enum]` is set by the C header importer. It permits two C enumerator
   names to share a value, which an ordinary Sigma enum rejects.
+- `#[packed]` is the same layout as `store[packed]`. It sets the store's
+  alignment to 1, so a packed value may be unaligned in an array.
 - `#[track_caller]` makes a diagnostic or allocation report the caller's
   source location. It does not change the arguments.
 - `#[unchecked]` removes the checks named by the build's options from one
@@ -51,6 +55,33 @@ func text_len[s: cstr] return[u64] {
 > attaches a `prov` alias group to the returned pointer. `#[unchecked]`
 > removes specific `chk` instructions from that function.
 
+## Caller location
+
+A panic inside a `#[track_caller]` function reports the site that called it,
+not the line of the `panic`:
+
+```sigma compile
+#[track_caller]
+func require_positive[n: i64] {
+    if[n <= 0] { panic["value must be positive"]; };
+}
+
+#[track_caller]
+func check[n: i64] {
+    require_positive[n];
+}
+
+func main[] {
+    check[1];
+}
+```
+
+- The marker does not change the arguments or the ABI.
+- When a `#[track_caller]` function calls another, the outer call site is
+  kept, so the report names the original caller.
+- A `?` propagation inside a tracked function keeps the same site.
+- arm32 targets do not record the caller site.
+
 ## Syntax and placement
 
 ```text
@@ -76,10 +107,12 @@ argument  := string | ident | integer
 |---|---|---|
 | `#[foreign("C")]` | ABI name | declaration |
 | `#[unsafe_ffi]` | none | every call |
+| `#[packed]` | none | store layout |
 | `#[c_enum]` | none | store layout |
 | `#[track_caller]` | none | diagnostics |
 | `#[unchecked]` | none | code generation |
 | `#[noalias]` | none | optimization only |
+| `#[zork ...]` | structured forms | declaration and interface |
 
 - `#[foreign("C")]` on a declaration with a body is an error: the body
   belongs to C.

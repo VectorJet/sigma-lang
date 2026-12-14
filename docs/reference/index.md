@@ -57,6 +57,7 @@ executes the example compiled for aarch64.
 - [Contracts and refinements](contracts.md): predicates, refined types
 - [Declarations in English](decl.md): `@decl`, adjectives, `sigc decl`
 - [Effects](effects.md): `pure`, `readonly`, `effect`, `defaults`
+- [Resource profiles](profiles.md): `@profile[...]`, `no_alloc`, `constant_time`
 - [Attributes](attributes.md): `#[foreign]`, `#[unsafe_ffi]`, and the rest
 - [C interop](c-interop.md): `foreign`, `internc`, header imports
 - [I/O](io.md): `io::print`, `io::println`, descriptors, buffering

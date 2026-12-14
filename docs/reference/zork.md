@@ -122,6 +122,76 @@ func main[] return[i64] {
 1 0
 ```
 
+## Errors from user code
+
+`onerror[e] { ... }` is an `errdefer` that sees the error. Its body runs when
+an error leaves the function after the `onerror`, through `?` or an explicit
+`return Err[...]`, with `e` bound read-only to the error value. The error then
+continues to the caller unchanged.
+
+- The body adds context; it does not handle the error. To recover, use
+  `catch`.
+- The body cannot `return`, use `?`, or `break` or `continue` out of itself
+  (S105). `e` is read-only (S009).
+- `onerror` needs a function that returns `T!E`. `e` has type `E` (S105).
+- `onerror` runs on error exits only, newest first, together with the
+  `errdefer`s and `defer`s of the function.
+- Up to 8 rows are kept, each up to 152 bytes. The text is copied, so it may
+  be built on the stack. A new `return Err[...]` starts afresh.
+
+```sigma run title="Adding context on the error path"
+use[std::io];
+use[std::zork];
+
+errset LoadError { Missing; Corrupt; }
+
+func read_part[n: i64] return[i64!LoadError] {
+    if[n == 2] { return Err[LoadError.Corrupt]; };
+    return Ok[n * 10];
+}
+
+func load[path: str] return[i64!LoadError] {
+    onerror[e] {
+        zork::note[path];
+    };
+    expr a = read_part[1]?;
+    expr b = read_part[2]?;
+    return Ok[a + b];
+}
+
+func main[] {
+    expr x = load["a.cfg"] catch[0];
+    io::print[x, "\n"];
+}
+```
+
+```text expect=0
+0
+```
+
+`main` may return `T!E`. An `Ok[v]` is the exit status. An `Err[e]` that
+leaves `main` is reported by `std::zork::boundary` and exits with status 1:
+
+```sigma run title="main returning a result"
+use[std::io];
+
+errset AppError { Broken; }
+
+func main[] return[i64!AppError] {
+    io::print["before\n"];
+    return Err[AppError.Broken];
+}
+```
+
+```text expect=1
+before
+```
+
+The report goes to standard error. `zork::from_error[e]` builds it directly
+from an error value. Its message is `e.message[]` when `E` has that op, and
+otherwise the variant name under its type name (`LoadError.Corrupt`). A plain
+`errset` therefore needs no code of its own.
+
 ## Rules
 
 - A code is capital letters, then digits. A malformed declaration is S103.

@@ -54,6 +54,58 @@ func main[] return[i64] {
 > stdout and exit status. Expectation comments are not compiled into the
 > program. A failing line points at the comment and at the program's output.
 
+## Test items
+
+A test item is `@test[...]` with a name and a body, at the top level of a
+module. In an ordinary build the parser skips it: the body is never checked
+or compiled. In a test build (`sigc --test file.sig`) it becomes a private
+function of its module, so it can call anything the module can. The file's
+`main` is dropped and a generated `main` runs every test through
+`std::test`.
+
+```sigma compile
+@test["digits"] {
+    test::eq[1 + 1, 2];
+}
+
+@test["later", skip = "not written yet"] {
+    test::eq[1, 2];
+}
+
+@test["rejects zero", should_fail] {
+    test::eq[1, 0];
+}
+
+@test["terminates", timeout = 500] {
+    test::check[true, "done"];
+}
+
+@test["vector path", targets = [amd64]] {
+    test::eq[3, 3];
+}
+```
+
+| Option | Effect |
+|---|---|
+| `skip = "why"` | Reports `SKIP name (why)` and counts the test as ignored; the body is still checked but never run |
+| `should_fail` or `should_fail = true` | Passes only when a check in the body fails; those failures are not printed |
+| `timeout = MS` | Runs the test in its own process and kills it after `MS` milliseconds; a timeout is `timed out after MS ms` |
+| `targets = [a, b]` | Builds the test only for those targets (`amd64`, `arm64`, `rv64`, or a triple); elsewhere the body is not compiled and the test is skipped |
+
+- `@bench["name"] { ... }` takes the same options and runs in benchmark
+  mode. The harness applies the same timeout and target rules.
+- Only the root file's test items run. Each module is tested through its own
+  root.
+- An external test file, by convention `name_test.sig`, imports the module
+  like any client and sees only its exports.
+- In a test build every function of the root named `test_xxx[]` with no
+  parameters is a test called `xxx`. `test_setup[]` runs before the first
+  test and `test_teardown[]` after the last.
+- A custom harness is `func test_harness[] return[i64]`. It receives the
+  collected cases through `std::test` and decides what to run and what exit
+  status to return.
+- The old spelling `test "name" { }` is P001 and names the new form.
+
 ## `std::test`
 
 A test that needs more than text uses the test module:

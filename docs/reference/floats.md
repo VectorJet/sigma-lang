@@ -85,3 +85,11 @@ func main[] {
 | float | integer in a typed slot | not implicit; S004 |
 
 A float literal has no suffix and is `f64` unless its slot is `f32`.
+
+## Widths
+
+- `f16` is not a Sigma type. There is no 16-bit float.
+- `f128` is the ABI's 128-bit float. It exists only as the field of a C
+  `long double` aggregate on arm64 and rv64. Sigma has no `f128` literal, no
+  `f128` arithmetic, and no `f128` support on amd64.
+- `complex` is two `f64` fields. It is not a wider float.

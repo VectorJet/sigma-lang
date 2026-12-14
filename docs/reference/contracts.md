@@ -57,6 +57,76 @@ func main[] {
 > is `chk range` or a predicate call on the failure path, followed by a trap.
 > The refined type itself has the base type's layout.
 
+## Invariants
+
+An invariant is a condition that holds on entry and after every change. A
+store declares one with `inv[...]` in its body; a loop declares one after its
+header.
+
+```text
+store S {
+    ...
+    inv[condition];
+}
+
+limit[cond][step]
+inv[condition]
+{ ... }
+```
+
+- Each store `inv` becomes a postcondition on every op of the store. Every
+  mutation of an instance is checked against it.
+- Construction is checked too. A literal whose values are known and violate
+  an invariant is rejected at compile time; otherwise it is guarded at run
+  time.
+- The checker proves an invariant at compile time where it can. An invariant
+  it cannot discharge is a runtime check, and a failure traps R011.
+- `invariant[...]` is the same form as `inv[...]`.
+- A loop invariant is checked on entry and after each iteration. Inside the
+  body it is a fact the checker may use, for example to remove a bounds
+  check.
+- An invariant on a loop follows the loop header and comes before its body.
+- A store invariant may name only the store's fields. A loop invariant may
+  name the bindings in scope at the loop.
+
+```sigma run title="Store and loop invariants"
+use[std::io];
+
+store account {
+    mut balance: i64;
+    inv[balance >= 0];
+    op deposit[self: account, x: i64] {
+        set self.balance += x;
+    }
+    op withdraw[self: account, x: i64] {
+        set self.balance -= x;
+    }
+}
+
+func main[] {
+    mut a = account[balance = 50];
+    a.deposit[40];
+    a.withdraw[20];
+    io::print[a.balance, " "];
+    mut n: i64 = 10;
+    mut i: i64 = 0;
+    limit[i < n][i += 1]
+    inv[0 <= i]
+    inv[i <= n]
+    {
+    };
+    io::print[i, "\n"];
+}
+```
+
+```text expect=0
+70 10
+```
+
+> **Lowering.** A proved invariant emits nothing. A checked store invariant
+> is a condition after the op's body, before the function returns; a checked
+> loop invariant sits at the loop header. Both trap R011 on failure.
+
 ## Preconditions and postconditions
 
 ```text

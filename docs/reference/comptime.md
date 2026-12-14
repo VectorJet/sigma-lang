@@ -105,6 +105,32 @@ when the value exists.
 - Materializing a `sym` into a constant is an error (S052): the value is not
   known at compile time.
 
+`@eval[g, x = v, ...]` materializes a formula. Each binding gives one free
+variable of `g` a value. If every variable is bound to a constant, the result
+folds to a compile-time value; otherwise it lowers to ordinary instructions.
+
+```sigma run title="Evaluating a formula at run time"
+use[std::io];
+
+expr f: sym = x^2 + 3*x + 1;
+expr g: sym = grad[f wrt x];
+
+func main[] {
+    const k: i64 = @eval[g, x = 2];
+    mut t: i64 = 5;
+    io::print[k, " ", @eval[g, x = t], "\n"];
+}
+```
+
+```text expect=0
+7 13
+```
+
+- A formula may be written in place: `@eval[x^2, x = 3]`.
+- A free variable with no binding is S052.
+- The `sym` graph is compile-time data. It has no runtime layout, so it
+  cannot be stored, passed as a value, or returned from a runtime function.
+
 ## Diagnostics
 
 | Code | Meaning |

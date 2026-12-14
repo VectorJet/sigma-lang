@@ -16,7 +16,9 @@ the compiler takes them.
 | package fetching, lock files, registries | planned as Haul; not in the tree |
 | inline assembly among statements | `@asm` is a whole function or op body |
 | threads with shared mutable captures | rejected; a thread needs an `isolated` closure |
-| 128-bit float on amd64 | `f128` is a field type only; no amd64 support |
+| 128-bit float on amd64 | `f128` is a C `long double` field only; no literal, no arithmetic, no amd64 support |
+| `f16` | not a type; there is no 16-bit float |
+| `@inline`, `@export`, `@align` attributes | not Sigma attributes; `export` is a declaration keyword, and an unknown `#[...]` has no effect |
 
 ## Implemented but easy to miss
 
