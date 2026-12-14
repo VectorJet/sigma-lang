@@ -26,6 +26,7 @@ use[
     T_PLUS,
     T_RBRACE,
     T_RBRACK,
+    T_RPAREN,
     T_SEMI,
     from defs
 ];
@@ -339,6 +340,34 @@ func parse_params_in[] return[i64] {
             break;
         };
     };
-    expect[T_RBRACK, "']' to close the parameter list"];
+    if[cur_kind[] == T_RBRACK || cur_kind[] == T_LBRACE || cur_kind[] == KW_RETURN || cur_kind[] == T_EOF] {
+        expect[T_RBRACK, "']' to close the parameter list"];
+        return list_first[head];
+    };
+    // a stray token inside the list (`argv: T as U]`): one error, then skip to
+    // the list's own ']' so the rest of the header still parses
+    parse_error["expected ',' or ']' after the parameter"];
+    skip_param_rest[];
     return list_first[head];
+}
+
+// skip to just after the ']' closing the parameter list; stop before a '{'
+// or ';' outside nested brackets (the list was never closed)
+func skip_param_rest[] {
+    mut depth = 0;
+    limit {
+        expr k = cur_kind[];
+        if[k == T_EOF || (depth == 0 && (k == T_LBRACE || k == T_SEMI))] {
+            return;
+        };
+        if[k == T_LBRACK || k == T_LPAREN] {
+            set depth = depth + 1;
+        } elif[k == T_RBRACK && depth == 0] {
+            advance[];
+            return;
+        } elif[k == T_RBRACK || k == T_RPAREN] {
+            set depth = depth - 1;
+        };
+        advance[];
+    };
 }
