@@ -53,10 +53,11 @@ errset ProcError {
     Canceled;         // the waiting unit was asked to cancel (wait_on)
 }
 
-const O_RDONLY: i64             = 0;
-const O_WRONLY_CREAT_TRUNC: i64 = 577;
-const O_CLOEXEC: i64            = 524288;
-const PTR: i64                  = 8; // argv/envp slot size (64-bit targets)
+const O_RDONLY: i64              = 0;
+const O_WRONLY_CREAT_TRUNC: i64  = 577;
+const O_WRONLY_CREAT_APPEND: i64 = 1089;
+const O_CLOEXEC: i64             = 524288;
+const PTR: i64                   = 8; // argv/envp slot size (64-bit targets)
 
 mut G_echo: bool = true;
 
@@ -75,14 +76,16 @@ const CMD_CTTY: i64        = 4;
 const TIOCSCTTY: i64       = 21518;
 
 store Cmd {
-    mut args:     vector[str];
-    mut in_path:  str; // "" = inherit
-    mut out_path: str;
-    mut err_path: str;
-    mut dir:      str; // "" = the parent's working directory
-    mut code:     i64; // the exit code of the last status/run/output, -1 if none
-    mut flags:    i64; // CMD_MERGE_ERR, CMD_NEW_SESSION, CMD_CTTY
-    mut env_put:  str; // "NAME=VALUE" lines for the child's environment ("" = inherit)
+    mut args:       vector[str];
+    mut in_path:    str; // "" = inherit
+    mut out_path:   str;
+    mut out_append: bool;
+    mut err_path:   str;
+    mut err_append: bool;
+    mut dir:        str; // "" = the parent's working directory
+    mut code:       i64; // the exit code of the last status/run/output, -1 if none
+    mut flags:      i64; // CMD_MERGE_ERR, CMD_NEW_SESSION, CMD_CTTY
+    mut env_put:    str; // "NAME=VALUE" lines for the child's environment ("" = inherit)
 
     // append one argument
     op arg[self: Cmd, s: str] {
@@ -117,9 +120,13 @@ store Cmd {
     // redirect the child's stdin from a file
     op stdin[self: Cmd, path: str] { set self.in_path = path; }
     // redirect the child's stdout to a file (created or truncated)
-    op stdout[self: Cmd, path: str] { set self.out_path = path; }
+    op stdout[self: Cmd, path: str] { set self.out_path = path; set self.out_append = false; }
+    // redirect stdout to a file without truncating it
+    op stdout_append[self: Cmd, path: str] { set self.out_path = path; set self.out_append = true; }
     // redirect the child's stderr to a file (created or truncated)
-    op stderr[self: Cmd, path: str] { set self.err_path = path; }
+    op stderr[self: Cmd, path: str] { set self.err_path = path; set self.err_append = false; }
+    // redirect stderr to a file without truncating it
+    op stderr_append[self: Cmd, path: str] { set self.err_path = path; set self.err_append = true; }
     // run the child in this directory (a relative program path is then
     // looked up from there, as with cd dir && prog)
     op cwd[self: Cmd, path: str] { set self.dir = path; }
@@ -145,11 +152,13 @@ store Cmd {
     // drop the arguments and redirects, keep the memory
     op reset[self: Cmd] {
         self.args.clear[];
-        set self.in_path  = "";
-        set self.out_path = "";
-        set self.err_path = "";
-        set self.dir      = "";
-        set self.flags    = 0;
+        set self.in_path    = "";
+        set self.out_path   = "";
+        set self.out_append = false;
+        set self.err_path   = "";
+        set self.err_append = false;
+        set self.dir        = "";
+        set self.flags      = 0;
     }
 
     op deinit[self: Cmd] {
@@ -506,7 +515,9 @@ func new[] return[Cmd] {
         args = vector_new[str][heap::default_allocator[]],
         in_path = "",
         out_path = "",
+        out_append = false,
         err_path = "",
+        err_append = false,
         dir = "",
         code = 0 - 1,
         flags = 0,
@@ -699,6 +710,15 @@ private func close_fd[fd: i64] {
     };
 }
 
+// A view over one NUL-terminated entry in envp. Called only in the child-side
+// exec search, where allocating or consulting the parent environment is wrong.
+private @unsafe func cstr_at[at: i64] return[str] {
+    if[at == 0] { return ""; };
+    mut n: i64 = 0;
+    limit[deref[bitcast[at + n, rawptr], u8] != 0][n += 1] {};
+    return view[bitcast[at, ptr[u8]], n] as str;
+}
+
 // open the redirect files in the parent, so failures are the parent's;
 // fds[0..3] get the descriptors, -1 = inherit. 0 or -errno.
 private @unsafe func open_redirects[c: Cmd, blk: i64, fds: i64] return[i64] {
@@ -711,12 +731,16 @@ private @unsafe func open_redirects[c: Cmd, blk: i64, fds: i64] return[i64] {
         set deref[bitcast[fds, rawptr], i64] = fd;
     };
     if[c.out_path.len > 0] {
-        expr fd = posix::open[out_cstr[c, blk], O_WRONLY_CREAT_TRUNC | O_CLOEXEC, 420];
+        mut flags = O_WRONLY_CREAT_TRUNC;
+        if[c.out_append] { set flags = O_WRONLY_CREAT_APPEND; };
+        expr fd = posix::open[out_cstr[c, blk], flags | O_CLOEXEC, 420];
         if[fd < 0] { return fd; };
         set deref[bitcast[fds + 8, rawptr], i64] = fd;
     };
     if[c.err_path.len > 0] {
-        expr fd = posix::open[err_cstr[c, blk], O_WRONLY_CREAT_TRUNC | O_CLOEXEC, 420];
+        mut flags = O_WRONLY_CREAT_TRUNC;
+        if[c.err_append] { set flags = O_WRONLY_CREAT_APPEND; };
+        expr fd = posix::open[err_cstr[c, blk], flags | O_CLOEXEC, 420];
         if[fd < 0] { return fd; };
         set deref[bitcast[fds + 16, rawptr], i64] = fd;
     };
@@ -801,10 +825,22 @@ private @unsafe func exec_search[argv: i64, envp: i64, prog: str] return[i64] {
     if[strings::find_byte[prog, 47 as u8] >= 0] {
         return 0 - calls::sys_execve[arg0, argv, envp];
     };
-    mut path = env::get["PATH"];
-    if[!env::has["PATH"]] {
-        set path = "/usr/local/bin:/bin:/usr/bin";
+    // Search the environment that is actually going to execve, including a
+    // Cmd::new_with PATH override, rather than the parent's original PATH.
+    mut path: str  = "";
+    mut found_path = false;
+    mut ei: i64    = 0;
+    if[envp != 0] {
+        limit[deref[bitcast[envp + ei * PTR, rawptr], i64] != 0][ei += 1] {
+            expr entry = cstr_at[deref[bitcast[envp + ei * PTR, rawptr], i64]];
+            if[strings::starts_with[entry, "PATH="]] {
+                set path       = entry[5 until entry.len];
+                set found_path = true;
+                break;
+            };
+        };
     };
+    if[!found_path] { set path = "/usr/local/bin:/bin:/usr/bin"; };
     mut buf: array[u8, 4096];
     expr bufat            = bitcast[addr[buf[0]], i64];
     mut last: i64         = errno::ENOENT;
@@ -982,6 +1018,14 @@ func decode_status[st: i64] return[i64!ProcError] {
  * share frees as others end. Elsewhere a kill is the command's result.
  */
 mut G_last_st: i64 = 0; // the raw wait status wait_code saw last
+
+// The exit status of the process most recently reaped by wait_code. A signal
+// is represented using the conventional shell value 128 + signal number.
+func last_exit_code[] return[i64] {
+    expr signal = G_last_st & 127;
+    if[signal != 0] { return 128 + signal; };
+    return (G_last_st >> 8) & 255;
+}
 
 func oom_lost[tries: i64] return[bool] {
     if[tries >= 4 || env::get["SIGMA_MEMCG"].len == 0] {

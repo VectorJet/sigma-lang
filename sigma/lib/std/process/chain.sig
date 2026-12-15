@@ -32,6 +32,8 @@ store Chain {
     mut in_path:     str;      // the first stage's stdin ("" = inherit)
     mut err:         i64;      // 0, or 1 + the ProcError of a failed start
     mut first_err:   cmd::ProcError;
+    mut failed_name: str;      // argv[0] for the first stage that failed to start
+    mut last_status: i64;      // shell status when a stage ran but exited nonzero
 
     // start the pending stage with its stdout into a new pipe
     op flush[self: Chain] {
@@ -74,7 +76,12 @@ store Chain {
                     Err[e] => { self.fail[cmd::ProcError.OutOfMemory]; },
                 };
             },
-            Err[e] => { self.fail[e]; },
+            Err[e] => {
+                if[self.err == 0 && self.pending.count[] > 0] {
+                    set self.failed_name = self.pending.get[0];
+                };
+                self.fail[e];
+            },
         };
         self.pending.reset[];
         set self.has_pending = false;
@@ -84,8 +91,13 @@ store Chain {
     op cmd[self: Chain, c: cmd::Cmd] return[i64!cmd::ProcError] {
         self.flush[];
         self.pending.extend[c];
+        set self.pending.env_put = c.env_put;
+        if[(c.flags & cmd::CMD_MERGE_ERR) != 0] {
+            self.pending.stderr_to_stdout[];
+        };
         if[c.err_path.len > 0] {
-            self.pending.stderr[c.err_path];
+            if[c.err_append] { self.pending.stderr_append[c.err_path]; }
+            else { self.pending.stderr[c.err_path]; };
         };
         set self.has_pending = true;
         c.reset[];
@@ -114,12 +126,16 @@ store Chain {
         };
         mut failed: bool         = false;
         mut last: cmd::ProcError = cmd::ProcError.Failed;
+        set self.last_status     = 0;
         over[i = 0 until self.pids.count[]] {
             match cmd::wait[self.pids.get[i as i64]] {
                 Ok[x] => {},
                 Err[e] => {
                     set failed = true;
                     set last   = e;
+                    if[e == cmd::ProcError.Failed || e == cmd::ProcError.Signaled] {
+                        set self.last_status = cmd::last_exit_code[];
+                    };
                 },
             };
         };
@@ -133,6 +149,47 @@ store Chain {
             return Err[last];
         };
         return Ok[0];
+    }
+
+    // run the last stage with stdout appended to path, then wait for every stage
+    op end_append_to[self: Chain, path: str] return[i64!cmd::ProcError] {
+        if[self.has_pending] {
+            if[path.len > 0] { self.pending.stdout_append[path]; };
+            self.start[0 - 1];
+        };
+        if[self.prev_rd >= 0] {
+            calls::sys_close[self.prev_rd];
+            set self.prev_rd = 0 - 1;
+        };
+        mut failed: bool         = false;
+        mut last: cmd::ProcError = cmd::ProcError.Failed;
+        set self.last_status     = 0;
+        over[i = 0 until self.pids.count[]] {
+            match cmd::wait[self.pids.get[i as i64]] {
+                Ok[x] => {},
+                Err[e] => {
+                    set failed = true;
+                    set last   = e;
+                    if[e == cmd::ProcError.Failed || e == cmd::ProcError.Signaled] {
+                        set self.last_status = cmd::last_exit_code[];
+                    };
+                },
+            };
+        };
+        self.pids.clear[];
+        expr start_err = self.err;
+        set self.err   = 0;
+        if[start_err != 0] { return Err[self.first_err]; };
+        if[failed] { return Err[last]; };
+        return Ok[0];
+    }
+
+    op failure_name[self: Chain] return[str] {
+        return self.failed_name;
+    }
+
+    op failure_status[self: Chain] return[i64] {
+        return self.last_status;
     }
 
     op deinit[self: Chain] {
@@ -156,5 +213,7 @@ func begin_from[path: str] return[Chain] {
         in_path = path,
         err = 0,
         first_err = cmd::ProcError.Failed,
+        failed_name = "",
+        last_status = 0,
     ];
 }
