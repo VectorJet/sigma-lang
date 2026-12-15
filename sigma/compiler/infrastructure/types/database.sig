@@ -806,6 +806,12 @@ export func assignable[src: i64, dst: i64] return[i64] {
     if[as_ty[dst].kind != TY_UNION] {
         return 0;
     };
+    if[as_ty[src].kind == TY_UNION && as_ty[src].c != 0 && as_ty[src].c != 1 && as_ty[dst].c == 0 && union_find_type[dst, src] != 0] {
+        // a nominal enum or errset is one member of the union, not the
+        // variants it holds (book 12.6, 23.5); the variants inside it are
+        // not the destination's members
+        return 1;
+    };
     if[as_ty[src].kind == TY_UNION] {
         if[as_ty[src].c == 1 && as_ty[dst].c == 1] {
             // Result: the same Ok type, a smaller error set

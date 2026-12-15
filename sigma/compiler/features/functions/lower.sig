@@ -193,9 +193,13 @@ export func func_sym[fn: i64, owner: i64] return[i64] {
         // the user's main under an entry that runs hooks / the timeline
         return cstr_addr["__sigma_user_main"];
     };
-    if[owner == 0 && ((node_flags[fn] & F_FOREIGN) != 0 || ((node_flags[fn] & F_EXPORT) != 0 && sema_module_script[node_src[fn]] == 0))] {
-        // foreign and exported functions keep their C names (book 26.3); a
-        // script's exports are module API and are prefixed like the rest
+    if[owner == 0 && ((node_flags[fn] & F_FOREIGN) != 0 || ((node_flags[fn] & F_EXPORT) != 0 && sema_module_prefixed[node_src[fn]] == 0 && sema_module_script[node_src[fn]] == 0))] {
+        /*
+         * foreign functions and the root module's exports keep their C names
+         * (book 26.3); an imported module's exports, and a script's, are
+         * module API and are prefixed like the rest, so two modules may
+         * export the same name
+         */
         buf_mem[b, func_name[fn], func_name_len[fn]];
         return buf_cstr_copy[b];
     };

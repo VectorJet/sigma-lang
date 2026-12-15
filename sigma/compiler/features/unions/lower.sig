@@ -300,6 +300,21 @@ export func union_convert[h: i64, st: i64, dt: i64] return[i64] {
     if[st == dt] {
         return h;
     };
+    if[enum_scalar_type[st] != 0 && enum_scalar_type[dt] == 0] {
+        /*
+         * a native-integer enum into a union that holds it as one member: the
+         * scalar is the value, and the union's tag says which member it is.
+         * A union of the enum's variants (an errset widening) needs the
+         * variant-by-variant conversion below instead.
+         */
+        expr dv = union_find_type[dt, st];
+        if[dv != 0] {
+            expr sl = slot[dt];
+            union_set_tag[sl, dt, as_variant[dv].discriminant];
+            union_store_payload[sl, dt, h, as_variant[dv].payload];
+            return sl;
+        };
+    };
     if[enum_scalar_type[dt] != 0] {
         expr tag0 = union_tag[h, st];
         expr stt0 = union_tag_type[st];

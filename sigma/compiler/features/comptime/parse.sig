@@ -31,6 +31,7 @@ use[
     KW_FUNC,
     KW_STORE,
     KW_TYPE,
+    KW_USE,
     N_APPLY,
     N_ARRAYLIT,
     N_IDENT,
@@ -128,7 +129,8 @@ use[decl_import_nouns from sigma::compiler::features::decl::english];
 use[parse_type from sigma::compiler::features::types::parse];
 use[parse_expr from sigma::compiler::features::expressions::parse];
 use[parse_block from sigma::compiler::features::controlflow::parse];
-use[use_is_header, use_path from sigma::compiler::features::use::ast];
+use[use_is_header, use_items, use_path from sigma::compiler::features::use::ast];
+use[parse_use from sigma::compiler::features::use::parse];
 use[use_candidates from sigma::compiler::core::hooks];
 use[ctx_depth, ctx_leave from sigma::compiler::infrastructure::context::scope];
 use[smap_get, smap_new, smap_put, vec_at, vec_len from util];
@@ -416,12 +418,11 @@ export func parse_ext_use[x: i64] return[cstr] {
     node_set_a[cal, cstr_at[node_a[node_e[x]]]];
     node_set_b[cal, cstr_at[node_b[node_e[x]]]];
     if[node_f[x] != 0] {
-        // an imported form: its generator, through the import (m::G)
-        expr obj = node_text[N_IDENT, t];
-        node_set_a[obj, cstr_at[node_a[node_f[x]]]];
-        node_set_b[obj, cstr_at[node_b[node_f[x]]]];
+        // an imported form: its generator, through the import (m::G). node_f
+        // is the namespace the form is reached by, which may be a re-export
+        // of a re-export (a::b::G)
         expr mb = node_at[N_MEMBER, t];
-        node_set_a[mb, cstr_at[obj]];
+        node_set_a[mb, cstr_at[node_f[x]]];
         node_set_b[mb, cstr_at[node_a[node_e[x]]]];
         node_set_c[mb, node_b[node_e[x]]];
         node_set_flags[mb, F_PATH];
@@ -532,10 +533,42 @@ export func quote_adjacent[a: i64, b: i64] return[i64] {
  * is parsed now. Each form expands to a call through the import, m::G.
  */
 export func ext_import[u: i64] {
+    ext_import_at[u, 0, 0];
+}
+
+// the namespace expression ns, extended by one imported name: ns::name
+func ext_ns[ns: i64, alias: i64, t: i64] return[i64] {
+    if[ns == 0] {
+        return alias;
+    };
+    expr mb = node_at[N_MEMBER, t];
+    node_set_a[mb, cstr_at[ns]];
+    node_set_b[mb, cstr_at[node_a[alias]]];
+    node_set_c[mb, node_b[alias]];
+    node_set_flags[mb, F_PATH];
+    return mb;
+}
+
+/*
+ * re-exports of re-exports: a module may import a form through another
+ * module's `export use` (book 20.5, 22.17). ns is the namespace of the
+ * importing module (0 at the root), base the file whose imports are read
+ * (0: the source being parsed), so relative imports resolve from the module
+ * that writes them, not from the root importer.
+ */
+mut G_ext_depth: i64 = 0;
+
+func ext_import_at[u: i64, ns: i64, frompath: i64] {
     if[use_is_header[u] == 1 || use_path[u] == 0] {
         return;
     };
-    expr ppath = zork_source_path[gget_G_psrc[]];
+    if[G_ext_depth > 32] {
+        return;
+    };
+    mut ppath: i64 = frompath;
+    if[ppath == 0] {
+        set ppath = zork_source_path[gget_G_psrc[]];
+    };
     if[ppath == 0] {
         return;
     };
@@ -543,16 +576,20 @@ export func ext_import[u: i64] {
     mut src: i64  = 0;
     mut path: i64 = 0;
     mut ci: i64   = 0;
+    mut fl: i64   = 0;
     limit[src == 0 && ci < vec_len[cands]][ci +%= 1] {
         set path = vec_at[cands, ci];
         // most imports have neither nouns nor forms: their answer is
         // kept per path, so a module imported from many places is read
         // and scanned once
-        expr fl = ext_scan_flags[path];
-        if[fl == 1] {
-            return;
-        };
-        if[fl != 0] {
+        set fl = ext_scan_flags[path];
+        if[(fl & 20) == 0] {
+            // a plain module: nothing to scan, and later candidates do not
+            // take precedence over it
+            if[(fl & 1) != 0] {
+                return;
+            };
+        } else {
             // read once per path: a module imported from many places
             if[G_ext_src == 0] {
                 set G_ext_src = smap_new[];
@@ -578,9 +615,10 @@ export func ext_import[u: i64] {
         // @decl reads the nouns a library gives its types (book 23.22)
         decl_import_nouns[buf_data[src], buf_len[src], node_a[alias], node_b[alias]];
     };
-    if[src == 0 || ext_mentions_syntax[buf_data[src], buf_len[src]] == 0] {
+    if[src == 0 || alias == 0] {
         return;
     };
+    expr nsp = ext_ns[ns, alias, cur_tok[]];
     // lexed under the importer's source id: a new source would shift
     // the source ids that stand for module ids. The module reports its
     // own errors when it is compiled; here only its forms are read
@@ -602,6 +640,29 @@ export func ext_import[u: i64] {
             set depth += 1;
         } elif[k == T_RBRACE || k == T_RBRACK || k == T_RPAREN] {
             set depth -= 1;
+        } elif[depth == 0 && i > 0 && k == KW_USE && as_tok[t -% TOK_SIZE].kind == KW_EXPORT] {
+            // a re-export carries the forms of the module it names, through
+            // this module: their generator is namespace::G
+            cur_load[toks, nt, i];
+            gset_G_psrc[sid];
+            set G_ext_quiet = 1;
+            expr ru         = parse_use[];
+            set G_ext_quiet = 0;
+            expr np         = gget_G_pos[];
+            set G_ext_depth += 1;
+            mut r: i64 = ru;
+            limit[r != 0] {
+                if[use_is_header[r] == 0 && use_path[r] != 0 && use_items[r] == 0] {
+                    ext_import_at[r, nsp, path];
+                };
+                set r = node_next[r];
+            };
+            set G_ext_depth -= 1;
+            set i = np;
+            cur_load[s_toks, s_ntoks, s_pos];
+            gset_G_psrc[s_src];
+            gset_G_last_err[s_err];
+            continue;
         } elif[depth == 0 && i > 0 && k == T_IDENT && as_tok[t -% TOK_SIZE].kind == KW_EXPORT && tok_is[t, cstr_addr["syntax"], 6] == 1] {
             cur_load[toks, nt, i];
             gset_G_psrc[sid];
@@ -611,7 +672,7 @@ export func ext_import[u: i64] {
             expr x          = parse_syntax_decl[];
             set G_ext_quiet = 0;
             if[x != 0] {
-                node_set_f[x, alias];
+                node_set_f[x, nsp];
                 // the import is used: its forms expand through it
                 node_set_flags[u, node_flags[u] | F_QUOTE];
             };
@@ -626,7 +687,7 @@ export func ext_import[u: i64] {
 }
 
 // per source path: 0 not there, else 1 | 2 (@zork nouns or frames) | 4
-// (`export syntax`)
+// (`export syntax`) | 16 (`export use`)
 mut G_ext_src: i64 = 0; // ext_import: an imported path -> its text
 mut G_xs: i64      = 0; // path -> its flags | 8 (8: smap values must be nonzero)
 
@@ -638,7 +699,7 @@ func ext_scan_flags[path: i64] return[i64] {
     };
     expr seen = smap_get[G_xs, path];
     if[seen != 0] {
-        return seen & 7;
+        return seen & 23;
     };
     expr src   = read_file[path];
     mut f: i64 = 0;
@@ -651,6 +712,9 @@ func ext_scan_flags[path: i64] return[i64] {
         };
         if[ext_mentions_syntax[p, n] == 1] {
             set f = f | 4;
+        };
+        if[mem_find[p, n, "export use", 10] >= 0] {
+            set f = f | 16;
         };
     };
     smap_put[G_xs, path, f | 8];
