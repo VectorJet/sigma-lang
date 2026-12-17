@@ -7,3 +7,9 @@ tests/integration/frontend/lex_bare_cr.sig -whitespace -text
 tests/integration/frontend/lex_tab_position.sig -whitespace
 # sigc fmt inputs: trailing whitespace the formatter must remove (book 27.12)
 tests/fmt/*.in -whitespace
+
+# .sig is Sigma, not Standard ML; Linguist has no Sigma entry yet
+*.sig  linguist-detectable=false
+*.sigs linguist-detectable=false
+editors/** linguist-vendored
+bench/**   linguist-vendored

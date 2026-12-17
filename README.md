@@ -2,17 +2,59 @@
 
 # Sigma
 
-**[Try Sigma in your browser](https://vectorjet.github.io/sigma-lang/playground.html)** — edit, compile and run Sigma without installing anything.
+**A systems language with no libc and no LLVM: its own backend, its own linker,
+and its own C frontend, all in one self-hosted toolchain.**
 
-Sigma is a general-purpose systems programming language with a self-hosted
-frontend, a typed intermediate representation (sigIL), native code generation,
-and a growing standard library. Its design emphasizes explicit control over
-memory and platform interfaces, compile-time analysis, and a small runtime.
+[Try it in your browser](https://vectorjet.github.io/sigma-lang/playground.html) ·
+[Download 0.1.0](https://github.com/VectorJet/sigma-lang/releases) ·
+[Language reference](https://vectorjet.github.io/sigma-lang/)
+
+~~~sigma
+use[std::io];
+
+// `num` is a meta-type: each call site gets its own concrete instance.
+func twice[x: num] return[num] {
+    return x + x;
+}
+
+// Integer widths have no ceiling. 3^200000 has 316,993 bits
+// and folds exactly at compile time.
+type Astronomical = u[2 ^ 1000];
+const BIG: Astronomical = 3 ^ 200000;
+const BIG_MOD: i64 = (BIG % 1000000007) as i64;
+
+func main[] {
+    io::print["twice[3]    = ", twice[3], "\n"];     // i64
+    io::print["twice[1.25] = ", twice[1.25], "\n"];  // f64
+    io::print["3^200000 mod 1e9+7 = ", BIG_MOD, "\n"];
+}
+~~~
+
+<sub>Lines taken from [meta_types.sig](examples/language/meta_types.sig) and
+[huge_widths.sig](examples/language/huge_widths.sig).</sub>
+
+Sigma compiles to native code for x86-64, AArch64 and RISC-V 64 (and the Game Boy
+Advance) through sigIL, a typed SSA IR grown out of QBE. There is no libc
+underneath: libsig talks to the kernel with raw syscalls.
 
 The language specification is the [Sigma book](docs/book/sigma-book.md). The
 book describes both implemented behavior and features explicitly marked as
 future or planned; those markings matter. The compiler and standard-library
 implementation status is summarized below and in the architecture documents.
+
+## Why Sigma
+
+- **No libc, no LLVM.** The sigIL backend, the sigld linker and the sigcc C frontend are in-tree.
+- **Self-hosted**, bootstrapped from a hand-written NASM compiler.
+- **Compile-time Sigma.** Meta-types like `num` act as implicit generics; syntax forms and listeners run at compile time.
+- **Integers of any width.** `u[2 ^ 1000]` is an ordinary type that folds at compile time.
+- **C interop** by importing C headers.
+- **One file.** `sig` is the compiler, linker, formatter and docs server.
+
+## How Sigma was built
+
+I designed the language, wrote the original NASM compiler and most of the examples
+by hand. Most of today's compiler code was written by Claude under my direction.
 
 ## Quick start
 
