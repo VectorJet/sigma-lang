@@ -583,9 +583,10 @@ func ext_import_at[u: i64, ns: i64, frompath: i64] {
         // kept per path, so a module imported from many places is read
         // and scanned once
         set fl = ext_scan_flags[path];
-        if[(fl & 20) == 0] {
-            // a plain module: nothing to scan, and later candidates do not
-            // take precedence over it
+        if[(fl & 22) == 0] {
+            // a plain module (no nouns or frames 2, syntax 4, re-exports
+            // 16): nothing to scan, and later candidates do not take
+            // precedence over it
             if[(fl & 1) != 0] {
                 return;
             };
