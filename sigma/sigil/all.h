@@ -854,6 +854,7 @@ void phisimpl(Fn *, int);
 void licm(Fn *);
 int first_test(Fn *, Blk *, int, Ref, Ref);
 int loopdel(Fn *);
+int argslot_ok(Fn *, Ref, int64_t); /* argslot.c */
 int heapdel(Fn *);
 void ro_note(Fn *);
 void licm_rocalls(Fn *);

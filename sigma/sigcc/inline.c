@@ -129,7 +129,7 @@ static int loop_depth;
 // referenced once is taken whole by its one caller, whatever its size,
 // as gcc does (sigil then drops the out-of-line copy, unreferenced)
 typedef struct Ref1 Ref1;
-struct Ref1 { Ref1 *next; Obj *fn; int n; };
+struct Ref1 { Ref1 *next; Obj *fn; int n; bool reach; };
 static Ref1 *refs1;
 
 static Ref1 *ref_of(Obj *fn) {
@@ -578,42 +578,63 @@ static void ctype_hoist(Obj *fn) {
   fn->body->body = pre;
 }
 
-void inline_calls(Obj *prog) {
-  for (Obj *fn = prog; fn; fn = fn->next) {
-    if (fn->is_function && fn->body)
-      count_refs(fn->body);
-    // a pointer in data: never once
-    for (Relocation *r = fn->rel; r; r = r->next)
-      for (Obj *g = prog; g; g = g->next)
-        if (g->is_function && g->name && *r->label && !strcmp(g->name, *r->label))
-          ref_of(g)->n += 2;
-  }
-  for (Obj *fn = prog; fn; fn = fn->next)
-    if (fn->is_function && fn->is_live)
-      inline_fn(fn);
-  for (Obj *fn = prog; fn; fn = fn->next)
-    if (fn->is_function && fn->is_live && fn->body)
-      ctype_hoist(fn);
-  // a static function every reference of which was inlined is not
-  // emitted: count what the live code still references, to a fixpoint
-  // (a dropped function's own references go too)
+// reached from the roots (non-static functions, data relocations): marks
+// Ref1.reach, and leaves in Ref1.n the references from reached code
+static void reach_refs(Obj *prog) {
+  for (Ref1 *r = refs1; r; r = r->next)
+    r->reach = false;
   for (bool chg = true; chg;) {
     chg = false;
     for (Ref1 *r = refs1; r; r = r->next)
       r->n = 0;
     for (Obj *fn = prog; fn; fn = fn->next) {
+      bool root = !fn->is_function || !fn->is_static || ref_of(fn)->reach;
+      if (!root)
+        continue;
       if (fn->is_function && fn->is_live && fn->body)
+        count_refs(fn->body);
+      // a pointer in data: never once
+      for (Relocation *r = fn->rel; r; r = r->next)
+        for (Obj *g = prog; g; g = g->next)
+          if (g->is_function && g->name && *r->label && !strcmp(g->name, *r->label))
+            ref_of(g)->n += 2;
+    }
+    for (Ref1 *r = refs1; r; r = r->next)
+      if (r->n > 0 && !r->reach) {
+        r->reach = true;
+        chg = true;
+      }
+  }
+}
+
+void inline_calls(Obj *prog) {
+  // references from dead statics do not count (mason's nearu/neard call
+  // each other, their one caller compiled out: m0d's call in md is once)
+  if (getenv("SIGCC_NOONCE"))
+    for (Obj *fn = prog; fn; fn = fn->next) {
+      if (fn->is_function && fn->body)
         count_refs(fn->body);
       for (Relocation *r = fn->rel; r; r = r->next)
         for (Obj *g = prog; g; g = g->next)
           if (g->is_function && g->name && *r->label && !strcmp(g->name, *r->label))
             ref_of(g)->n += 2;
     }
-    for (Obj *fn = prog; fn; fn = fn->next)
-      if (fn->is_function && fn->is_static && fn->is_live && fn->body
-          && ref_of(fn)->n == 0 && !getenv("SIGCC_NOONCE")) {
-        fn->is_live = false;
-        chg = true;
-      }
-  }
+  else
+    reach_refs(prog);
+  for (Obj *fn = prog; fn; fn = fn->next)
+    if (fn->is_function && fn->is_live
+        && (!fn->is_static || ref_of(fn)->reach || getenv("SIGCC_NOONCE")))
+      inline_fn(fn);
+  for (Obj *fn = prog; fn; fn = fn->next)
+    if (fn->is_function && fn->is_live && fn->body)
+      ctype_hoist(fn);
+  // a static function the live code no longer reaches is not emitted:
+  // every reference inlined, or only dead statics calling each other
+  if (getenv("SIGCC_NOONCE"))
+    return;
+  reach_refs(prog);
+  for (Obj *fn = prog; fn; fn = fn->next)
+    if (fn->is_function && fn->is_static && fn->is_live && fn->body
+        && !ref_of(fn)->reach)
+      fn->is_live = false;
 }

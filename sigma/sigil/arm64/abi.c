@@ -610,6 +610,56 @@ stkblob(Ref r, Class *c, Fn *fn, Insl **ilp)
 	*ilp = il;
 }
 
+/* by-value aggregate arguments passed in their own slot, without the
+ * caller's copy (argslot.c decides which) */
+enum { MaxArgSlot = 32 };
+static Ref argslotv[MaxArgSlot];
+static uint nargslot;
+
+static int
+isargslot(Ref r)
+{
+	uint n;
+
+	for (n=0; n<nargslot; n++)
+		if (req(argslotv[n], r))
+			return 1;
+	return 0;
+}
+
+static void
+findargslots(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	Class cl;
+
+	nargslot = 0;
+	if (skip("argslot"))
+		return;
+	/* def and ndef, current (findnrvo fills them only for its own case) */
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oargc)
+				goto any;
+	return;
+any:
+	filluse(fn);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op != Oargc || rtype(i->arg[1]) != RTmp
+			|| i->arg[1].val < Tmp0 || nargslot == MaxArgSlot)
+				continue;
+			typclass(&cl, &typ[i->arg[0].val], gpreg, fpreg);
+			if (!(cl.class & Cptr))
+				continue;
+			if (isargslot(i->arg[1]))
+				continue;
+			if (argslot_ok(fn, i->arg[1], typ[i->arg[0].val].size))
+				argslotv[nargslot++] = i->arg[1];
+		}
+}
+
 static uint
 align(uint x, uint al)
 {
@@ -631,8 +681,14 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 	stk = 0;
 	for (i=i0, c=ca; i<i1; i++, c++) {
 		if (c->class & Cptr) {
-			i->arg[0] = newtmp("abi", Kl, fn);
-			stkblob(i->arg[0], c, fn, ilp);
+			if (isargslot(i->arg[1])) {
+				/* passed in place: no blob, no blit */
+				i->arg[0] = i->arg[1];
+				i->arg[1] = R;
+			} else {
+				i->arg[0] = newtmp("abi", Kl, fn);
+				stkblob(i->arg[0], c, fn, ilp);
+			}
 			i->op = Oarg;
 		}
 		if (c->class & Cstk) {
@@ -720,7 +776,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 		emit(Osub, Kl, TMP(SP), TMP(SP), rstk);
 
 	for (i=i0, c=ca; i<i1; i++, c++)
-		if (c->class & Cptr) {
+		if ((c->class & Cptr) && !req(i->arg[1], R)) {
 			emit(Oblit1, 0, R, INT(c->t->size), R);
 			emit(Oblit0, 0, R, i->arg[1], i->arg[0]);
 		}
@@ -904,6 +960,7 @@ void
 arm64_abi(Fn *fn)
 {
 	findnrvo(fn);
+	findargslots(fn);
 	rvocall = 0;
 	fn->vanofp = fn->vararg && !T.apple && vanofp(fn);
 	abilower(fn, &hooks);

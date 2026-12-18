@@ -156,7 +156,7 @@ phi_type(int t, Fn *fn)
 	Phi *p;
 	Ins *i;
 	SigilType *ty = NULL, *next, *joined;
-	int seen = 0, missing = 0;
+	int seen = 0, missing = 0, ncon = 0;
 
 	for (b=fn->start; b; b=b->link) {
 		for (p=b->phi; p; p=p->link)
@@ -183,7 +183,12 @@ phi_type(int t, Fn *fn)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (req(i->to, TMP(t))) {
 				if (!i->sigil_ty) {
-					missing = 1;
+					/* a constant (sroa's piece of a memset slot: 0)
+					 * takes the type of the others, below */
+					if (i->op == Ocopy && rtype(i->arg[0]) == RCon)
+						ncon++;
+					else
+						missing = 1;
 					continue;
 				}
 				next = i->sigil_ty;
@@ -202,6 +207,14 @@ phi_type(int t, Fn *fn)
 				}
 			}
 	}
+	if (ncon && !missing && seen && type_is_address(ty))
+		for (b=fn->start; b; b=b->link)
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (req(i->to, TMP(t)) && !i->sigil_ty
+				&& i->op == Ocopy && rtype(i->arg[0]) == RCon)
+					i->sigil_ty = ty;
+	if (ncon && !seen)
+		missing = 1;
 	if (missing && type_is_address(ty))
 		verr(STypeMismatch,
 			"cannot verify pointer type at SSA phi for %%%s: "
