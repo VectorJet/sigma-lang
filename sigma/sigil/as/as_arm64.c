@@ -929,6 +929,24 @@ fp(Ctx *c, const char *mn, Op *o, int n)
 				| (uint32_t)rnum(&o[1].r) << 5 | (uint32_t)rnum(&o[0].r));
 			return 1;
 		}
+	/* Rd, Rn, Rm, Ra: o1 (bit 21) negates the result, o0 (bit 15) the
+	 * product's sign against it */
+	if (n == 4 && want_regs(o, n, 4) && is_fp(&o[0].r) && same_width(o, 4)) {
+		static const struct { const char *n; uint32_t o; } f3[] = {
+			{"fmadd", 0}, {"fmsub", 1u << 15},
+			{"fnmadd", 1u << 21}, {"fnmsub", 1u << 21 | 1u << 15},
+		};
+		t = ftype(&o[0].r);
+		for (i = 0; i < sizeof f3 / sizeof f3[0]; i++)
+			if (!strcmp(mn, f3[i].n)) {
+				if (t < 0)
+					return bad(c);
+				put(c, 0x1f000000u | (uint32_t)t << 22 | f3[i].o
+					| (uint32_t)rnum(&o[2].r) << 16 | (uint32_t)rnum(&o[3].r) << 10
+					| (uint32_t)rnum(&o[1].r) << 5 | (uint32_t)rnum(&o[0].r));
+				return 1;
+			}
+	}
 	if (!strcmp(mn, "fcsel") && n == 4 && o[3].kind == OP_COND
 	&& want_regs(o, 3, 3) && is_fp(&o[0].r) && same_width(o, 3)) {
 		t = ftype(&o[0].r);
@@ -1050,7 +1068,9 @@ simd(Ctx *c, const char *mn, Op *o, int n)
 		{"fmul", 1, 0x1b, 1, 0}, {"fdiv", 1, 0x1f, 1, 0},
 		{"fcmeq", 0, 0x1c, 1, 0}, {"fcmge", 1, 0x1c, 1, 0},
 		{"fcmgt", 1, 0x1c, 1, 2}, {"fmax", 0, 0x1e, 1, 0},
-		{"fmin", 0, 0x1e, 1, 2},
+		{"fmin", 0, 0x1e, 1, 2}, {"fmla", 0, 0x19, 1, 0},
+		{"fmls", 0, 0x19, 1, 2}, {"mla", 0, 0x12, 0, -1},
+		{"mls", 1, 0x12, 0, -1},
 	};
 	static const struct { const char *n; int opc; } perm[] = {
 		{"uzp1", 1}, {"trn1", 2}, {"zip1", 3}, {"uzp2", 5}, {"trn2", 6}, {"zip2", 7},

@@ -67,6 +67,7 @@ typedef struct {
 	int kind;
 	int scale;      /* KOff / KAddr: bytes per element */
 	Ref base;       /* KAddr */
+	int64_t off;    /* KAddr: base + i * s + off */
 	Ref nv;         /* the value in G (KInv) or the vector loop */
 	int inv;        /* KMask: nv holds the negated condition */
 } LV;
@@ -101,7 +102,7 @@ typedef struct {
 	int nst[2];
 } Dia;
 
-typedef struct { Ref base; int st; } Acc;
+typedef struct { Ref base; int st; int64_t off; } Acc;
 
 /* one candidate loop.  shape() fills the first group from the CFG,
  * classify() and legal() the second, transform() the third; a REJECT()
@@ -710,7 +711,8 @@ classify_join(LoopVec *L, Blk *b, Dia *d)
 		s0 = d->st[0][k];
 		s1 = d->st[1][k];
 		if (s0->op != s1->op
-		|| !req(lv[s0->arg[1].val].base, lv[s1->arg[1].val].base))
+		|| !req(lv[s0->arg[1].val].base, lv[s1->arg[1].val].base)
+		|| lv[s0->arg[1].val].off != lv[s1->arg[1].val].off)
 			REJECT();
 	}
 	return 1;
@@ -729,7 +731,7 @@ classify_store(LoopVec *L, int bi, Ins *i)
 	fl = i->op == Ostores || i->op == Ostored;
 	if (!setlane(L, sz, fl) || !vecarg(L, i->arg[0]) || L->nacc == NAcc)
 		REJECT();
-	L->acc[L->nacc++] = (Acc){L->lv[r.val].base, 1};
+	L->acc[L->nacc++] = (Acc){L->lv[r.val].base, 1, L->lv[r.val].off};
 	L->nst++;
 	arm = L->arm[bi];
 	if (arm >= 0) {
@@ -870,11 +872,14 @@ classify_ins(LoopVec *L, int bi, Ins *i)
 	}
 	/* i * s, as a shift or a multiply */
 	if ((i->op == Oshl || i->op == Omul) && i->cls == Kl
-	&& req(i->arg[0], L->iphi) && isconbits(fn, i->arg[1], &cv)) {
+	&& (req(i->arg[0], L->iphi) || req(i->arg[0], L->inext))
+	&& isconbits(fn, i->arg[1], &cv)) {
 		sz = i->op == Oshl ? (cv >= 2 && cv <= 3 ? 1 << cv : 0) : (int)cv;
 		if (sz != 4 && sz != 8)
 			REJECT();
-		lv[t] = (LV){.kind = KOff, .scale = sz};
+		/* (i + 1) * s is i * s + s */
+		lv[t] = (LV){.kind = KOff, .scale = sz,
+			.off = req(i->arg[0], L->inext) ? sz : 0};
 		return 1;
 	}
 	if (i->op == Oadd && i->cls == Kl)
@@ -883,7 +888,15 @@ classify_ins(LoopVec *L, int bi, Ins *i)
 			a = i->arg[j^1];
 			if (kindof(L, r) == KOff && invariant(L, a)) {
 				lv[t] = (LV){.kind = KAddr,
-					.scale = lv[r.val].scale, .base = a};
+					.scale = lv[r.val].scale, .base = a,
+					.off = lv[r.val].off};
+				return 1;
+			}
+			/* x[i + 1]: a displacement (idxwide.c) */
+			if (kindof(L, r) == KAddr && isconbits(fn, a, &cv)
+			&& cv == (int32_t)cv) {
+				lv[t] = lv[r.val];
+				lv[t].off += cv;
 				return 1;
 			}
 		}
@@ -897,7 +910,7 @@ classify_ins(LoopVec *L, int bi, Ins *i)
 		if (kindof(L, r) != KAddr || lv[r.val].scale != sz
 		|| !setlane(L, sz, KBASE(i->cls) == 1) || L->nacc == NAcc)
 			REJECT();
-		L->acc[L->nacc++] = (Acc){lv[r.val].base, 0};
+		L->acc[L->nacc++] = (Acc){lv[r.val].base, 0, lv[r.val].off};
 		lv[t].kind = KVec;
 		return 1;
 	}
@@ -1035,6 +1048,22 @@ legal(LoopVec *L)
 	for (k=0; k<L->nred; k++)
 		if (!L->red[k].step)
 			REJECT();
+	/* one base, two displacements, one of them stored through: 16 bytes
+	 * apart the vector iterations do not overlap; nearer, a load before
+	 * the store of what a later iteration stores reads the old value
+	 * either way (x[i] = x[i+1]) */
+	for (k=0; k<L->nacc; k++)
+		for (bi=k+1; bi<L->nacc; bi++) {
+			int64_t df = L->acc[bi].off - L->acc[k].off;
+
+			if ((!L->acc[k].st && !L->acc[bi].st) || df == 0
+			|| !req(L->acc[k].base, L->acc[bi].base)
+			|| df >= 16 || df <= -16)
+				continue;
+			if (!L->acc[k].st && L->acc[bi].st && df < 0)
+				continue;
+			REJECT();
+		}
 	/* hoisted loads: nothing in the loop stores to their slot */
 	for (k=0; k<L->nacc; k++) {
 		if (!L->acc[k].st || rtype(L->acc[k].base) != RTmp)
@@ -1227,7 +1256,7 @@ emit_guard(LoopVec *L)
 			f = tmp(L, Kw);
 			o2 = tmp(L, Kw);
 			add(g, Osub, Kl, d, vref(L, acc[k].base), vref(L, acc[j].base));
-			add(g, Oadd, Kl, e, d, getcon(15, fn));
+			add(g, Oadd, Kl, e, d, getcon(acc[k].off - acc[j].off + 15, fn));
 			add(g, Ocugtl, Kw, f, e, getcon(30, fn));
 			add(g, Oand, Kw, o2, ok, f);
 			ok = o2;
@@ -1380,8 +1409,21 @@ emit_ins(LoopVec *L, Blk *cb, int bi, Ins *i)
 			break;
 		}
 		lv[t].nv = tmp(L, Kl);
+		for (j=0; j<2; j++)
+			if (kindof(L, i->arg[j]) == KAddr) {
+				add(cb, Oadd, Kl, lv[t].nv, lv[i->arg[j].val].nv, i->arg[j^1]);
+				break;
+			}
+		if (j < 2)
+			break;
 		r = kindof(L, i->arg[0]) == KOff ? i->arg[0] : i->arg[1];
-		add(cb, Oadd, Kl, lv[t].nv, lv[r.val].nv, vref(L, lv[t].base));
+		if (lv[t].off) {
+			/* through i + 1: KOff left the + s to here */
+			Ref a1 = tmp(L, Kl);
+			add(cb, Oadd, Kl, a1, lv[r.val].nv, vref(L, lv[t].base));
+			add(cb, Oadd, Kl, lv[t].nv, a1, getcon(lv[t].off, fn));
+		} else
+			add(cb, Oadd, Kl, lv[t].nv, lv[r.val].nv, vref(L, lv[t].base));
 		break;
 	case KMask:
 		qcmpinfo(L, i->op, &qo, &sw, &inv);
@@ -1401,7 +1443,7 @@ emit_ins(LoopVec *L, Blk *cb, int bi, Ins *i)
 		}
 		v0 = vval(L, i->arg[0]);
 		v1 = vval(L, i->arg[1]);
-		addq(L, cb, qop(L, i->op), lv[t].nv, v0, v1);
+		addq(L, cb, qop(L, i->op), lv[t].nv, v0, v1)->contract = i->contract;
 		break;
 	default:
 		die("loopvec: unclassified value");

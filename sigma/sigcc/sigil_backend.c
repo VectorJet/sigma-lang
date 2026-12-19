@@ -433,6 +433,13 @@ static bool fieldwise(Type *ty) {
 }
 
 static void copy_obj(char *dst, char *src, Type *ty) {
+  // its two parts as floats: as integers each would cross to a general
+  // register and back once the copy's slot is gone
+  if (is_cplx(ty) && !is_ld(ty->celem)) {
+    copy_obj(dst, src, ty->celem);
+    copy_obj(offset_ptr(dst, ty->celem->size), offset_ptr(src, ty->celem->size), ty->celem);
+    return;
+  }
   if (is_agg(ty) && fieldwise(ty)) {
     for (Member *m = ty->members; m; m = m->next)
       copy_obj(offset_ptr(dst, m->offset), offset_ptr(src, m->offset), m->ty);
@@ -1307,6 +1314,29 @@ static char *gen_call(Node *node) {
     emit("%s = alloca u8, i64 %s", r, n);
     return r;
   }
+  // sqrt(x), sqrtf(x): the instruction, and the library's only for a NaN
+  // result, to set errno (gcc and clang do the same)
+  if (node->lhs->kind == ND_VAR && !node->lhs->var->is_definition &&
+      node->args && !node->args->next &&
+      (!strcmp(node->lhs->var->name, "sqrt") || !strcmp(node->lhs->var->name, "sqrtf"))) {
+    Type *ty = node->lhs->var->name[4] ? ty_float : ty_double;
+    Node *a = node->args;
+    if (a->ty->kind == ty->kind && node->ty->kind == ty->kind) {
+      char *x = gen_expr(a), *s = slot(vty(ty)), *r = tmp(), *ok = tmp(), *v = tmp();
+      char *slow = new_label(), *done = new_label();
+      emit("%s = sqrt %s %s", r, vty(ty), x);
+      store_as(s, vty(ty), r);
+      emit("%s = ceq %s %s, %s", ok, vty(ty), r, r);
+      br(ok, done, slow);
+      label(slow);
+      emit("%s = call %s @%s(%s %s)", v, vty(ty), gsym(node->lhs->var->name), vty(ty), x);
+      store_as(s, vty(ty), v);
+      jmp(done);
+      label(done);
+      return load_as(s, vty(ty));
+    }
+  }
+
   // strcpy(d, "literal"): a copy of the literal's known length, in
   // words (gcc and clang treat strcpy as a builtin)
   if (node->lhs->kind == ND_VAR && !node->lhs->var->is_definition &&
@@ -1514,9 +1544,29 @@ static char *cmp_op(NodeKind k, Type *ty) {
   }
 }
 
+// a float product that is an operand of `sum`, the two in one expression:
+// C lets a target with the instruction round once (a*b + c as fmadd)
+static void mark_contract(Node *sum, Node *n) {
+  while (n->kind == ND_CAST && n->ty->kind == n->lhs->ty->kind)
+    n = n->lhs;
+  if (n->kind == ND_MUL && n->ty->kind == sum->ty->kind && !n->tok->no_contract)
+    n->contract = true;
+}
+
+// signed int arithmetic does not overflow: an index can be 64-bit sums
+static char *nsw(Node *node) {
+  bool i = node->lhs->ty->kind == TY_INT && !node->lhs->ty->is_unsigned;
+  return i && !opt_fwrapv ? "nsw " : "";
+}
+
 static char *gen_binary(Node *node) {
   bool i1 = want_i1;
   want_i1 = false;
+  if ((node->kind == ND_ADD || node->kind == ND_SUB) && !node->tok->no_contract &&
+      (node->ty->kind == TY_FLOAT || node->ty->kind == TY_DOUBLE)) {
+    mark_contract(node, node->lhs);
+    mark_contract(node, node->rhs);
+  }
   Type *lt = node->lhs->ty;
   Type *rt = node->rhs->ty;
   char *l = gen_expr(node->lhs);
@@ -1584,9 +1634,11 @@ static char *gen_binary(Node *node) {
   char *ty = vty(lt);
   char *t = tmp();
   switch (node->kind) {
-  case ND_ADD: emit("%s = add %s %s, %s", t, ty, l, r); return t;
-  case ND_SUB: emit("%s = sub %s %s, %s", t, ty, l, r); return t;
-  case ND_MUL: emit("%s = mul %s %s, %s", t, ty, l, r); return t;
+  case ND_ADD: emit("%s = add %s%s %s, %s", t, nsw(node), ty, l, r); return t;
+  case ND_SUB: emit("%s = sub %s%s %s, %s", t, nsw(node), ty, l, r); return t;
+  case ND_MUL:
+    emit("%s = mul %s%s %s, %s", t, node->contract ? "contract " : nsw(node), ty, l, r);
+    return t;
   case ND_DIV:
     emit("%s = %s %s %s, %s", t, node->ty->is_unsigned ? "udiv" : "div", ty, l, r);
     return t;

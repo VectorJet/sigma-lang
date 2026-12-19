@@ -2772,6 +2772,19 @@ parse_any(Parser *ps)
 	return 0;
 }
 
+/* a flag before an operation's type: `mul contract` (the product may round
+ * once with the add or sub that uses it, see Ins.contract), `add nsw` */
+static int
+parse_word(Parser *ps, const char *word)
+{
+	if (peek_token(ps).kind == TOK_IDENT
+	&& strcmp(peek_token(ps).str_val, word) == 0) {
+		get_token(ps);
+		return 1;
+	}
+	return 0;
+}
+
 static int
 parse_volatile(Parser *ps)
 {
@@ -3839,7 +3852,14 @@ static void
 ps_asgn_binop(Parser *ps, Token dest_tok, Token op_tok)
 {
 	const BinOp *bo = binop_info(op_tok.kind);
+	int contract = op_tok.kind == TOK_MUL && parse_word(ps, "contract");
+	int nsw = (op_tok.kind == TOK_ADD || op_tok.kind == TOK_SUB
+		|| op_tok.kind == TOK_MUL) && parse_word(ps, "nsw");
 	SigilType *ty = parse_sigil_type(ps);
+	if (contract && ty->qbe_cls != Ks && ty->qbe_cls != Kd)
+		parse_err(ps, "mul contract needs f32 or f64");
+	if (nsw && strcmp(type_name(ty), "i32") != 0)
+		parse_err(ps, "nsw needs i32");
 	Ref a0 = parse_operand(ps, ty);
 	expect_token(ps, TOK_COMMA);
 	Ref a1 = parse_operand(ps, ty);
@@ -3868,6 +3888,9 @@ ps_asgn_binop(Parser *ps, Token dest_tok, Token op_tok)
 		}
 	}
 	emit_instruction(ps, bo->qop, ty->qbe_cls, dest, a0, a1);
+	if (contract)
+		curi[-1].contract = MulContract;
+	curi[-1].nsw = nsw;
 }
 
 static void
@@ -4945,6 +4968,22 @@ ps_assign(Parser *ps)
 	Token op_tok = get_token(ps);
 	size_t i;
 
+	/* %r = sqrt f64 %x */
+	if (op_tok.kind == TOK_IDENT && op_tok.str_val
+	&& strcmp(op_tok.str_val, "sqrt") == 0) {
+		SigilType *ty = parse_sigil_type(ps);
+		Ref a = parse_operand(ps, ty);
+		Ref d;
+
+		if (ty->qbe_cls != Ks && ty->qbe_cls != Kd)
+			parse_err(ps, "sqrt needs f32 or f64");
+		if (strncmp(T.name, "arm32", 5) == 0)
+			parse_err(ps, "sqrt is not supported on arm32");
+		d = get_temp_ref(ps, dest_tok.str_val, ty->qbe_cls);
+		record_temp_ty(ps, dest_tok.str_val, ty);
+		emit_instruction(ps, Osqrt, ty->qbe_cls, d, a, R);
+		return;
+	}
 	/* vector forms (book 29.15) */
 	if (op_tok.kind == TOK_IDENT && op_tok.str_val
 	&& parse_vec_special(ps, dest_tok, op_tok.str_val))

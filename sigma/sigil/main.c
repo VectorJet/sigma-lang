@@ -785,6 +785,12 @@ func_body(Sink *sink, Fn *fn)
 	filldom(fn);
 	ssacheck(fn);
 	if (optlevel >= 2) {
+		/* before anything regroups 32-bit adds. Not validated (tv): it
+		 * relies on the sums not overflowing */
+		if (!skip("nswext") && T.ptrsz != 4) {
+			nswext(fn);
+			ssacheck(fn);
+		}
 		run_pass(PSRanges, fn);
 		run_pass(PSCombine0, fn);
 		run_pass(PSEgraph, fn);
@@ -854,6 +860,12 @@ func_body(Sink *sink, Fn *fn)
 				licm(fn);
 				ssacheck(fn);
 			}
+		}
+		if (pass_on(PSLicm) && !skip("idxgroup")) {
+			Fn *tv = tv_begin(fn);
+			idxgroup(fn);
+			tv_end("idxgroup", fn, tv);
+			ssacheck(fn);
 		}
 		run_pass(PSRemtests, fn);
 		if (run_pass(PSLinrec, fn)) {

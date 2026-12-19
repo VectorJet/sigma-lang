@@ -904,6 +904,26 @@ static void read_line_marker(Token **rest, Token *tok) {
   start->file->display_name = tok->str;
 }
 
+// #pragma STDC FP_CONTRACT per brace depth: a block starts with its outer
+// block's state (the deepest levels share one)
+static bool fp_off[64];
+static int brace_depth;
+
+static int fp_level(void) {
+  return brace_depth < 64 ? brace_depth : 63;
+}
+
+static void track_contract(Token *tok) {
+  if (equal(tok, "{")) {
+    bool off = fp_off[fp_level()];
+    brace_depth++;
+    fp_off[fp_level()] = off;
+  } else if (equal(tok, "}") && brace_depth > 0) {
+    brace_depth--;
+  }
+  tok->no_contract = fp_off[fp_level()];
+}
+
 // Visit all tokens in `tok` while evaluating preprocessing
 // macros and directives.
 static Token *preprocess2(Token *tok) {
@@ -919,6 +939,7 @@ static Token *preprocess2(Token *tok) {
     if (!is_hash(tok)) {
       tok->line_delta = tok->file->line_delta;
       tok->filename = tok->file->display_name;
+      track_contract(tok);
       cur = cur->next = tok;
       tok = tok->next;
       continue;
@@ -1040,6 +1061,11 @@ static Token *preprocess2(Token *tok) {
     }
 
     if (equal(tok, "pragma")) {
+      // in force to the end of the enclosing block, or of the file
+      if (equal(tok->next, "STDC") && equal(tok->next->next, "FP_CONTRACT")) {
+        Token *v = tok->next->next->next;
+        fp_off[fp_level()] = equal(v, "OFF") || (equal(v, "DEFAULT") && !opt_fp_contract);
+      }
       do {
         tok = tok->next;
       } while (!tok->at_bol);
@@ -1276,6 +1302,8 @@ static void join_adjacent_string_literals(Token *tok) {
 
 // Entry point function of the preprocessor.
 Token *preprocess(Token *tok) {
+  fp_off[0] = !opt_fp_contract;
+  brace_depth = 0;
   tok = preprocess2(tok);
   if (cond_incl)
     error_tok(cond_incl->tok, "unterminated conditional directive");

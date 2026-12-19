@@ -263,7 +263,17 @@ struct Ins {
 	 * any` / `store any`: C's chunked struct copies, union members);
 	 * --strict-aliasing never separates it from another access */
 	uchar anyalias;
+	/* a mul: MulContract (sigIL `mul contract`) when C lets it round once
+	 * with the float add / sub it is an operand of; MulFuse (set by
+	 * isel) when the emitter may print the pair as one multiply-add */
+	uchar contract;
+	/* a 32-bit add, sub or mul that does not overflow (sigIL `add nsw`,
+	 * C's signed int). Read by nswext (idxwide.c) only, before any pass
+	 * that regroups operands; meaningless after it */
+	uchar nsw;
 };
+
+enum { MulContract = 1, MulFuse = 2 };
 
 struct Phi {
 	Ref to;
@@ -854,6 +864,10 @@ void phisimpl(Fn *, int);
 void licm(Fn *);
 int first_test(Fn *, Blk *, int, Ref, Ref);
 int loopdel(Fn *);
+
+/* idxwide.c */
+void nswext(Fn *);
+int idxgroup(Fn *);
 int argslot_ok(Fn *, Ref, int64_t); /* argslot.c */
 int heapdel(Fn *);
 void ro_note(Fn *);

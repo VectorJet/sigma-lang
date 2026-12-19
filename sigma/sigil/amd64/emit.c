@@ -102,6 +102,7 @@ static Omap omap[] = {
 	{ Oextub,   Ki, "movzb%k %B0, %=" },
 
 	{ Oexts,    Kd, "cvtss2sd %0, %=" },
+	{ Osqrt,    Ka, "sqrt%k %0, %=" },
 	{ Otruncd,  Ks, "cvtsd2ss %0, %=" },
 	{ Ostosi,   Ki, "cvttss2si%k %0, %=" },
 	{ Odtosi,   Ki, "cvttsd2si%k %0, %=" },

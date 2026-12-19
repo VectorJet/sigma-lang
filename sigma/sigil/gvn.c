@@ -46,8 +46,13 @@ ieq(Ins *ia, Ins *ib)
 static Ins **gvntbl;
 static uint gvntbln;
 
+/* the recorded instruction equal to i (of block b) that may replace it, or 0
+ * and i is recorded. Only a leader that dominates i may: one in a sibling
+ * block can die when a later jnz folds, and moving it out of the dead block
+ * cannot move a pinned operand (a load) with it. The search goes on past
+ * those, so i's own duplicates further down still find i */
 static Ins *
-gvndup(Ins *i, int insert)
+gvndup(Fn *fn, Blk *b, Ins *i)
 {
 	uint idx;
 	Ins *ii;
@@ -57,15 +62,14 @@ gvndup(Ins *i, int insert)
 		ii = gvntbl[idx];
 		if (!ii)
 			break;
-		if (ieq(i, ii))
+		if (ieq(i, ii) && dom(fn->rpo[fn->tmp[ii->to.val].bid], b))
 			return ii;
 
 		idx++;
 		if (gvntbln <= idx)
 			idx = 0;
 	}
-	if (insert)
-		gvntbl[idx] = i;
+	gvntbl[idx] = i;
 	return 0;
 }
 
@@ -289,14 +293,8 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 		killins(fn, i, r);
 		return;
 	}
-	i1 = gvndup(i, 1);
+	i1 = gvndup(fn, b, i);
 	if (i1) {
-		/* only a leader that dominates i may replace it. One in a
-		 * sibling block can die when a later jnz folds, and moving it
-		 * out of the dead block cannot move a pinned operand (a load)
-		 * with it: the replaced value was then left undefined */
-		if (!dom(fn->rpo[fn->tmp[i1->to.val].bid], b))
-			return;
 		killins(fn, i, i1->to);
 		return;
 	}

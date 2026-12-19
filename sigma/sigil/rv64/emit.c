@@ -65,6 +65,7 @@ static Omap omap[] = {
 	{ Oextuw,  Kl, "zext.w %=, %0" },
 	{ Otruncd, Ks, "fcvt.s.d %=, %0" },
 	{ Oexts,   Kd, "fcvt.d.s %=, %0" },
+	{ Osqrt,   Ka, "fsqrt.%k %=, %0" },
 	{ Ostosi,  Kw, "fcvt.w.s %=, %0, rtz" },
 	{ Ostosi,  Kl, "fcvt.l.s %=, %0, rtz" },
 	{ Ostoui,  Kw, "fcvt.wu.s %=, %0, rtz" },

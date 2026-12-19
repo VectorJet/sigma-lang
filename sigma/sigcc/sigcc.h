@@ -92,6 +92,7 @@ struct Token {
   bool has_space;   // True if this token follows a space character
   Hideset *hideset; // For macro expansion
   Token *origin;    // If this is expanded from a macro, the original token
+  bool no_contract; // Under #pragma STDC FP_CONTRACT OFF
 };
 
 extern jmp_buf *error_trap;
@@ -264,6 +265,8 @@ struct Node {
 
   Node *lhs;     // Left-hand side
   Node *rhs;     // Right-hand side
+
+  bool contract; // ND_MUL: may round once with the sum it is part of
 
   // A GNU vector operation lowered to a statement expression keeps its
   // operator and operands for "a op= b" (vec_binary)
@@ -529,6 +532,8 @@ extern StringArray include_paths;
 extern bool opt_fpic;
 extern bool opt_fcommon;
 extern bool opt_c89;
+extern bool opt_fwrapv;      // signed overflow wraps (-fwrapv)
+extern bool opt_fp_contract; // a*b + c may round once (-ffp-contract)
 extern char *opt_olevel; // -O<n> as given, or NULL
 void ldbl_binary128(long double v, unsigned char b[16]);
 extern bool target_ldbl128; // long double is IEEE binary128 (arm64, rv64) // -std=c89/c90/gnu89/gnu90/ansi

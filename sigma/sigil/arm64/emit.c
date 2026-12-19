@@ -101,6 +101,8 @@ static Omap omap[] = {
 	{ Ofloor,  Ka, "frintm %=, %0" },
 	{ Oceil,   Ka, "frintp %=, %0" },
 	{ Oroundz, Ka, "frintz %=, %0" },
+	{ Osqrt,   Ka, "fsqrt %=, %0" },
+	{ Ofabs,   Ka, "fabs %=, %0" },
 	{ Ocast,   Kw, "fmov %=, %S0" },
 	{ Ocast,   Kl, "fmov %=, %D0" },
 	{ Ocast,   Ks, "fmov %=, %W0" },
@@ -1037,7 +1039,7 @@ vn(Ref r)
 static char *
 qaddr(Ref r, E *e)
 {
-	static char buf[16];
+	static char buf[32];
 	Ins a;
 
 	if (rtype(r) == RSlot) {
@@ -1047,6 +1049,14 @@ qaddr(Ref r, E *e)
 	}
 	if (rtype(r) == RMem) {
 		Mem *m = &e->fn->mem[r.val];
+		if (!req(m->index, R)) {
+			int n = snprintf(buf, sizeof buf, "[%s", rname(m->base.val, Kl));
+			n += snprintf(buf+n, sizeof buf-n, ", %s", rname(m->index.val, Kl));
+			if (m->scale)
+				n += snprintf(buf+n, sizeof buf-n, ", lsl #%d", m->scale);
+			snprintf(buf+n, sizeof buf-n, "]");
+			return buf;
+		}
 		snprintf(buf, sizeof buf, "[%s, #%d]", rname(m->base.val, Kl),
 			(int)m->offset.bits.i);
 		return buf;
@@ -1088,7 +1098,7 @@ qpair(Ins *i, Ins *end, E *e)
 	ld = i->op == Oqld;
 	a = ld ? 0 : 1;
 	if (!qbase(i[0].arg[a], e, &b0, &o0) || !qbase(i[1].arg[a], e, &b1, &o1)
-	|| b0 != b1 || o1 != o0 + 16 || o0 < -1024 || o1 > 1008)
+	|| b0 != b1 || o1 != o0 + 16 || (o0 & 15) || o0 < -1024 || o1 > 1008)
 		return 0;
 	x = ld ? (isreg(i[0].to) ? vn(i[0].to) : -1) : (isreg(i[0].arg[0]) ? vn(i[0].arg[0]) : -1);
 	y = ld ? (isreg(i[1].to) ? vn(i[1].to) : -1) : (isreg(i[1].arg[0]) ? vn(i[1].arg[0]) : -1);
@@ -1208,6 +1218,103 @@ refreads(Ref a, Ref r, Fn *fn)
 			return 1;
 	}
 	return 0;
+}
+
+/* m: a product isel put next to its add or sub (Ins.contract). The add to
+ * print as a multiply-add in its place, or 0. Only copies and loads may sit
+ * between them (a reload, a constant), and none that touches m's registers */
+static Ins *
+maddfind(Ins *m, Ins *end, E *e)
+{
+	Ins *i;
+	int u, vec, sub;
+
+	if (m->contract != MulFuse || !isreg(m->to)
+	|| !isreg(m->arg[0]) || !isreg(m->arg[1]))
+		return 0;
+	vec = m->op != Omul;
+	if (vec && !isqop(m->op))
+		return 0;
+	for (i=m+1; i<end && i<m+6; i++) {
+		if (i->op == Onop || i->op == Odbgloc)
+			continue;
+		if (!refreads(i->arg[0], m->to, e->fn) && !refreads(i->arg[1], m->to, e->fn)) {
+			if (i->op != Ocopy && !isload(i->op) && i->op != Oqld)
+				return 0;
+			if (req(i->to, m->to) || req(i->to, m->arg[0]) || req(i->to, m->arg[1]))
+				return 0;
+			continue;
+		}
+		if (i->cls != m->cls || !isreg(i->to)
+		|| !isreg(i->arg[0]) || !isreg(i->arg[1]) || req(i->arg[0], i->arg[1]))
+			return 0;
+		u = req(i->arg[1], m->to);
+		switch (i->op) {
+		case Oadd: sub = 0; break;
+		case Osub: sub = 1; break;
+		case Oqadds: if (m->op != Oqmuls) return 0; sub = 0; break;
+		case Oqsubs: if (m->op != Oqmuls) return 0; sub = 1; break;
+		case Oqaddd: if (m->op != Oqmuld) return 0; sub = 0; break;
+		case Oqsubd: if (m->op != Oqmuld) return 0; sub = 1; break;
+		case Oqaddw: if (m->op != Oqmulw) return 0; sub = 0; break;
+		case Oqsubw: if (m->op != Oqmulw) return 0; sub = 1; break;
+		default: return 0;
+		}
+		if (vec != isqop(i->op))
+			return 0;
+		if (sub && !u && (vec || KBASE(i->cls) == 0))
+			return 0;
+		/* fmla adds into its destination: set from the addend first */
+		if (vec && !req(i->to, i->arg[u^1])
+		&& (req(i->to, m->arg[0]) || req(i->to, m->arg[1])))
+			return 0;
+		return i;
+	}
+	return 0;
+}
+
+/* i = m + c, i = c - m or (floats) i = m - c, as one instruction */
+static void
+maddemit(Ins *m, Ins *i, E *e)
+{
+	int u, sub, d, a;
+	const char *mn, *ar;
+	char rd[8], rn[8], rm[8];
+	void *p;
+
+	u = req(i->arg[1], m->to);
+	e->psz = 0;
+	if (isqop(i->op)) {
+		sub = i->op == Oqsubs || i->op == Oqsubd || i->op == Oqsubw;
+		ar = m->op == Oqmuld ? "2d" : "4s";
+		mn = m->op == Oqmulw ? (sub ? "mls" : "mla") : (sub ? "fmls" : "fmla");
+		d = vn(i->to);
+		a = vn(i->arg[u^1]);
+		if (d != a)
+			fprintf(e->f, "\tmov\tv%d.16b, v%d.16b\n", d, a);
+		fprintf(e->f, "\t%s\tv%d.%s, v%d.%s, v%d.%s\n", mn, d, ar,
+			vn(m->arg[0]), ar, vn(m->arg[1]), ar);
+		return;
+	}
+	sub = i->op == Osub;
+	if (KBASE(i->cls) == 0)
+		mn = sub ? "msub" : "madd";
+	else
+		mn = !sub ? "fmadd" : u ? "fmsub" : "fnmsub";
+	strcpy(rd, rname(i->to.val, i->cls));
+	strcpy(rn, rname(m->arg[0].val, i->cls));
+	strcpy(rm, rname(m->arg[1].val, i->cls));
+	if (emit_as) {
+		p = a64_begin(mn);
+		dreg(p, i->to.val, i->cls);
+		dreg(p, m->arg[0].val, i->cls);
+		dreg(p, m->arg[1].val, i->cls);
+		dreg(p, i->arg[u^1].val, i->cls);
+		dcommit(p, "\t%s\t%s, %s, %s, %s", mn, rd, rn, rm,
+			rname(i->arg[u^1].val, i->cls));
+	} else
+		fprintf(e->f, "\t%s\t%s, %s, %s, %s\n", mn, rd, rn, rm,
+			rname(i->arg[u^1].val, i->cls));
 }
 
 /* shift/ror Rd, Rm, #k; and/orr/eor Rd2, Rn, Rd  ->  op Rd2, Rn, Rm, sh #k */
@@ -2027,7 +2134,7 @@ arm64_emitfn(Fn *fn, FILE *out)
 	int n, c, lbl, branchnz, carryadd;
 	char rd[8], ra[8], rb[8];
 	Blk *b, *t;
-	Ins *i, *cbzcmp, *last, *skipcmp, *carryflag, *tc;
+	Ins *i, *cbzcmp, *last, *skipcmp, *carryflag, *tc, *mul, *madd, *j;
 	E *e;
 
 	e = &(E){.f = out, .fn = fn};
@@ -2085,6 +2192,7 @@ arm64_emitfn(Fn *fn, FILE *out)
 		skipcmp = carryflag = 0;
 		carryadd = 0;
 		tc = tailcall(b, e);
+		mul = madd = 0;
 		for (i=b->ins; i!=&b->ins[b->nins]; i++) {
 			if (i == cbzcmp || i == skipcmp)
 				continue;
@@ -2109,6 +2217,16 @@ arm64_emitfn(Fn *fn, FILE *out)
 				fprintf(e->f, "\tcset\t%s, %s\n",
 					rname(i->to.val, Kw), carryadd ? "cs" : "cc");
 				skipcmp = carryflag = 0;
+				continue;
+			}
+			if (i == madd) {
+				maddemit(mul, i, e);
+				madd = 0;
+				continue;
+			}
+			if (!madd && (j = maddfind(i, &b->ins[b->nins], e))) {
+				mul = i;
+				madd = j;
 				continue;
 			}
 			if (widecarry(i, &b->ins[b->nins], &skipcmp, &carryflag)) {

@@ -7,6 +7,8 @@ typedef enum {
 StringArray include_paths;
 bool opt_fcommon = false;
 bool opt_c89;
+bool opt_fp_contract = true;
+bool opt_fwrapv;
 bool target_ldbl128;
 bool opt_fpic;
 
@@ -427,10 +429,21 @@ static void parse_args(int argc, char **argv) {
       continue;
     }
 
+    if (!strcmp(argv[i], "-fwrapv") || !strcmp(argv[i], "-fno-strict-overflow")) {
+      opt_fwrapv = true;
+      continue;
+    }
+
+    // a*b + c within one expression as a fused multiply-add: C's default
+    // ("fast" would also fuse across statements; it gets the same)
+    if (!strncmp(argv[i], "-ffp-contract=", 14)) {
+      opt_fp_contract = strcmp(argv[i] + 14, "off") != 0;
+      continue;
+    }
+
     // These options are ignored for now.
     if (!strncmp(argv[i], "-W", 2) ||
         !strncmp(argv[i], "-std=", 5) ||
-        !strncmp(argv[i], "-ffp-contract=", 14) ||
         !strcmp(argv[i], "-pthread") ||
         !strcmp(argv[i], "-ffreestanding") ||
         !strcmp(argv[i], "-fno-builtin") ||

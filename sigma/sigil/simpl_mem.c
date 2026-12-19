@@ -380,7 +380,7 @@ memcall(Fn *fn)
 		filluse(fn);
 }
 
-/* libm's floor, ceil and trunc (and the f forms) as instructions on a
+/* libm's floor, ceil, trunc and fabs (and the f forms) as instructions on a
  * target that has them (arm64's frintm/frintp/frintz), as gcc and clang
  * treat them as builtins: no call, so no caller-saved register is lost
  * around it (perlin's six floors per point). They never set errno.
@@ -392,6 +392,7 @@ mathcall(Fn *fn)
 		{"floor", Ofloor, Kd}, {"floorf", Ofloor, Ks},
 		{"ceil", Oceil, Kd},   {"ceilf", Oceil, Ks},
 		{"trunc", Oroundz, Kd}, {"truncf", Oroundz, Ks},
+		{"fabs", Ofabs, Kd},   {"fabsf", Ofabs, Ks},
 	};
 	Blk *b;
 	Ins *i, *a;

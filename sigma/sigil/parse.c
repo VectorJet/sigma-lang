@@ -145,7 +145,7 @@ enum {
 	TMask = 16383, /* for temps hash */
 	BMask = 8191, /* for blocks hash */
 
-	K = 118489619, /* found with a lexh.c-style search over the current op list */
+	K = 1439656653, /* found with a lexh.c-style search over the current op list */
 	M = 23,
 };
 

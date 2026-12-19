@@ -15317,7 +15317,27 @@ All operations produce a value of the same type as the operands:
 %r = udiv <type> %a, %b  // unsigned division
 %r = rem <type> %a, %b   // signed remainder
 %r = urem <type> %a, %b  // unsigned remainder
+%r = sqrt <f32|f64> %a   // square root, correctly rounded
 ```
+
+Two words may follow the operation name. They allow a faster form and
+require nothing:
+
+```
+%r = add nsw i32 %a, %b       // also sub, mul
+%r = mul contract f64 %a, %b  // also f32
+```
+
+- `nsw` ("no signed wrap") says the mathematical result fits `i32`; if it
+  does not, the result is undefined. sigil uses it to compute array indexes
+  in 64 bits. sigcc writes it for C's signed `int` arithmetic, except under
+  `-fwrapv`. Sigma's own operators never do: they are checked or wrap.
+- `contract` says the product need not be rounded before one add or
+  subtract uses it, so the pair may become a fused multiply-add. sigcc
+  writes it for a product and a sum in one C expression, as
+  `#pragma STDC FP_CONTRACT` and `-ffp-contract=` allow.
+
+`sqrt` is not available on arm32, which has no FPU here.
 
 ### 29.4.3 Bitwise
 

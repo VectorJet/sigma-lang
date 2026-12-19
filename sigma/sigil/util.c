@@ -563,6 +563,7 @@ emiti(Ins i)
 	curi->sigil_ty = i.sigil_ty;
 	curi->sigil_arg_ty[0] = i.sigil_arg_ty[0];
 	curi->sigil_arg_ty[1] = i.sigil_arg_ty[1];
+	curi->contract = i.contract;
 }
 
 void

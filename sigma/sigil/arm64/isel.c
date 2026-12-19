@@ -918,6 +918,7 @@ accsz(Ins *i)
 	case Oloadsw: case Oloaduw: case Ostorew: case Ostores: return 4;
 	case Ostorel: case Ostored: return 8;
 	case Oload: return KWIDE(i->cls) ? 8 : 4;
+	case Oqld: case Oqst: return 16;
 	default: return 0;
 	}
 }
@@ -1021,18 +1022,20 @@ fusemaddr(Fn *fn)
 			for (i=b->ins; i<&b->ins[b->nins]; i++)
 				for (k=0; k<2; k++)
 					if (rtype(i->arg[k]) == RTmp
-					&& !(k == 0 && isload(i->op))
-					&& !(k == 1 && isstore(i->op)))
+					&& !(k == 0 && (isload(i->op) || i->op == Oqld))
+					&& !(k == 1 && (isstore(i->op) || i->op == Oqst)))
 						other[i->arg[k].val] = 1;
 		}
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			if (!(sz = accsz(i)))
 				continue;
-			ar = isstore(i->op) ? &i->arg[1] : &i->arg[0];
+			ar = isstore(i->op) || i->op == Oqst ? &i->arg[1] : &i->arg[0];
+			if (sz == 16 && rtype(*ar) == RMem)
+				continue; /* fuseqaddr's */
 			/* a frame slot, or one plus a constant: [x29, #o]
 			 * (emit reaches one out of range through a scratch) */
-			if (slotbase(fn, *ar)) {
+			if (sz != 16 && slotbase(fn, *ar)) {
 				memset(&m, 0, sizeof m);
 				m.base = SLOT(fn->tmp[ar->val].slot);
 				m.index = R;
@@ -1055,6 +1058,8 @@ fusemaddr(Fn *fn)
 				&& conbits(fn, d->arg[u^1], &c)
 				&& c >= 0 && c < (1 << 24))
 					break;
+			if (u < 2 && sz == 16)
+				continue;
 			if (u < 2) {
 				memset(&m, 0, sizeof m);
 				m.base = SLOT(fn->tmp[d->arg[u].val].slot);
@@ -1224,6 +1229,208 @@ nonnegext(Fn *fn)
 				i->op = Oextuw;
 }
 
+static void
+useref(Fn *fn, uint *nuse, Ref r)
+{
+	if (rtype(r) == RTmp)
+		nuse[r.val]++;
+	else if (rtype(r) == RMem) {
+		useref(fn, nuse, fn->mem[r.val].base);
+		useref(fn, nuse, fn->mem[r.val].index);
+	}
+}
+
+/* the kind of multiply-add op makes with a product: 0 none, 1 scalar,
+ * 2 vector */
+static int
+maddop(int op, int *mul)
+{
+	switch (op) {
+	case Oadd: case Osub: *mul = Omul; return 1;
+	case Oqadds: case Oqsubs: *mul = Oqmuls; return 2;
+	case Oqaddd: case Oqsubd: *mul = Oqmuld; return 2;
+	case Oqaddw: case Oqsubw: *mul = Oqmulw; return 2;
+	default: return 0;
+	}
+}
+
+/* the operand of add / sub i (block b) that is a product to fuse, or -1 */
+static int
+maddarg(Fn *fn, Blk *b, Ins *i, Ins **def, uint *nuse)
+{
+	Ins *m, *n;
+	int u, kind, mul, flt, best;
+	int64_t c;
+
+	if (!(kind = maddop(i->op, &mul)))
+		return -1;
+	best = -1;
+	for (u=0; u<2; u++) {
+		if (rtype(i->arg[u]) != RTmp || i->arg[u].val < Tmp0
+		|| req(i->arg[0], i->arg[1]))
+			continue;
+		m = def[i->arg[u].val];
+		if (!m || m < b->ins || m >= i || m->op != (uint)mul || m->cls != i->cls)
+			continue;
+		flt = mul == Oqmulw ? 0 : kind == 2 || KBASE(i->cls) == 1;
+		if (flt) {
+			if (m->contract != MulContract)
+				continue;
+		} else {
+			/* one product, one use: a second multiply costs more than
+			 * the add it saves */
+			if (nuse[i->arg[u].val] != 1)
+				continue;
+			/* a*b - c has no instruction; a constant fits the add */
+			if (i->op != Oadd && i->op != Oqaddw && u == 0)
+				continue;
+			if (rtype(i->arg[u^1]) == RCon)
+				continue;
+			if (kind == 1 && ((isconbits(fn, m->arg[0], &c) && c > 0 && !(c & (c-1)))
+			|| (isconbits(fn, m->arg[1], &c) && c > 0 && !(c & (c-1)))))
+				continue; /* a shift */
+			/* s = a*b + c; s <u c: adds gives the carry */
+			for (n=i+1; n<&b->ins[b->nins] && (n->op == Onop || n->op == Odbgloc); n++)
+				;
+			if (n < &b->ins[b->nins] && (n->op == Ocultl || n->op == Ocugtl)
+			&& (req(n->arg[0], i->to) || req(n->arg[1], i->to)))
+				continue;
+		}
+		/* vectors: only the fused forms that exist */
+		if (kind == 2 && flt && i->op != Oqadds && i->op != Oqaddd && u == 0)
+			continue;
+		if (best < 0 || nuse[i->arg[u].val] < nuse[i->arg[best].val])
+			best = u;
+	}
+	return best;
+}
+
+static int
+defhere(Blk *b, Ref r)
+{
+	Phi *p;
+	Ins *i;
+
+	if (rtype(r) != RTmp)
+		return 0;
+	for (p=b->phi; p; p=p->link)
+		if (req(p->to, r))
+			return 1;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (req(i->to, r))
+			return 1;
+	return 0;
+}
+
+/* *p += x * y with the same p every time round: each load waits for the
+ * store before it, and a multiply-add takes longer from its addend (which
+ * only another multiply-add could hand on late) than an add does. In a
+ * long block the rest takes the time, and the pair is worth having */
+static int
+memaccum(Fn *fn, Blk *b, Ins *i, Ref ad)
+{
+	Ins *l, *s;
+	Mem *m, *n;
+	Ref p, q;
+
+	if (KBASE(i->cls) != 1 || isqop(i->op) || rtype(ad) != RTmp
+	|| b->nins > 32)
+		return 0;
+	for (l=i; l>b->ins;)
+		if (req((--l)->to, ad))
+			break;
+	if (!req(l->to, ad) || !isload(l->op))
+		return 0;
+	for (s=i+1; s<&b->ins[b->nins]; s++)
+		if (isstore(s->op) && req(s->arg[0], i->to))
+			break;
+	if (s == &b->ins[b->nins])
+		return 0;
+	p = l->arg[0];
+	q = s->arg[1];
+	if (rtype(p) != RMem || rtype(q) != RMem)
+		return req(p, q) && !defhere(b, p);
+	m = &fn->mem[p.val];
+	n = &fn->mem[q.val];
+	return req(m->base, n->base) && req(m->index, n->index)
+		&& m->scale == n->scale && m->offset.type == n->offset.type
+		&& m->offset.bits.i == n->offset.bits.i
+		&& !defhere(b, m->base) && !defhere(b, m->index);
+}
+
+/* multiply-adds: put each product next to the add or sub that uses it, for
+ * the emitter to print the two as one (madd in emit.c). Anything the
+ * allocator puts between them that gets in the way only undoes the pair.
+ * A float product with more uses is multiplied again in each: the original
+ * goes when no use is left */
+static void
+fusemadd(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *m, **def, *out, *o, *o0;
+	Phi *p;
+	uint *nuse, n;
+	int u, k, t0, any;
+
+	t0 = fn->ntmp;
+	nuse = emalloc(t0 * sizeof nuse[0]);
+	def = emalloc(t0 * sizeof def[0]);
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (n=0; n<p->narg; n++)
+				useref(fn, nuse, p->arg[n]);
+		useref(fn, nuse, b->jmp.arg);
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			for (k=0; k<2; k++)
+				useref(fn, nuse, i->arg[k]);
+	}
+	for (b=fn->start; b; b=b->link) {
+		any = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if ((i->op == Omul || i->op == Oqmuls || i->op == Oqmuld || i->op == Oqmulw)
+			&& rtype(i->to) == RTmp && i->to.val >= Tmp0
+			&& fn->tmp[i->to.val].ndef <= 1) {
+				def[i->to.val] = i;
+				any = 1;
+			}
+		if (!any)
+			continue;
+		out = o = emalloc(2 * b->nins * sizeof out[0]);
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			*o = *i;
+			u = maddarg(fn, b, i, def, nuse);
+			if (u >= 0 && !memaccum(fn, b, i, i->arg[u^1])) {
+				m = def[i->arg[u].val];
+				nuse[m->to.val]--;
+				o[1] = *i;
+				*o = *m;
+				o->to = newtmp("ma", m->cls, fn);
+				o->contract = MulFuse;
+				o[1].arg[u] = o->to;
+				fn->tmp[o->to.val].ndef = 1;
+				fn->tmp[o->to.val].nuse = 1;
+				o++;
+			}
+			o++;
+		}
+		/* products nothing reads any more */
+		o0 = o;
+		for (o=out; o<o0; o++)
+			if (o->contract != MulFuse && rtype(o->to) == RTmp
+			&& o->to.val >= Tmp0 && o->to.val < (uint)t0
+			&& def[o->to.val] && nuse[o->to.val] == 0)
+				*o = (Ins){.op = Onop};
+		idup(b, out, o0 - out);
+		free(out);
+		/* def[] points into the old array: only this block's */
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && i->to.val < (uint)t0)
+				def[i->to.val] = 0;
+	}
+	free(nuse);
+	free(def);
+}
+
 void
 arm64_isel(Fn *fn)
 {
@@ -1247,6 +1454,8 @@ arm64_isel(Fn *fn)
 	fastalloc_slots(fn, hoistalloc);
 	if (optlevel >= 2 && !skip("maddr"))
 		fusemaddr(fn);
+	if (optlevel >= 2 && !skip("madd"))
+		fusemadd(fn);
 	/* fp constants in loops: one materialization in the start block */
 	nfph = 0;
 	fph = 0;

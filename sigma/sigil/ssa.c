@@ -126,6 +126,18 @@ filluse(Fn *fn)
 						u->u.ins = i;
 					}
 				}
+			/* arm64 isel's vector multiply-add: one register for the
+			 * sum and its addend (fmla adds in place) */
+			if (i->contract == MulFuse && isqop(i->op) && i+1 < &b->ins[b->nins]
+			&& rtype(i[1].to) == RTmp) {
+				Ref ad = req(i[1].arg[0], i->to) ? i[1].arg[1] : i[1].arg[0];
+				if (rtype(ad) == RTmp) {
+					t = phicls(ad.val, tmp);
+					tp = phicls(i[1].to.val, tmp);
+					if (t != tp && ad.val >= Tmp0 && tp >= Tmp0)
+						tmp[tp].phi = t;
+				}
+			}
 		}
 		if (rtype(b->jmp.arg) == RTmp)
 			adduse(&tmp[b->jmp.arg.val], UJmp, b);

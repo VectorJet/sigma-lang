@@ -167,7 +167,7 @@ func fixture_case[name: str] {
     expr lgcc = dir_of[strings::trim[r[[gcc[t], "-print-libgcc-file-name"]].out]];
     expr libc = dir_of[file_of[t, "libc.a"]];
     if[!ok[[G_sigld, "--no-incremental", file_of[t, "crt1.o"], file_of[t, "crti.o"], file_of[t, "crtbeginT.o"], ho, obj,
-            harness::cat[["-L", lgcc]], harness::cat[["-L", libc]], "-lgcc", "-lgcc_eh", "-lc", file_of[t, "crtend.o"],
+            harness::cat[["-L", lgcc]], harness::cat[["-L", libc]], "-lm", "-lgcc", "-lgcc_eh", "-lc", file_of[t, "crtend.o"],
             file_of[t, "crtn.o"], "-o", exe], "sigld link"]] {
         return;
     };
@@ -292,7 +292,7 @@ func pic_case[name: str] {
     expr dso  = dir_of[file_of[t, "libc.so"]];
     if[ok[[G_sigld, "--no-incremental", file_of[t, "crt1.o"], file_of[t, "crti.o"], file_of[t, "crtbeginT.o"],
            harness::cat[[o, ".lib.o"]], harness::cat[[o, ".main.o"]], harness::cat[["-L", lgcc]], harness::cat[["-L", libc]],
-           "-lgcc", "-lgcc_eh", "-lc", file_of[t, "crtend.o"], file_of[t, "crtn.o"], "-o", harness::cat[[o, ".static"]]], "sigld static"]] {
+           "-lm", "-lgcc", "-lgcc_eh", "-lc", file_of[t, "crtend.o"], file_of[t, "crtn.o"], "-o", harness::cat[[o, ".static"]]], "sigld static"]] {
         test::eq[on[t, harness::cat[[o, ".static"]]].code, 0];
     };
     if[strings::equal[mode, "fPIE"]] {

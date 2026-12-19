@@ -5,7 +5,7 @@ PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
 
 COMMOBJ  = main.o util.o parse.o sigil_type.o sigil_wide.o sigil_rt.o parse_sigil.o verify.o dwarf.o abi.o cfg.o mem.o ssa.o alias.o load.o \
-           copy.o fold.o inline.o range.o linrec.o loopvec.o gvn.o gcm.o egraph.o egrules.o egextract.o ovflin.o simpl.o simpl_mem.o ifopt.o live.o spill.o rega.o rega_cp.o \
+           copy.o fold.o inline.o range.o linrec.o idxwide.o loopvec.o gvn.o gcm.o egraph.o egrules.o egextract.o ovflin.o simpl.o simpl_mem.o ifopt.o live.o spill.o rega.o rega_cp.o \
            legal.o remat.o licm.o loopdel.o argslot.o sroa.o tv.o tveval.o tvsmt.o tvsimd.o tvdata.o tvstruct.o tvstack.o shrink.o emit.o objelf.o ../zork/c/zork.o \
             as/as.o as/as_amd64.o as/as_arm64.o as/as_rv64.o as/as_arm32.o as/as_dwarf.o
 AMD64OBJ = amd64/targ.o amd64/sysv.o amd64/isel.o amd64/emit.o amd64/winabi.o

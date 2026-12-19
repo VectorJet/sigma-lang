@@ -551,6 +551,7 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Oswtof:
 	case Osltof:
 	case Oexts:
+	case Osqrt:
 	case Otruncd:
 	case Ocast:
 	case_Oxsel:
