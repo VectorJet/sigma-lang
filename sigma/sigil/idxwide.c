@@ -531,8 +531,8 @@ grpblk(Grp *g, Blk *b)
 }
 
 /* drop pure instructions nothing uses (filluse first) */
-static void
-sweep(Fn *fn)
+void
+sweepaddr(Fn *fn)
 {
 	Blk *b;
 	Ins *i;
@@ -639,7 +639,7 @@ idxgroup(Fn *fn)
 				filluse(fn);
 			}
 		if (any)
-			sweep(fn);
+			sweepaddr(fn);
 	}
 	free(g.hdr);
 	free(g.up);

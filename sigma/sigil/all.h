@@ -868,6 +868,8 @@ int loopdel(Fn *);
 /* idxwide.c */
 void nswext(Fn *);
 int idxgroup(Fn *);
+void sweepaddr(Fn *);
+int loopfwd(Fn *);
 int argslot_ok(Fn *, Ref, int64_t); /* argslot.c */
 int heapdel(Fn *);
 void ro_note(Fn *);
@@ -875,6 +877,7 @@ void licm_rocalls(Fn *);
 void sroa(Fn *);
 Blk *shrinkwrap(Fn *, int *);
 extern int strict_aliasing;
+int acctype(Ins *);
 
 /* rega.c */
 void rega(Fn *);

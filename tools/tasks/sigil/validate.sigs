@@ -65,7 +65,7 @@ limit[at < strings::len[files[..]]] {
 
 io::print["PASS ", n, " files, no pass result rejected\n"];
 
-const PASSES: array[str, 18] = [
+const PASSES: array[str, 19] = [
     "inline",
     "sroa",
     "sroa2",
@@ -83,9 +83,10 @@ const PASSES: array[str, 18] = [
     "idxgroup",
     "combine1",
     "loopvec",
+    "loopfwd",
     "rotloops",
 ];
-over[i = 0 until 18] {
+over[i = 0 until 19] {
     expr err = validate["sigma/sigil/test/collatz.ssa", PASSES[i]]?;
     if[!check::grep[err[..], "injected a fault, caught"]? || check::grep[err[..], "NOT caught"]?] {
         io::print[err[..]];
@@ -94,7 +95,7 @@ over[i = 0 until 18] {
     };
 };
 
-io::print["PASS faults injected after 18 passes, all caught\n"];
+io::print["PASS faults injected after 19 passes, all caught\n"];
 
 // remat must keep a w constant read at l zero-extended (the fault this
 // validation found): with the constant unfolded, remat's result is checked

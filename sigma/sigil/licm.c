@@ -116,8 +116,8 @@ ro_note(Fn *fn)
 }
 
 /* an access's type class for the aliasing rule; 0 aliases everything */
-static int
-tclass(Ins *i)
+int
+acctype(Ins *i)
 {
 	SigilType *p, *e;
 	uint bits;
@@ -203,9 +203,9 @@ safe_load(Loop *l, Blk *b, Ins *i)
 	for (n=0; n<l->nexit; n++)
 		if (!dom(b, l->exit[n]))
 			return 0;
-	c = tclass(i);
+	c = acctype(i);
 	for (n=0; n<l->nst; n++) {
-		cs = tclass(l->st[n]);
+		cs = acctype(l->st[n]);
 		if (c && cs && c != cs)
 			continue;
 		if (alias(i->arg[0], 0, accsz(i), l->st[n]->arg[1],

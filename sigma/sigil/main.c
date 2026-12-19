@@ -884,6 +884,16 @@ func_body(Sink *sink, Fn *fn)
 		run_pass(PSCombine1, fn);
 		if (run_pass(PSLoopvec, fn))
 			ssacheck(fn);
+		/* after loopvec: what it left runs one lane at a time */
+		if (!skip("loopfwd")) {
+			Fn *tv;
+			fillcfg(fn);
+			tv = tv_begin(fn);
+			if (loopfwd(fn))
+				sweepaddr(fn);
+			tv_end("loopfwd", fn, tv);
+			ssacheck(fn);
+		}
 	}
 	if (optlevel >= 1 && pass_on(PSPhisimpl1)) {
 		phisimpl(fn, 1);

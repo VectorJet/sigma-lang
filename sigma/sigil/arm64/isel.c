@@ -1407,6 +1407,13 @@ fusemadd(Fn *fn)
 				o->to = newtmp("ma", m->cls, fn);
 				o->contract = MulFuse;
 				o[1].arg[u] = o->to;
+				/* rega gives the first operand the sum's register,
+				 * and the product's operand then takes it over:
+				 * right for a value the loop carries (x = x*a + b) */
+				if (u == 1 && i->op == Oadd && KBASE(i->cls) == 1) {
+					o[1].arg[1] = o[1].arg[0];
+					o[1].arg[0] = o->to;
+				}
 				fn->tmp[o->to.val].ndef = 1;
 				fn->tmp[o->to.val].nuse = 1;
 				o++;
