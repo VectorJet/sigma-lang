@@ -436,6 +436,40 @@ func link_order[] return[i64] {
     return perm;
 }
 
+// the priority of a constructor array: 101 of ".init_array.00101"; a plain
+// ".init_array" runs after every numbered one (GNU ld's
+// SORT_BY_INIT_PRIORITY)
+func init_priority[n: str] return[i64] {
+    expr end = util::slen[n];
+    mut at   = end;
+    limit[at > 0 && n[at - 1] >= 48 as u8 && n[at - 1] <= 57 as u8][at -= 1] {};
+    if[at == end || at == 0 || n[at - 1] != 46 as u8] {
+        return 65536;
+    };
+    mut v: i64 = 0;
+    over[i = at until end] {
+        set v = v * 10 + (n[i] as i64 - 48);
+        if[v > 65536] {
+            return 65536;
+        };
+    };
+    return v;
+}
+
+// a stable insertion sort (few inputs) by priority
+func sort_by_priority[o: i64] {
+    expr osp = db::osec[o];
+    over[k = 1 until osp.nins] {
+        expr s  = db::ins_at[osp.ins + k];
+        expr pr = init_priority[deref[db::sec[s]].name];
+        mut j   = k;
+        limit[j > 0 && init_priority[deref[db::sec[db::ins_at[osp.ins + j - 1]]].name] > pr][j -= 1] {
+            util::st64[db::ins.at + (osp.ins + j) * 8, db::ins_at[osp.ins + j - 1]];
+        };
+        util::st64[db::ins.at + (osp.ins + j) * 8, s];
+    };
+}
+
 // the input lists: db::ins grouped by output section, each in link order
 // (file by file, as on the command line, then section)
 func group_inputs[] {
@@ -474,6 +508,12 @@ func group_inputs[] {
                 util::st64[db::ins.at + (osp.ins + osp.nins) * 8, s];
                 set osp.nins += 1;
             };
+        };
+    };
+    over[o = 0 until no] {
+        expr nm = db::osec[o].name;
+        if[util::seq[nm, ".init_array"] || util::seq[nm, ".fini_array"]] {
+            sort_by_priority[o];
         };
     };
 }

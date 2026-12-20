@@ -43,6 +43,22 @@ struct Scope {
   HashMap tags;
 };
 
+// What the GNU attributes of a declaration said (gnu_attributes).
+typedef struct {
+  int align;        // aligned(N)
+  int vec_bytes;    // vector_size(N), vec_tok its token
+  Token *vec_tok;
+  Token *mode;      // mode(M): the token M
+  bool packed;
+  bool weak, used, noinline, no_return;
+  int ctor, dtor;   // priority + 1
+  char *section;
+  Token *unsup;     // one that changes what the program does, not supported
+} GnuAttr;
+
+// The attributes after the last declarator read.
+static GnuAttr decl_gnu;
+
 // Variable attributes such as typedef or extern.
 typedef struct {
   bool is_typedef;
@@ -52,6 +68,7 @@ typedef struct {
   bool is_tls;
   bool is_noreturn;
   int align;
+  GnuAttr gnu;
 } VarAttr;
 
 // This struct represents a variable initializer. Since initializers
@@ -114,7 +131,8 @@ static Obj *builtin_alloca;
 
 static bool is_typename(Token *tok);
 static Type *declspec(Token **rest, Token *tok, VarAttr *attr);
-static Token *gnu_attributes(Token *tok, int *align, int *vec_bytes, Token **vec_tok);
+static Token *gnu_attributes(Token *tok, GnuAttr *g);
+static Type *mode_type(Type *ty, Token *mode);
 static Type *vector_of(Type *base, int bytes, Token *tok);
 static Type *typename(Token **rest, Token *tok);
 static Type *enum_specifier(Token **rest, Token *tok);
@@ -163,7 +181,7 @@ static Node *postfix(Token **rest, Token *tok);
 static Node *funcall(Token **rest, Token *tok, Node *node);
 static Node *unary(Token **rest, Token *tok);
 static Node *primary(Token **rest, Token *tok);
-static Token *parse_typedef(Token *tok, Type *basety);
+static Token *parse_typedef(Token *tok, Type *basety, int basety_align);
 static Token *static_assert_decl(Token *tok);
 static bool is_function(Token *tok);
 static Token *function(Token *tok, Type *basety, VarAttr *attr);
@@ -454,15 +472,11 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
   bool is_atomic = false;
   bool is_volatile = false;
   Token *cplx = NULL; // _Complex, applied once the part type is known
-  int vec_bytes = 0;  // __attribute__((vector_size(N))), applied likewise
-  Token *vec_tok = NULL;
+  GnuAttr gnu = {0};  // vector_size(N) and mode(M) are applied likewise
 
   while (is_typename(tok)) {
     if (equal(tok, "__attribute__") || equal(tok, "__attribute")) {
-      int align = 0;
-      tok = gnu_attributes(tok, &align, &vec_bytes, &vec_tok);
-      if (align && attr && align > attr->align)
-        attr->align = align;
+      tok = gnu_attributes(tok, &gnu);
       continue;
     }
 
@@ -674,8 +688,18 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
     ty = complex_of(ty);
   }
 
-  if (vec_tok)
-    ty = vector_of(ty, vec_bytes, vec_tok);
+  if (gnu.mode)
+    ty = mode_type(ty, gnu.mode);
+
+  if (gnu.vec_tok)
+    ty = vector_of(ty, gnu.vec_bytes, gnu.vec_tok);
+
+  if (attr) {
+    if (gnu.align > attr->align)
+      attr->align = gnu.align;
+    attr->is_noreturn |= gnu.no_return;
+    attr->gnu = gnu;
+  }
 
   if (is_atomic) {
     ty = copy_type(ty);
@@ -872,8 +896,89 @@ static Type *vector_of(Type *base, int bytes, Token *tok) {
   return ty;
 }
 
-// GNU attributes: gives aligned(N) and vector_size(N), skips the rest.
-static Token *gnu_attributes(Token *tok, int *align, int *vec_bytes, Token **vec_tok) {
+// Is the attribute name tok `name`, or `__name__`?
+static bool attr_is(Token *tok, char *name) {
+  int n = strlen(name);
+  if (tok->len == n)
+    return !memcmp(tok->loc, name, n);
+  return tok->len == n + 4 && !memcmp(tok->loc, "__", 2) &&
+         !memcmp(tok->loc + 2, name, n) && !memcmp(tok->loc + 2 + n, "__", 2);
+}
+
+// [GNU] mode(M): the integer or float type of that machine mode, with the
+// signedness of ty.
+static Type *mode_type(Type *ty, Token *mode) {
+  bool u = ty->is_unsigned;
+  if (is_integer(ty)) {
+    if (attr_is(mode, "QI") || attr_is(mode, "byte"))
+      return u ? ty_uchar : ty_schar;
+    if (attr_is(mode, "HI"))
+      return u ? ty_ushort : ty_short;
+    if (attr_is(mode, "SI"))
+      return u ? ty_uint : ty_int;
+    if (attr_is(mode, "DI") || attr_is(mode, "word") || attr_is(mode, "pointer"))
+      return u ? ty_ulong : ty_long;
+    if (attr_is(mode, "TI"))
+      return u ? ty_uint128 : ty_int128;
+  }
+  if (is_flonum(ty)) {
+    if (attr_is(mode, "SF"))
+      return ty_float;
+    if (attr_is(mode, "DF"))
+      return ty_double;
+    if (attr_is(mode, "TF"))
+      return ty_ldouble;
+  }
+  error_tok(mode, "this machine mode is not supported");
+}
+
+// One attribute, `name` or `name(args)` with args its first argument or
+// NULL. Hints (unused, format, pure, ...) are ignored.
+static void gnu_attribute(GnuAttr *g, Token *name, Token *args) {
+  if (attr_is(name, "vector_size") && args) {
+    g->vec_bytes = const_expr(&args, args);
+    g->vec_tok = name;
+  } else if (attr_is(name, "aligned")) {
+    // without an argument: the largest alignment
+    int n = args ? const_expr(&args, args) : 16;
+    if (n <= 0 || (n & (n - 1)))
+      error_tok(name, "alignment is not a power of two");
+    if (n > g->align)
+      g->align = n;
+  } else if (attr_is(name, "mode") && args) {
+    g->mode = args;
+  } else if (attr_is(name, "packed")) {
+    g->packed = true;
+  } else if (attr_is(name, "noreturn")) {
+    g->no_return = true;
+  } else if (attr_is(name, "noinline")) {
+    g->noinline = true;
+  } else if (attr_is(name, "used")) {
+    g->used = true;
+  } else if (attr_is(name, "weak")) {
+    g->weak = true;
+  } else if (attr_is(name, "section")) {
+    if (!args || args->kind != TK_STR || args->ty->base->size != 1)
+      error_tok(name, "section needs a name in quotes");
+    for (char *s = args->str; *s; s++)
+      if (*s == '"' || *s == '\\' || (unsigned char)*s <= ' ')
+        error_tok(args, "invalid section name");
+    if (!*args->str)
+      error_tok(args, "invalid section name");
+    g->section = args->str;
+  } else if (attr_is(name, "constructor") || attr_is(name, "destructor")) {
+    int prio = args ? const_expr(&args, args) : 65535;
+    if (prio < 0 || prio > 65535)
+      error_tok(args, "the priority is not between 0 and 65535");
+    *(attr_is(name, "constructor") ? &g->ctor : &g->dtor) = prio + 1;
+  } else if (attr_is(name, "alias") || attr_is(name, "weakref") ||
+             attr_is(name, "ifunc") || attr_is(name, "cleanup")) {
+    g->unsup = name;
+  }
+}
+
+// GNU attributes, added to *g.
+static Token *gnu_attributes(Token *tok, GnuAttr *g) {
   while (equal(tok, "__attribute__") || equal(tok, "__attribute")) {
     Token *end = skip_gnu_attributes(tok);
     tok = skip(skip(tok->next, "("), "(");
@@ -884,21 +989,9 @@ static Token *gnu_attributes(Token *tok, int *align, int *vec_bytes, Token **vec
       }
       Token *name = tok;
       tok = tok->next;
-      bool is_vec = equal(name, "vector_size") || equal(name, "__vector_size__");
-      bool is_align = equal(name, "aligned") || equal(name, "__aligned__");
+      bool args = equal(tok, "(") && !equal(tok->next, ")");
+      gnu_attribute(g, name, args ? tok->next : NULL);
       if (equal(tok, "(")) {
-        if ((is_vec || is_align) && !equal(tok->next, ")")) {
-          Token *t = tok->next;
-          int v = const_expr(&t, t);
-          if (is_vec) {
-            *vec_bytes = v;
-            *vec_tok = name;
-          } else if (v > *align) {
-            *align = v;
-          }
-        } else if (is_align && 16 > *align) {
-          *align = 16; // aligned without an argument: the largest alignment
-        }
         for (int depth = 0;; tok = tok->next) {
           if (equal(tok, "("))
             depth++;
@@ -907,8 +1000,6 @@ static Token *gnu_attributes(Token *tok, int *align, int *vec_bytes, Token **vec
             break;
           }
         }
-      } else if (is_align && 16 > *align) {
-        *align = 16;
       }
     }
     tok = end;
@@ -916,15 +1007,41 @@ static Token *gnu_attributes(Token *tok, int *align, int *vec_bytes, Token **vec
   return tok;
 }
 
-// GNU attributes after a declarator: vector_size(N) makes the type a
-// vector, the rest are skipped.
+// GNU attributes after a declarator, left in decl_gnu; vector_size(N) and
+// mode(M) change the type.
 static Token *declarator_attributes(Token *tok, Type **ty) {
-  int align = 0, bytes = 0;
-  Token *at = NULL;
-  tok = gnu_attributes(tok, &align, &bytes, &at);
-  if (at)
-    *ty = vector_of(*ty, bytes, at);
+  decl_gnu = (GnuAttr){0};
+  tok = gnu_attributes(tok, &decl_gnu);
+  if (decl_gnu.mode)
+    *ty = mode_type(*ty, decl_gnu.mode);
+  if (decl_gnu.vec_tok)
+    *ty = vector_of(*ty, decl_gnu.vec_bytes, decl_gnu.vec_tok);
   return tok;
+}
+
+// What a declaration's attributes, before (attr) and after the declarator,
+// say about the object it declares.
+static void apply_gnu(Obj *var, VarAttr *attr) {
+  GnuAttr *gs[] = {attr ? &attr->gnu : NULL, &decl_gnu};
+  for (int i = 0; i < 2; i++) {
+    GnuAttr *g = gs[i];
+    if (!g)
+      continue;
+    var->is_weak |= g->weak;
+    var->is_used |= g->used || g->ctor || g->dtor;
+    var->is_noinline |= g->noinline || g->weak;
+    var->is_noreturn |= g->no_return;
+    if (g->ctor)
+      var->ctor = g->ctor;
+    if (g->dtor)
+      var->dtor = g->dtor;
+    if (g->section)
+      var->section = g->section;
+    if (g->unsup)
+      var->unsup = g->unsup;
+    if (g->align > var->align)
+      var->align = g->align;
+  }
 }
 
 static Type *declarator(Token **rest, Token *tok, Type *ty) {
@@ -935,8 +1052,12 @@ static Type *declarator(Token **rest, Token *tok, Type *ty) {
     Type dummy = {};
     declarator(&tok, start->next, &dummy);
     tok = skip(tok, ")");
-    ty = type_suffix(rest, tok, ty);
-    return declarator(&tok, start->next, ty);
+    ty = type_suffix(&tok, tok, ty);
+    *rest = declarator_attributes(tok, &ty);
+    GnuAttr outer = decl_gnu;
+    ty = declarator(&tok, start->next, ty);
+    decl_gnu = outer;
+    return ty;
   }
 
   Token *name = NULL;
@@ -1194,6 +1315,9 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) 
       // static local variable
       Obj *var = new_anon_gvar(ty);
       push_scope(get_ident(ty->name))->var = var;
+      if (attr->align)
+        var->align = attr->align;
+      apply_gnu(var, attr);
       if (equal(tok, "="))
         gvar_initializer(&tok, tok->next, var);
       continue;
@@ -1224,6 +1348,7 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) 
     Obj *var = new_lvar(get_ident(ty->name), ty);
     if (attr && attr->align)
       var->align = attr->align;
+    apply_gnu(var, attr);
 
     if (equal(tok, "=")) {
       Token *itok = tok->next;
@@ -2355,7 +2480,7 @@ static Node *compound_stmt(Token **rest, Token *tok) {
       Type *basety = declspec(&tok, tok, &attr);
 
       if (attr.is_typedef) {
-        tok = parse_typedef(tok, basety);
+        tok = parse_typedef(tok, basety, attr.align);
         continue;
       }
 
@@ -3334,12 +3459,19 @@ static void struct_members(Token **rest, Token *tok, Type *ty) {
       mem->ty = declarator(&tok, tok, basety);
       mem->name = mem->ty->name;
       mem->idx = idx++;
-      mem->align = attr.align ? attr.align : mem->ty->align;
+      GnuAttr gnu = decl_gnu;
 
       if (consume(&tok, tok, ":")) {
         mem->is_bitfield = true;
         mem->bit_width = const_expr(&tok, tok);
+        tok = gnu_attributes(tok, &gnu);
       }
+      // aligned raises a member's alignment; packed first makes it 1
+      mem->align = gnu.packed || attr.gnu.packed ? 1 : mem->ty->align;
+      if (attr.align)
+        mem->align = attr.align;
+      if (gnu.align > mem->align)
+        mem->align = gnu.align;
 
       cur = cur->next = mem;
     }
@@ -4043,7 +4175,8 @@ static Node *primary(Token **rest, Token *tok) {
   error_tok(tok, "expected an expression");
 }
 
-static Token *parse_typedef(Token *tok, Type *basety) {
+// basety_align is that of attributes before the declarators, or 0.
+static Token *parse_typedef(Token *tok, Type *basety, int basety_align) {
   bool first = true;
 
   while (!consume(&tok, tok, ";")) {
@@ -4054,6 +4187,14 @@ static Token *parse_typedef(Token *tok, Type *basety) {
     Type *ty = declarator(&tok, tok, basety);
     if (!ty->name)
       error_tok(ty->name_pos, "typedef name omitted");
+    int align = decl_gnu.align > basety_align ? decl_gnu.align : basety_align;
+    if (align && ty->size >= 0) {
+      Token *name = ty->name;
+      ty = copy_type(ty);
+      ty->name = name;
+      ty->align = align;
+      ty->volatile_ty = NULL;
+    }
     push_scope(get_ident(ty->name))->type_def = ty;
   }
   return tok;
@@ -4202,6 +4343,7 @@ static Token *oldstyle_params(Token *tok, Type *fty, Type *proto) {
 
 static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   Type *ty = declarator(&tok, tok, basety);
+  GnuAttr after = decl_gnu; // a K&R parameter list reads declarators too
   if (!ty->name)
     error_tok(ty->name_pos, "function name omitted");
   if (ty->is_oldstyle) {
@@ -4246,8 +4388,10 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
     fn->is_inline = attr->is_inline;
   }
   fn->is_noreturn |= attr->is_noreturn;
+  decl_gnu = after;
+  apply_gnu(fn, attr);
 
-  fn->is_root = !(fn->is_static && fn->is_inline);
+  fn->is_root = !(fn->is_static && fn->is_inline) || fn->is_used;
 
   if (consume(&tok, tok, ";"))
     return tok;
@@ -4326,6 +4470,7 @@ static Token *global_variable(Token *tok, Type *basety, VarAttr *attr) {
     var->is_tls = attr->is_tls;
     if (attr->align)
       var->align = attr->align;
+    apply_gnu(var, attr);
 
     if (equal(tok, "="))
       gvar_initializer(&tok, tok->next, var);
@@ -4344,6 +4489,37 @@ static bool is_function(Token *tok) {
   Type dummy = {};
   Type *ty = declarator(&tok, tok, &dummy);
   return ty->kind == TY_FUNC;
+}
+
+// Each declaration of a variable is an Obj of its own: what the attributes
+// of one say holds for all.
+static void merge_gvar_attrs(void) {
+  HashMap named = {0};
+  for (int pass = 0; pass < 2; pass++)
+    for (Obj *v = globals; v; v = v->next) {
+      if (v->is_function)
+        continue;
+      Obj *m = hashmap_get(&named, v->name);
+      if (pass == 0) {
+        if (!v->is_weak && !v->section && !v->unsup && v->align <= v->ty->align)
+          continue;
+        if (!m)
+          hashmap_put(&named, v->name, m = v);
+        m->is_weak |= v->is_weak;
+        if (v->section)
+          m->section = v->section;
+        if (v->unsup)
+          m->unsup = v->unsup;
+        if (v->align > m->align)
+          m->align = v->align;
+      } else if (m) {
+        v->is_weak = m->is_weak;
+        v->section = m->section;
+        v->unsup = m->unsup;
+        if (m->align > v->align)
+          v->align = m->align;
+      }
+    }
 }
 
 // Remove redundant tentative definitions.
@@ -4400,7 +4576,7 @@ Obj *parse(Token *tok) {
 
     // Typedef
     if (attr.is_typedef) {
-      tok = parse_typedef(tok, basety);
+      tok = parse_typedef(tok, basety, attr.align);
       continue;
     }
 
@@ -4417,6 +4593,8 @@ Obj *parse(Token *tok) {
   for (Obj *var = globals; var; var = var->next)
     if (var->is_root)
       mark_live(var);
+
+  merge_gvar_attrs();
 
   // Remove redundant tentative definitions.
   scan_globals();

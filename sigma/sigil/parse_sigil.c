@@ -135,6 +135,16 @@ struct NameSet {
 	uint cap, n;
 };
 
+/* one symbol's attributes, given before its definition and its uses */
+typedef struct SymAttr SymAttr;
+struct SymAttr {
+	SymAttr *next;
+	char *name;
+	int weak;
+	int align;
+	char *sec;          /* quoted, as written */
+};
+
 /* One compilation: what lasts across its inputs (every --avail file, the
  * module's own text, the inliner's replay, the wide-helper prelude). main
  * makes it and hands it to each parse_sigil. */
@@ -157,6 +167,8 @@ struct SigilUnit {
 	/* thread-locals reached through general-dynamic stubs (--pic=shared) */
 	char (*tls_gd)[64];
 	int n_tls_gd;
+	/* what `weak @x`, `section @x "name"` and `align @x N` said */
+	struct SymAttr *sym_attrs;
 	int wide_used;      /* compile the wide-helper prelude at the end */
 	int in_prelude;     /* ... and it is being compiled */
 	int wide_nconst;    /* wide constants named so far: unique names */
@@ -1568,6 +1580,24 @@ plain_hash(char *s)
 	return h;
 }
 
+static SymAttr *
+sym_attr(SigilUnit *unit, char *name)
+{
+	SymAttr *a;
+
+	for (a = unit->sym_attrs; a; a = a->next)
+		if (strcmp(a->name, name) == 0)
+			return a;
+	return 0;
+}
+
+static int
+sym_weak(SigilUnit *unit, char *name)
+{
+	SymAttr *a = sym_attr(unit, name);
+	return a && a->weak;
+}
+
 static int
 plain_sym_seen(SigilUnit *unit, char *name)
 {
@@ -1632,6 +1662,78 @@ tls_sym_add(Parser *ps, char *name)
 		memcpy(ps->unit->tls_syms[i], old[i], sizeof ps->unit->tls_syms[0]);
 	strcpy(ps->unit->tls_syms[ps->unit->n_tls_syms++], name);
 	free(old);
+}
+
+/* the attributes of a top-level symbol, for its definition's Lnk */
+static void
+sym_attr_apply(Parser *ps, char *name, Lnk *l, int fn)
+{
+	SymAttr *a = sym_attr(ps->unit, name);
+	char *s, at = T.at ? T.at : '@';
+
+	if (!a)
+		return;
+	if (a->weak) {
+		if (!l->export)
+			parse_err(ps, "weak @%s is not exported", name);
+		l->weak = 2;
+	}
+	if (a->align)
+		l->align = a->align;
+	if (!(s = a->sec))
+		return;
+	l->sec = s++;
+	if (strncmp(s, ".init_array", 11) == 0 || strncmp(s, ".fini_array", 11) == 0
+	|| strncmp(s, ".preinit_array", 14) == 0)
+		return; /* the assembler knows their type and flags */
+	l->secf = strf(PHeap, "\"a%s\",%c%s",
+		fn ? "x" : l->thread ? "wT" : strncmp(s, ".rodata", 7) == 0 ? "" : "w", at,
+		!fn && (strncmp(s, ".bss", 4) == 0 || strncmp(s, ".tbss", 5) == 0)
+			? "nobits" : "progbits");
+}
+
+/* `weak @x`, `section @x "name"`, `align @x N` */
+static void
+parse_sym_attr(Parser *ps, char *what)
+{
+	char *name = expect_token(ps, TOK_GLOBAL).str_val;
+	SymAttr *a = sym_attr(ps->unit, name);
+
+	if (top_symbol_defined(ps->unit, name) || plain_sym_seen(ps->unit, name))
+		parse_err(ps, "'%s @%s' must come before the symbol's definition and uses",
+			what, name);
+	if (!a) {
+		a = emalloc(sizeof *a);
+		memset(a, 0, sizeof *a);
+		a->name = strcpy(emalloc(strlen(name) + 1), name);
+		a->next = ps->unit->sym_attrs;
+		ps->unit->sym_attrs = a;
+	}
+	if (strcmp(what, "weak") == 0)
+		a->weak = 1;
+	else if (strcmp(what, "section") == 0) {
+		char *s = expect_token(ps, TOK_STR).str_val;
+		if (strlen(s) < 3 || strpbrk(s, "\\\n"))
+			parse_err(ps, "invalid section name %s", s);
+		a->sec = strcpy(emalloc(strlen(s) + 1), s);
+	} else {
+		int64_t n = expect_token(ps, TOK_INT).int_val;
+		if (n <= 0 || n > 1 << 16 || (n & (n - 1)))
+			parse_err(ps, "alignment %" PRId64 " is not a power of two up to 65536", n);
+		a->align = n;
+	}
+}
+
+/* weak names stay weak in the object where they are only used: the linker
+ * gives an address of 0 to one nobody defines */
+void
+sigil_emit_weak(SigilUnit *unit, FILE *f)
+{
+	SymAttr *a;
+
+	for (a = unit->sym_attrs; a; a = a->next)
+		if (a->weak)
+			fprintf(f, ".weak %s%s\n", T.assym, a->name);
 }
 
 static void emit_instruction(Parser *ps, int op, int cls, Ref to, Ref arg0, Ref arg1);
@@ -1733,7 +1835,10 @@ make_sym_con(Parser *ps, char *name)
 		c.sym.type = picflag && !local ? SExtThr : SThr;
 	else {
 		plain_sym_note(ps->unit, name);
-		if (picflag && !local)
+		/* a weak symbol may have no definition: 0 is out of reach of
+		 * pc-relative code, so its address comes from the GOT */
+		if ((picflag && !local)
+		|| (SIGIL_PTRSZ == 8 && sym_weak(ps->unit, name)))
 			c.sym.type = SExt;
 	}
 	return newcon(&c, ps->cur_fn);
@@ -2954,6 +3059,9 @@ parse_sigil_data(Parser *ps, int thread)
 		.thread = (thread & 1) != 0, .common = (thread & 4) != 0 };
 	if (thread & 1)
 		tls_sym_add(ps, name_tok.str_val);
+	sym_attr_apply(ps, name_tok.str_val, &lnk, 0);
+	if (lnk.common && (lnk.weak || lnk.sec))
+		parse_err(ps, "'common' data is neither weak nor in a section");
 	Dat d;
 	memset(&d, 0, sizeof d);
 	d.type = DStart;
@@ -5243,6 +5351,8 @@ parse_sigil_func(Parser *ps, int is_pub)
 	ps->cur_fn->lnk.export = (is_pub || strcmp(fn_name.str_val, "main") == 0) ? 1 : 0;
 	ps->cur_fn->lnk.weak = is_pub == 2;
 	ps->cur_fn->lnk.align = 16;
+	if (ps->pmode == PM_Normal || ps->pmode == PM_Replay)
+		sym_attr_apply(ps, ps->cur_fn->name, &ps->cur_fn->lnk, 1);
 	ps->cur_fn->retty = sigil_is_mem(ret_ty) ? sigil_qbe_ty(ret_ty) : -1;
 	ps->cur_fn->leaf = 1;
 	if (gflag)
@@ -5487,6 +5597,10 @@ read:
 					parse_err(ps, "expected type, const or pub func after 'avail'");
 				break;
 			}
+			if (strcmp(t.str_val, "section") == 0) {
+				parse_sym_attr(ps, "section");
+				break;
+			}
 			if (strcmp(t.str_val, "file") == 0) {
 				/* `file <id> "<path>"`: a Sigma source file for `loc` */
 				Token id = expect_token(ps, TOK_INT);
@@ -5549,6 +5663,10 @@ read:
 		case TOK_WEAK: {
 			/* weak func: one definition per object that uses it; the
 			 * linker keeps one (generic instances, book 18.12.3) */
+			if (peek_token(ps).kind == TOK_GLOBAL) {
+				parse_sym_attr(ps, "weak");
+				break;
+			}
 			Token next = get_token(ps);
 			if (next.kind == TOK_FUNC)
 				parse_sigil_func(ps, 2);
@@ -5556,6 +5674,9 @@ read:
 				parse_err(ps, "expected 'func' after 'weak'");
 			break;
 		}
+		case TOK_ALIGN:
+			parse_sym_attr(ps, "align");
+			break;
 		case TOK_FUNC:
 			parse_sigil_func(ps, false);
 			break;

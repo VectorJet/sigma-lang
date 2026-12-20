@@ -162,7 +162,7 @@ static bool called_once(Obj *fn) {
 }
 
 static bool inlinable(Obj *fn) {
-  if (!fn->is_function || !fn->is_definition || !fn->body || fn->va_area)
+  if (!fn->is_function || !fn->is_definition || !fn->body || fn->va_area || fn->is_noinline)
     return false;
   Type *rt = fn->ty->return_ty;
   if (rt->kind == TY_LDOUBLE)
@@ -588,7 +588,7 @@ static void reach_refs(Obj *prog) {
     for (Ref1 *r = refs1; r; r = r->next)
       r->n = 0;
     for (Obj *fn = prog; fn; fn = fn->next) {
-      bool root = !fn->is_function || !fn->is_static || ref_of(fn)->reach;
+      bool root = !fn->is_function || !fn->is_static || fn->is_used || ref_of(fn)->reach;
       if (!root)
         continue;
       if (fn->is_function && fn->is_live && fn->body)
@@ -623,7 +623,7 @@ void inline_calls(Obj *prog) {
     reach_refs(prog);
   for (Obj *fn = prog; fn; fn = fn->next)
     if (fn->is_function && fn->is_live
-        && (!fn->is_static || ref_of(fn)->reach || getenv("SIGCC_NOONCE")))
+        && (!fn->is_static || fn->is_used || ref_of(fn)->reach || getenv("SIGCC_NOONCE")))
       inline_fn(fn);
   for (Obj *fn = prog; fn; fn = fn->next)
     if (fn->is_function && fn->is_live && fn->body)
@@ -635,6 +635,6 @@ void inline_calls(Obj *prog) {
   reach_refs(prog);
   for (Obj *fn = prog; fn; fn = fn->next)
     if (fn->is_function && fn->is_static && fn->is_live && fn->body
-        && !ref_of(fn)->reach)
+        && !fn->is_used && !ref_of(fn)->reach)
       fn->is_live = false;
 }

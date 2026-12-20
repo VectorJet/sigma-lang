@@ -1443,6 +1443,7 @@ main(int ac, char *av[])
 	if (!dr->dbg) {
 		sigil_emit_portable(dr->outf);
 		sigil_emit_tlsgd(unit, dr->outf);
+		sigil_emit_weak(unit, dr->outf);
 	}
 
 	if (!dr->dbg) {

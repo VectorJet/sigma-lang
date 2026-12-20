@@ -145,5 +145,6 @@ SigilUnit *sigil_unit_new(void);
 void parse_sigil(SigilUnit *unit, FILE *f, char *path, Sink *sink, ParseMode mode);
 void sigil_finish(SigilUnit *unit, Sink *sink);
 void sigil_emit_tlsgd(SigilUnit *unit, FILE *);
+void sigil_emit_weak(SigilUnit *unit, FILE *);
 
 #endif /* SIGIL_H */

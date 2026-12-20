@@ -214,6 +214,18 @@ func idirafter_case[n: str] {
     ok[[G_sigcc, "-idirafter", harness::cat[[d, "/inc"]], "-S", "-o", harness::cat[[d, "/probe.sigil"]], harness::cat[[d, "/probe.c"]]], "the header in the -idirafter directory"];
 }
 
+// GNU attributes sigcc cannot honour are errors, not silently dropped
+func unsupported_attr_case[n: str] {
+    expr d   = harness::tmpdir[];
+    expr src = ["int f(void) { return 1; }\nint g(void) __attribute__((alias(\"f\")));\n", "void done(int *p);\nint f(void) { int x __attribute__((__cleanup__(done))) = 1; return x; }\n"];
+    over[i = 0 until 2] {
+        harness::write[harness::cat[[d, "/a.c"]], src[i]];
+        expr x = r[[G_sigcc, "-S", "-o", harness::cat[[d, "/a.sigil"]], harness::cat[[d, "/a.c"]]]];
+        test::check[x.code != 0, "unexpectedly accepted"];
+        test::check[strings::contains[harness::cat[[x.out, x.err]], "this attribute is not supported"], harness::cat[["rejected for an unexpected reason:\n", x.out, x.err]]];
+    };
+}
+
 // ---- PIC, GOT and TLS through sigcc -c and sigld ------------------------------------
 
 mut G_rv64_rcrt1: bool = false;
@@ -408,6 +420,7 @@ func main[] return[i64] {
         test::case_arg[base, invalid_case, base, 0];
     };
     harness::case["idirafter", idirafter_case];
+    harness::case["unsupported-attributes", unsupported_attr_case];
     if[harness::exists[G_sigld]] {
         expr modes = ["fPIE", "fPIC", "nopic"];
         over[j = 0 until ts.len] {

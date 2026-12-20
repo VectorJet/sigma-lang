@@ -441,10 +441,11 @@ struct Addr { /* amd64 addressing */
 
 struct Lnk {
 	char export;
-	char weak;     /* sigIL `weak func`: global, and the linker keeps one */
+	char weak;     /* sigIL `weak func`: global, and the linker keeps one;
+	                * 2: `weak @name`, another definition may replace it */
 	char thread;
 	char common;
-	char align;
+	int align;
 	char *sec;
 	char *secf;
 };

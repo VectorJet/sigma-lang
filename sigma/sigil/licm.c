@@ -87,7 +87,7 @@ ro_note(Fn *fn)
 	Ins *i;
 	uint32_t self, id;
 
-	if (fn->vararg || fn->retty >= 0)
+	if (fn->vararg || fn->retty >= 0 || fn->lnk.weak == 2)
 		return;
 	self = intern(fn->name);
 	for (b=fn->start; b; b=b->link)

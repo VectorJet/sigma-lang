@@ -156,6 +156,10 @@ struct Obj {
   bool is_function;
   bool is_definition;
   bool is_static;
+  bool is_weak;     // [GNU] weak
+  bool is_used;     // [GNU] used: emitted though nothing refers to it
+  char *section;    // [GNU] section("name"), or NULL
+  Token *unsup;     // a GNU attribute sigcc cannot honour, an error in code
 
   // Global variable
   bool is_tentative;
@@ -166,6 +170,9 @@ struct Obj {
   // Function
   bool is_inline;
   bool is_noreturn; // _Noreturn
+  bool is_noinline; // [GNU] noinline, or weak: another body may win
+  int ctor;         // [GNU] constructor: its priority + 1, else 0
+  int dtor;         // [GNU] destructor, likewise
   bool is_implicit; // declared by a call to an undeclared name (C89)
 
   Obj *params;

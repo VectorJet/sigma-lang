@@ -196,6 +196,17 @@ static char *fty(Type *ty) {
   }
 }
 
+// is ty's alignment the one sigil gives its type (no aligned attribute)?
+static bool natural_align(Type *ty) {
+  if (ty->kind == TY_ARRAY)
+    return ty->align == ty->base->align && natural_align(ty->base);
+  if (ty->kind == TY_COMPLEX)
+    return ty->align == ty->celem->align;
+  if (ty->kind == TY_UNION || ty->kind == TY_STRUCT)
+    return ty->align <= 8;
+  return ty->align == ty->size;
+}
+
 // does a struct have the layout sigil gives its fields in order?
 static bool natural_layout(Type *ty) {
   if (ty->kind != TY_STRUCT || ty->is_packed || ty->is_flexible || !ty->members)
@@ -203,7 +214,7 @@ static bool natural_layout(Type *ty) {
   int off = 0;
   int maxa = 1;
   for (Member *m = ty->members; m; m = m->next) {
-    if (m->is_bitfield || !fty(m->ty))
+    if (m->is_bitfield || !fty(m->ty) || !natural_align(m->ty))
       return false;
     int a = m->ty->align;
     off = align_to(off, a);
@@ -2190,6 +2201,7 @@ static void emit_data(Obj *prog) {
     // -fcommon: a tentative definition ("int x;") merges at link time
     // with the same one in other objects
     bool common = opt_fcommon && var->is_tentative && !local &&
+                  !var->is_weak && !var->section &&
                   !var->is_tls && !var->init_data;
     fprintf(out, "%s%s%sdata @%s = { ", var->is_tls ? "thread " : "",
             local ? "static " : "", common ? "common " : "",
@@ -2223,8 +2235,54 @@ static void emit_data(Obj *prog) {
 
 // ── functions ───────────────────────────────────────────────────────────
 
+// sigIL's lines about a symbol, before its definition and uses: `weak @x`,
+// `section @x "s"`, `align @x N` (book 29.5)
+static void emit_symbol_attrs(Obj *prog) {
+  HashMap seen = {0};
+  for (Obj *v = prog; v; v = v->next) {
+    if (v->is_function && v->is_definition && !v->is_live)
+      continue;
+    // an attribute sigIL has no form for: alias, ifunc, weakref
+    if (v->unsup)
+      error_tok(v->unsup, "this attribute is not supported");
+    if (hashmap_get(&seen, v->name))
+      continue;
+    char *s = gsym(v->name);
+    bool align = v->is_definition && v->align > (v->is_function ? 16 : 8);
+    if (v->is_weak && !v->is_static)
+      fprintf(out, "weak @%s\n", s);
+    if (v->section && v->is_definition)
+      fprintf(out, "section @%s \"%s\"\n", s, v->section);
+    if (align)
+      fprintf(out, "align @%s %d\n", s, v->align);
+    if (v->is_weak || (v->section && v->is_definition) || align)
+      hashmap_put(&seen, v->name, v);
+  }
+}
+
+// [GNU] constructor and destructor: a pointer in .init_array / .fini_array,
+// which the C startup calls in the order of the priorities
+static void emit_ctor(Obj *fn, int prio, char *sec) {
+  if (!prio)
+    return;
+  char *name = format("%sctor.%s%s", opt_sigil_prefix, gsym(fn->name), sec);
+  // priority 65535, the default, is the plain section, which comes last
+  fprintf(out, prio == 65536 ? "section @%s \"%s\"\n" : "section @%s \"%s.%05d\"\n",
+          name, sec, prio - 1);
+  fprintf(out, "static data @%s = { addr @%s }\n", name, gsym(fn->name));
+}
+
+// 16 bytes is these types' own alignment, which their accesses here do not
+// rely on: they go in pieces
+static bool align16_type(Type *ty) {
+  return ty->align == 16 && (ty->is_vector || ty->kind == TY_INT128 ||
+                             ty->kind == TY_LDOUBLE || ty->kind == TY_COMPLEX);
+}
+
 static void alloc_local(Obj *var) {
   var->offset = ++nvar;
+  if (var->unsup)
+    error_tok(var->unsup, "this attribute is not supported");
   if (var->ty->kind == TY_VLA) {
     fprintf(ab, "    %%m%d = alloca ptr(u8)\n", var->offset);
     fprintf(ab, "    %%v%d = bitcast ptr(ptr(u8)) %%m%d to ptr(u8)\n", var->offset, var->offset);
@@ -2235,6 +2293,19 @@ static void alloc_local(Obj *var) {
   int n = (var->ty->size + al - 1) / al;
   if (n <= 0)
     n = 1;
+  if (var->align > 8 && !(var->align == 16 && align16_type(var->ty))) {
+    // asked for more than a slot has: the aligned address inside one
+    // that is larger
+    int v = var->offset, a = var->align;
+    fprintf(ab, "    %%m%d = alloca i64, i64 %d\n", v, n + a / 8 - 1);
+    fprintf(ab, "    %%o%d = bitcast ptr(i64) %%m%d to ptr(u8)\n", v, v);
+    fprintf(ab, "    %%q%d = bitcast ptr(u8) %%o%d to u64\n", v, v);
+    fprintf(ab, "    %%g%d = sub u64 0, %%q%d\n", v, v);
+    fprintf(ab, "    %%h%d = and u64 %%g%d, %d\n", v, v, a - 1);
+    fprintf(ab, "    %%i%d = bitcast u64 %%h%d to i64\n", v, v);
+    fprintf(ab, "    %%v%d = offset ptr(u8) %%o%d, i64 %%i%d\n", v, v, v);
+    return;
+  }
   fprintf(ab, "    %%m%d = alloca %s, i64 %d\n", var->offset, unit, n);
   fprintf(ab, "    %%v%d = bitcast ptr(%s) %%m%d to ptr(u8)\n", var->offset, unit, var->offset);
 }
@@ -2260,7 +2331,7 @@ static void emit_function(Obj *fn) {
   char *hbuf;
   size_t hlen;
   FILE *h = open_memstream(&hbuf, &hlen);
-  fprintf(h, "%sfunc %s @%s(", fn->is_static ? "" : "pub ", rt->kind == TY_VOID ? "void" : aty(rt), gsym(fn->name));
+  fprintf(h, "%s%sfunc %s @%s(", fn->is_noinline ? "noinline " : "", fn->is_static ? "" : "pub ", rt->kind == TY_VOID ? "void" : aty(rt), gsym(fn->name));
   int k = 0;
   for (Obj *p = params; p; p = p->next, k++) {
     fprintf(h, "%s%s %%p%d", k ? ", " : "", aty(p->ty), k);
@@ -2319,6 +2390,12 @@ void sigil_codegen(Obj *prog, FILE *o) {
   for (Obj *v = prog; v; v = v->next)
     if (!v->is_function && v->is_tls)
       fprintf(out, "thread @%s\n", gsym(v->name));
+  emit_symbol_attrs(prog);
+  for (Obj *fn = prog; fn; fn = fn->next)
+    if (fn->is_function && fn->is_definition && fn->is_live) {
+      emit_ctor(fn, fn->ctor, ".init_array");
+      emit_ctor(fn, fn->dtor, ".fini_array");
+    }
   emit_data(prog);
   for (Obj *fn = prog; fn; fn = fn->next) {
     if (!fn->is_function || !fn->is_definition || !fn->is_live)
