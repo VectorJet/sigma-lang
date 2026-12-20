@@ -333,16 +333,49 @@ static char *offset_ptr(char *addr, long n) {
 // pointer field) and accesses through a union member are such.
 static int any_access;
 
+// the loads, and the stores, being emitted are of a volatile object: sigIL
+// `load volatile` / `store volatile`, which sigil keeps, each in its place
+static int vol_load, vol_store;
+
+static char *slot(char *t);
+static void copy_mem(char *dst, char *src, int size, int align);
+
+static bool is_wide(char *t) {
+  return !strcmp(t, "i128") || !strcmp(t, "u128");
+}
+
 static char *load_as(char *addr, char *t) {
+  if (vol_load && is_wide(t)) {
+    // a volatile __int128 is read, and written, as two 64-bit halves
+    char *s = slot(t);
+    int l = vol_load, w = vol_store;
+    vol_store = 0;
+    copy_mem(s, addr, 16, 8);
+    vol_load = 0;
+    char *v = load_as(s, t);
+    vol_load = l;
+    vol_store = w;
+    return v;
+  }
   char *p = typed_ptr(addr, t);
   char *v = tmp();
-  emit("%s = load %s%s, ptr(%s) %s", v, any_access ? "any " : "", t, t, p);
+  emit("%s = load %s%s%s, ptr(%s) %s", v, any_access ? "any " : "", vol_load ? "volatile " : "", t, t, p);
   return v;
 }
 
 static void store_as(char *addr, char *t, char *v) {
+  if (vol_store && is_wide(t)) {
+    char *s = slot(t);
+    int l = vol_load, w = vol_store;
+    vol_load = vol_store = 0;
+    store_as(s, t, v);
+    vol_store = w;
+    copy_mem(addr, s, 16, 8);
+    vol_load = l;
+    return;
+  }
   char *p = typed_ptr(addr, t);
-  emit("store %s%s %s, ptr(%s) %s", any_access ? "any " : "", t, v, t, p);
+  emit("store %s%s%s %s, ptr(%s) %s", any_access ? "any " : "", vol_store ? "volatile " : "", t, v, t, p);
 }
 
 // is this lvalue reached through a union member?
@@ -432,7 +465,19 @@ static bool fieldwise(Type *ty) {
   return fieldwise_shape(ty) && leaves(ty) <= (ty->size + 7) / 8;
 }
 
+static void copy_obj1(char *dst, char *src, Type *ty);
+
+// a copy of a struct with volatile members reads and writes them as such
 static void copy_obj(char *dst, char *src, Type *ty) {
+  bool v = has_volatile(ty);
+  vol_load += v;
+  vol_store += v;
+  copy_obj1(dst, src, ty);
+  vol_load -= v;
+  vol_store -= v;
+}
+
+static void copy_obj1(char *dst, char *src, Type *ty) {
   // its two parts as floats: as integers each would cross to a general
   // register and back once the copy's slot is gone
   if (is_cplx(ty) && !is_ld(ty->celem)) {
@@ -459,17 +504,29 @@ static void copy_obj(char *dst, char *src, Type *ty) {
 }
 
 static char *load(Type *ty, char *addr) {
+  if (is_agg(ty) && ty->is_volatile) {
+    // read here, once: its users see the copy
+    char *s = slot(agg_type(ty));
+    vol_load++;
+    copy_obj(s, addr, unqualified(ty));
+    vol_load--;
+    return s;
+  }
   if (by_addr(ty))
     return addr;
-  return load_as(addr, vty(ty));
+  vol_load += ty->is_volatile;
+  char *v = load_as(addr, vty(ty));
+  vol_load -= ty->is_volatile;
+  return v;
 }
 
 static void store(Type *ty, char *addr, char *v) {
-  if (is_agg(ty)) {
-    copy_obj(addr, v, ty);
-    return;
-  }
-  store_as(addr, vty(ty), v);
+  vol_store += ty->is_volatile;
+  if (is_agg(ty))
+    copy_obj(addr, v, unqualified(ty));
+  else
+    store_as(addr, vty(ty), v);
+  vol_store -= ty->is_volatile;
 }
 
 // a slot of the entry block holding one value of sigil type t
@@ -1158,7 +1215,16 @@ static void unpack(Type *ty, char *addr, char *v) {
 }
 
 // zeroing, a field at a time like copy_obj
+static void zero_obj1(char *dst, Type *ty);
+
 static void zero_obj(char *dst, Type *ty) {
+  bool v = has_volatile(ty);
+  vol_store += v;
+  zero_obj1(dst, ty);
+  vol_store -= v;
+}
+
+static void zero_obj1(char *dst, Type *ty) {
   if (is_agg(ty) && fieldwise(ty)) {
     for (Member *m = ty->members; m; m = m->next)
       zero_obj(offset_ptr(dst, m->offset), m->ty);
@@ -1714,7 +1780,10 @@ static char *gen_expr(Node *node) {
     char *a = gen_addr(node);
     bool u = in_union(node);
     any_access += u;
+    bool q = node->member->is_bitfield && node->ty->is_volatile;
+    vol_load += q;
     char *v = node->member->is_bitfield ? bitfield_load(node->member, a) : load(node->ty, a);
+    vol_load -= q;
     any_access -= u;
     return v;
   }
@@ -1739,13 +1808,19 @@ static char *gen_expr(Node *node) {
     bool u = in_union(node->lhs);
     any_access += u;
     if (node->lhs->kind == ND_MEMBER && node->lhs->member->is_bitfield) {
+      bool q = node->lhs->ty->is_volatile;
+      vol_load += q;
+      vol_store += q;
       bitfield_store(node->lhs->member, a, v, node->rhs->ty);
+      vol_load -= q;
+      vol_store -= q;
       any_access -= u;
       return v;
     }
-    store(node->ty, a, v);
+    store(node->lhs->ty, a, v);
     any_access -= u;
-    return is_agg(node->ty) ? a : v;
+    // a volatile object is not read back for the assignment's value
+    return is_agg(node->ty) && !node->lhs->ty->is_volatile ? a : v;
   }
   case ND_STMT_EXPR: {
     char *v = NULL;
@@ -1766,6 +1841,7 @@ static char *gen_expr(Node *node) {
     // a scalar is zeroed as a value of its own type: sigil promotes the
     // slot to SSA, which must not see an i64 0 stored into a pointer
     Type *ty = node->var->ty;
+    vol_store += ty->is_volatile;
     if (by_addr(ty) || ty->kind == TY_LDOUBLE)
       zero_obj(var_addr(node->var), ty);
     else if (is_flonum(ty))
@@ -1774,6 +1850,7 @@ static char *gen_expr(Node *node) {
       store_as(var_addr(node->var), "ptr(u8)", bitcast("0", "i64", "ptr(u8)"));
     else
       store_as(var_addr(node->var), vty(ty), "0");
+    vol_store -= ty->is_volatile;
     return NULL;
   }
   case ND_COND: {
@@ -2195,7 +2272,7 @@ static void emit_function(Obj *fn) {
       char *src = bitcast(format("%%p%d", k), format("ptr(%s)", an), "ptr(u8)");
       copy_obj(format("%%v%d", p->offset), src, p->ty);
     } else {
-      store_as(format("%%v%d", p->offset), vty(p->ty), format("%%p%d", k));
+      store(p->ty, format("%%v%d", p->offset), format("%%p%d", k));
     }
   }
   if (fn->ty->is_variadic)

@@ -383,6 +383,8 @@ struct Type {
   bool is_unsigned;   // unsigned or signed
   bool enum_consts_int; // enum constants are int when the whole range fits
   bool is_atomic;     // true if _Atomic
+  bool is_volatile;   // volatile-qualified (type.c, volatile_of)
+  Type *volatile_ty;  // a struct or union: its volatile version, kept in step
   Type *origin;       // for type compatibility check
   Obj *param_var;     // a parameter's variable, bound while its list is parsed
   Type *celem;        // TY_COMPLEX: the type of each part
@@ -467,6 +469,10 @@ bool is_flonum(Type *ty);
 bool is_numeric(Type *ty);
 bool is_compatible(Type *t1, Type *t2);
 Type *copy_type(Type *ty);
+Type *volatile_of(Type *ty);
+Type *unqualified(Type *ty);
+void sync_volatile(Type *ty);
+bool has_volatile(Type *ty);
 Type *pointer_to(Type *base);
 Type *complex_of(Type *elem);
 Type *func_type(Type *return_ty);

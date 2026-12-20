@@ -9,7 +9,7 @@
 // slot per element (sroa.c) and each goes in a register, as clang's SROA
 // does once its unroller has run. A loop qualifies when:
 //   - init, condition and step touch nothing but the index, a local
-//     integer whose address is never taken, and the body never assigns it;
+//     non-volatile integer whose address is never taken, and the body never assigns it;
 //   - running them from the init gives 1 .. MaxTrips trips;
 //   - the body has no labels, gotos (break, continue), switches, inner
 //     loops or VLAs, and is small (MaxNodes, MaxGrowth over all copies);
@@ -117,7 +117,7 @@ static Obj *index_of(Node *init) {
     if (x && x->kind == ND_ASSIGN && x->lhs->kind == ND_VAR)
       v = x->lhs->var;
   }
-  if (!v || !v->is_local || !is_integer(v->ty))
+  if (!v || !v->is_local || !is_integer(v->ty) || v->ty->is_volatile)
     return NULL;
   return v;
 }

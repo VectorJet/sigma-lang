@@ -332,7 +332,7 @@ static Node *expand(Obj *caller, Obj *fn, Node *call) {
   }
   Type *rt = fn->ty->return_ty;
   if (rt->kind != TY_VOID)
-    c.result = new_local(caller, NULL, "", rt);
+    c.result = new_local(caller, NULL, "", unqualified(rt));
 
   Token *tok = call->tok;
   Node head = {0};

@@ -122,6 +122,64 @@ Type *copy_type(Type *ty) {
   return ret;
 }
 
+// ty, volatile-qualified. An array's qualifier is its elements' (C11
+// 6.7.3p9). A struct or union has one volatile version, shared: one made
+// while the type is incomplete is completed with it (sync_volatile).
+Type *volatile_of(Type *ty) {
+  if (ty->is_volatile || ty->kind == TY_FUNC)
+    return ty;
+  if (ty->kind == TY_ARRAY || ty->kind == TY_VLA) {
+    Type *ret = copy_type(ty);
+    ret->base = volatile_of(ty->base);
+    return ret;
+  }
+  if (ty->kind != TY_STRUCT && ty->kind != TY_UNION) {
+    Type *ret = copy_type(ty);
+    ret->is_volatile = true;
+    return ret;
+  }
+  if (!ty->volatile_ty) {
+    ty->volatile_ty = calloc(1, sizeof(Type));
+    sync_volatile(ty);
+  }
+  return ty->volatile_ty;
+}
+
+// a struct or union was completed: its volatile version too
+void sync_volatile(Type *ty) {
+  Type *v = ty->volatile_ty;
+  if (!v)
+    return;
+  *v = *ty;
+  v->origin = ty;
+  v->is_volatile = true;
+  v->volatile_ty = NULL;
+}
+
+// the type of a value read from an lvalue of type ty (C11 6.3.2.1p2)
+Type *unqualified(Type *ty) {
+  while (ty->is_volatile && ty->origin)
+    ty = ty->origin;
+  if (!ty->is_volatile)
+    return ty;
+  ty = copy_type(ty);
+  ty->is_volatile = false;
+  return ty;
+}
+
+// does an object of type ty hold anything volatile?
+bool has_volatile(Type *ty) {
+  if (ty->is_volatile)
+    return true;
+  if (ty->kind == TY_ARRAY)
+    return has_volatile(ty->base);
+  if (ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+    for (Member *m = ty->members; m; m = m->next)
+      if (has_volatile(m->ty))
+        return true;
+  return false;
+}
+
 Type *pointer_to(Type *base) {
   Type *ty = new_type(TY_PTR, 8, 8);
   ty->base = base;
@@ -160,8 +218,9 @@ Type *struct_type(void) {
 }
 
 static Type *get_common_type(Type *ty1, Type *ty2) {
+  // `c ? p : q` points to a type with the qualifiers of both (C11 6.5.15p6)
   if (ty1->base)
-    return pointer_to(ty1->base);
+    return pointer_to(ty2->base && ty2->base->is_volatile ? volatile_of(ty1->base) : ty1->base);
 
   if (ty1->kind == TY_FUNC)
     return pointer_to(ty1);
@@ -263,7 +322,7 @@ void add_type(Node *node) {
   case ND_REAL:
   case ND_IMAG: {
     Type *t = node->lhs->ty;
-    node->ty = t->kind == TY_COMPLEX ? t->celem : t;
+    node->ty = t->kind != TY_COMPLEX ? t : t->is_volatile ? volatile_of(t->celem) : t->celem;
     return;
   }
   case ND_NEG: {
@@ -276,8 +335,8 @@ void add_type(Node *node) {
     if (node->lhs->ty->kind == TY_ARRAY)
       error_tok(node->lhs->tok, "not an lvalue");
     if (node->lhs->ty->kind != TY_STRUCT)
-      node->rhs = new_cast(node->rhs, node->lhs->ty);
-    node->ty = node->lhs->ty;
+      node->rhs = new_cast(node->rhs, unqualified(node->lhs->ty));
+    node->ty = unqualified(node->lhs->ty);
     return;
   case ND_EQ:
   case ND_NE:
@@ -326,7 +385,8 @@ void add_type(Node *node) {
     node->ty = node->rhs->ty;
     return;
   case ND_MEMBER:
-    node->ty = node->member->ty;
+    // a member of a volatile struct is volatile
+    node->ty = node->lhs->ty->is_volatile ? volatile_of(node->member->ty) : node->member->ty;
     return;
   case ND_ADDR: {
     Type *ty = node->lhs->ty;

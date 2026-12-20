@@ -120,6 +120,8 @@ static void configure_sigil_target(void) {
   } else if (!strcmp(t, "rv64")) {
     define_macro("__riscv", "1");
     define_macro("__riscv_xlen", "64");
+    define_macro("__riscv_flen", "64"); // lp64d: <setjmp.h> sizes jmp_buf by it
+    define_macro("__riscv_float_abi_double", "1");
     multiarch_include_dir = file_exists("/usr/riscv64-linux-gnu/include/bits")
       ? "/usr/riscv64-linux-gnu/include" : "/usr/include/riscv64-linux-gnu";
   } else {

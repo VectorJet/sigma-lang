@@ -452,6 +452,7 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
   Type *ty = ty_int;
   int counter = 0;
   bool is_atomic = false;
+  bool is_volatile = false;
   Token *cplx = NULL; // _Complex, applied once the part type is known
   int vec_bytes = 0;  // __attribute__((vector_size(N))), applied likewise
   Token *vec_tok = NULL;
@@ -496,8 +497,13 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
       continue;
     }
 
+    if (consume(&tok, tok, "volatile")) {
+      is_volatile = true;
+      continue;
+    }
+
     // These keywords are recognized but ignored.
-    if (consume(&tok, tok, "const") || consume(&tok, tok, "volatile") ||
+    if (consume(&tok, tok, "const") ||
         consume(&tok, tok, "auto") || consume(&tok, tok, "register") ||
         (is_kw(tok, "restrict") && (tok = tok->next)) ||
         consume(&tok, tok, "__restrict") ||
@@ -676,6 +682,9 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
     ty->is_atomic = true;
   }
 
+  if (is_volatile)
+    ty = volatile_of(ty);
+
   *rest = tok;
   return ty;
 }
@@ -810,8 +819,11 @@ static Type *pointers(Token **rest, Token *tok, Type *ty) {
   while (consume(&tok, tok, "*")) {
     ty = pointer_to(ty);
     while (equal(tok, "const") || equal(tok, "volatile") || is_kw(tok, "restrict") ||
-           equal(tok, "__restrict") || equal(tok, "__restrict__"))
+           equal(tok, "__restrict") || equal(tok, "__restrict__")) {
+      if (equal(tok, "volatile"))
+        ty = volatile_of(ty);
       tok = tok->next;
+    }
   }
   *rest = tok;
   return ty;
@@ -1274,7 +1286,7 @@ static bool const_init(Node *n) {
 
 static void note_const_array(Obj *var, Token *init, Node *stmt) {
   if (var->ty->kind != TY_ARRAY || var->ty->size <= 0 || !num_elem(var->ty) ||
-      var->ty->is_atomic || !const_init(stmt->lhs) || getenv("SIGCC_NOCONSTARR"))
+      var->ty->is_atomic || has_volatile(var->ty) || !const_init(stmt->lhs) || getenv("SIGCC_NOCONSTARR"))
     return;
   if (ncarr == capcarr) {
     capcarr = capcarr ? 2 * capcarr : 8;
@@ -1823,6 +1835,7 @@ static Type *copy_struct_type(Type *ty) {
   }
 
   ty->members = head.next;
+  ty->volatile_ty = NULL;
   return ty;
 }
 
@@ -1919,6 +1932,9 @@ static Node *lvar_initializer(Token **rest, Token *tok, Obj *var) {
   lhs->var = var;
 
   Node *rhs = create_lvar_init(init, var->ty, &desg, tok);
+  // a volatile scalar is written once
+  if (init->expr && var->ty->is_volatile)
+    return rhs;
   return new_binary(ND_COMMA, lhs, rhs, tok);
 }
 
@@ -3424,7 +3440,9 @@ static Type *struct_union_decl(Token **rest, Token *tok) {
     // Otherwise, register the struct type.
     Type *ty2 = hashmap_get2(&scope->tags, tag->loc, tag->len);
     if (ty2) {
+      Type *vol = ty2->volatile_ty;
       *ty2 = *ty;
+      ty2->volatile_ty = vol;
       return ty2;
     }
 
@@ -3470,6 +3488,7 @@ static Type *struct_decl(Token **rest, Token *tok) {
   }
 
   ty->size = align_to(bits, ty->align * 8) / 8;
+  sync_volatile(ty);
   return ty;
 }
 
@@ -3491,6 +3510,7 @@ static Type *union_decl(Token **rest, Token *tok) {
       ty->size = mem->ty->size;
   }
   ty->size = align_to(ty->size, ty->align);
+  sync_volatile(ty);
   return ty;
 }
 
