@@ -227,6 +227,163 @@ static bool natural_layout(Type *ty) {
   return align_to(off, maxa) == ty->size && maxa == ty->align;
 }
 
+// ── how the C ABIs pass an aggregate ────────────────────────────────────
+//
+// sigil classifies an aggregate by its fields, so the type's fields have
+// to say what the ABI says of the C type. For a struct laid out as C does
+// its own fields do; vectors and unions need their class worked out.
+
+static bool on(char *arch) {
+  return !strcmp(target_arch, arch);
+}
+
+static bool has_vector(Type *ty) {
+  if (ty->kind == TY_ARRAY)
+    return has_vector(ty->base);
+  if (ty->kind != TY_STRUCT && ty->kind != TY_UNION)
+    return false;
+  if (ty->is_vector)
+    return true;
+  for (Member *m = ty->members; m; m = m->next)
+    if (has_vector(m->ty))
+      return true;
+  return false;
+}
+
+// the strictest alignment of ty's members themselves, no aligned attribute
+static int member_align(Type *ty) {
+  if (ty->kind == TY_ARRAY)
+    return member_align(ty->base);
+  if ((ty->kind != TY_STRUCT && ty->kind != TY_UNION) || ty->is_vector)
+    return ty->align;
+  int al = 1;
+  if (!ty->is_packed)
+    for (Member *m = ty->members; m; m = m->next)
+      if (member_align(m->ty) > al)
+        al = member_align(m->ty);
+  return al;
+}
+
+// arm64: the number of members of a homogeneous aggregate of floats or
+// short vectors, *base the sigil type of one; -1 if ty is none
+static int homogeneous(Type *ty, char **base, bool *vec) {
+  char *b = NULL;
+  bool v = false;
+  if (ty->kind == TY_ARRAY) {
+    int n = homogeneous(ty->base, base, vec);
+    return n < 0 || ty->array_len < 0 ? -1 : n * ty->array_len;
+  }
+  if (ty->kind == TY_COMPLEX) {
+    int n = homogeneous(ty->celem, base, vec);
+    return n < 0 ? -1 : 2 * n;
+  }
+  if (ty->kind == TY_FLOAT)
+    b = "f32";
+  else if (ty->kind == TY_DOUBLE)
+    b = "f64";
+  else if (is_ld(ty))
+    b = "f128";
+  else if (ty->is_vector && (ty->size == 8 || ty->size == 16)) {
+    b = ty->size == 8 ? "f64" : "f128";
+    v = true;
+  }
+  if (b) {
+    if (*base && (strcmp(*base, b) || *vec != v))
+      return -1;
+    *base = b;
+    *vec = v;
+    return 1;
+  }
+  if ((ty->kind != TY_STRUCT && ty->kind != TY_UNION) || ty->is_vector)
+    return -1;
+  int n = 0;
+  for (Member *m = ty->members; m; m = m->next) {
+    int k = m->is_bitfield ? -1 : homogeneous(m->ty, base, vec);
+    if (k < 0)
+      return -1;
+    if (ty->kind == TY_STRUCT)
+      n += k;
+    else if (k > n)
+      n = k;
+  }
+  return n;
+}
+
+// amd64: the classes of the (at most two) eightbytes of ty, at off; SSEUP
+// is the upper half of a 16-byte vector
+enum { EB_NONE, EB_SSE, EB_SSEUP, EB_INT };
+
+static void eb_merge(int *cls, int c) {
+  if (*cls == EB_NONE || c == EB_INT)
+    *cls = c;
+  else if (*cls != c && *cls != EB_INT)
+    *cls = EB_SSE;
+}
+
+static void eightbytes(Type *ty, int off, int cls[2]) {
+  if (ty->kind == TY_ARRAY) {
+    for (int i = 0; i < ty->array_len; i++)
+      eightbytes(ty->base, off + i * ty->base->size, cls);
+  } else if (ty->kind == TY_COMPLEX) {
+    eightbytes(ty->celem, off, cls);
+    eightbytes(ty->celem, off + ty->celem->size, cls);
+  } else if (ty->is_vector && ty->size >= 8) {
+    eb_merge(&cls[off / 8], EB_SSE);
+    if (ty->size == 16)
+      eb_merge(&cls[1], EB_SSEUP);
+  } else if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
+    for (Member *m = ty->members; m; m = m->next) {
+      if (m->is_bitfield) {
+        if (!m->bit_width)
+          continue;
+        eb_merge(&cls[(off + m->offset + m->bit_offset / 8) / 8], EB_INT);
+        eb_merge(&cls[(off + m->offset + (m->bit_offset + m->bit_width - 1) / 8) / 8], EB_INT);
+      } else {
+        eightbytes(m->ty, off + m->offset, cls);
+      }
+    }
+  } else if (ty->size) {
+    bool fp = ty->kind == TY_FLOAT || ty->kind == TY_DOUBLE;
+    eb_merge(&cls[off / 8], fp ? EB_SSE : EB_INT);
+    if (off / 8 != (off + ty->size - 1) / 8)
+      eb_merge(&cls[1], EB_INT);
+  }
+}
+
+// the fields that give ty its class, or NULL where opaque integers do
+static char *abi_fields(Type *ty) {
+  if (on("arm64")) {
+    char *base = NULL;
+    bool vec = false;
+    int n = homogeneous(ty, &base, &vec);
+    int size = !base ? 0 : !strcmp(base, "f32") ? 4 : !strcmp(base, "f64") ? 8 : 16;
+    if (n >= 1 && n <= 4 && n * size == ty->size)
+      return format("{ [%s x %d] }", base, n);
+    if (ty->size == 16 && member_align(ty) == 16)
+      return "align 16 { [i64 x 2] }"; // an even register pair
+    return NULL;
+  }
+  if (on("rv64"))
+    return ty->size == 16 && ty->align == 16 ? "align 16 { [i64 x 2] }" : NULL;
+  if (!on("amd64"))
+    return NULL;
+  if (ty->size > 16)
+    return ty->align >= 16 ? format("align %d { [i64 x %d] }", ty->align > 4096 ? 4096 : ty->align, ty->size / 8) : NULL;
+  if (ty->is_packed || ty->align < 4)
+    return NULL;
+  int cls[2] = {EB_NONE, EB_NONE};
+  eightbytes(ty, 0, cls);
+  if (cls[0] == EB_SSE && cls[1] == EB_SSEUP)
+    return "{ f128 }";
+  char *def = ty->align >= 16 ? "align 16 {" : "{";
+  for (int off = 0; off < ty->size; off += ty->align >= 8 ? 8 : 4) {
+    bool sse = cls[off / 8] == EB_SSE || cls[off / 8] == EB_SSEUP;
+    def = format("%s%s %s", def, off ? "," : "",
+                 ty->align >= 8 ? (sse ? "f64" : "i64") : (sse ? "f32" : "i32"));
+  }
+  return format("%s }", def);
+}
+
 // the sigil name of a struct / union type (defined on first use)
 static char *agg_type(Type *ty) {
   if (is_cplx(ty)) {
@@ -260,7 +417,11 @@ static char *agg_type(Type *ty) {
   a->next = agg_names;
   agg_names = a;
   char *def;
-  if (natural_layout(ty)) {
+  bool natural = natural_layout(ty) && !has_vector(ty);
+  if (!natural && ty->members && !ty->is_flexible && ty->size > 0 &&
+      (def = abi_fields(ty))) {
+    // the fields say how it is passed
+  } else if (natural) {
     char *buf;
     size_t len;
     FILE *f = open_memstream(&buf, &len);
@@ -271,8 +432,8 @@ static char *agg_type(Type *ty) {
     fclose(f);
     def = buf;
   } else {
-    // unions, bitfields, packed layouts: opaque storage of the right
-    // size and alignment
+    // bitfields, packed layouts, large unions: opaque storage of the
+    // right size and alignment
     int al = ty->align >= 8 ? 8 : ty->align >= 4 ? 4 : ty->align >= 2 ? 2 : 1;
     char *unit = al == 8 ? "i64" : al == 4 ? "i32" : al == 2 ? "i16" : "u8";
     int n = ty->size / al;
@@ -295,6 +456,10 @@ static bool int_only(Type *ty) {
     return false;
   if (ty->kind == TY_ARRAY)
     return int_only(ty->base);
+  if (ty->is_vector)
+    // rv64 has vectors in integer registers, amd64 and arm64 only those
+    // smaller than 8 bytes
+    return on("rv64") || (ty->size < 8 && int_only(ty->members->ty));
   if (is_agg(ty)) {
     for (Member *m = ty->members; m; m = m->next)
       if (!int_only(m->ty))
@@ -2272,13 +2437,6 @@ static void emit_ctor(Obj *fn, int prio, char *sec) {
   fprintf(out, "static data @%s = { addr @%s }\n", name, gsym(fn->name));
 }
 
-// 16 bytes is these types' own alignment, which their accesses here do not
-// rely on: they go in pieces
-static bool align16_type(Type *ty) {
-  return ty->align == 16 && (ty->is_vector || ty->kind == TY_INT128 ||
-                             ty->kind == TY_LDOUBLE || ty->kind == TY_COMPLEX);
-}
-
 static void alloc_local(Obj *var) {
   var->offset = ++nvar;
   if (var->unsup)
@@ -2293,7 +2451,7 @@ static void alloc_local(Obj *var) {
   int n = (var->ty->size + al - 1) / al;
   if (n <= 0)
     n = 1;
-  if (var->align > 8 && !(var->align == 16 && align16_type(var->ty))) {
+  if (var->align > 16) {
     // asked for more than a slot has: the aligned address inside one
     // that is larger
     int v = var->offset, a = var->align;
@@ -2305,6 +2463,11 @@ static void alloc_local(Obj *var) {
     fprintf(ab, "    %%i%d = bitcast u64 %%h%d to i64\n", v, v);
     fprintf(ab, "    %%v%d = offset ptr(u8) %%o%d, i64 %%i%d\n", v, v, v);
     return;
+  }
+  if (var->align == 16) {
+    // a pointer to it may go to code that loads it whole (movaps)
+    unit = "f128";
+    n = (var->ty->size + 15) / 16;
   }
   fprintf(ab, "    %%m%d = alloca %s, i64 %d\n", var->offset, unit, n);
   fprintf(ab, "    %%v%d = bitcast ptr(%s) %%m%d to ptr(u8)\n", var->offset, unit, var->offset);

@@ -15067,10 +15067,16 @@ neither a parameter nor a result on its own. It is a field type, so that an
 aggregate holding it travels the way the C ABI passes `long double`: an
 aggregate of `f128` fields alone goes in SIMD registers on arm64 (one `q`
 register each, as a homogeneous aggregate) and in a register pair on rv64
-(variadic: an aligned pair). amd64 has no `f128` (its C `long double` is
-x87). sigcc's `long double` is `type @LD = { f128 }`, with libgcc's
+(variadic: an aligned pair). It stands for a 16-byte C vector too: on amd64
+(whose C `long double` is x87, not `f128`) `{ f128 }` goes in one `xmm`
+register. sigcc's `long double` is `type @LD = { f128 }`, with libgcc's
 binary128 routines (`__addtf3`, `__lttf2`, `__extenddftf2`, ...) for its
 arithmetic, comparisons and conversions.
+
+`align N { ... }` is a struct aligned to at least `N` bytes, a power of two
+up to 4096, whatever its fields need; its size is its fields'. The C ABIs
+look at that alignment when they pass one by value: an even register pair on
+arm64, an aligned stack slot.
 
 sigIL supports parameterized integer width types: `int<N, signed>` is a
 first-class sigIL type for any positive width `N`, with no maximum. The

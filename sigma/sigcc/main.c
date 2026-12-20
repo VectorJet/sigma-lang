@@ -9,6 +9,7 @@ bool opt_fcommon = false;
 bool opt_c89;
 bool opt_fp_contract = true;
 bool opt_fwrapv;
+char *target_arch = "amd64";
 bool target_ldbl128;
 bool opt_fpic;
 
@@ -100,6 +101,7 @@ static void configure_sigil_target(void) {
   define_macro("__uint128_t", "unsigned __int128");
   define_macro("__sigcc__", "1");
   char *t = opt_sigil_target ? opt_sigil_target : default_sigil_target();
+  target_arch = t;
   if (!strcmp(t, "amd64")) {
     if (file_exists("/usr/x86_64-linux-gnu/include/bits"))
       multiarch_include_dir = "/usr/x86_64-linux-gnu/include";

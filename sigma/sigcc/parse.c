@@ -891,7 +891,8 @@ static Type *vector_of(Type *base, int bytes, Token *tok) {
   m->align = base->align;
   ty->members = m;
   ty->size = bytes;
-  ty->align = bytes > 16 ? 16 : bytes;
+  // amd64 aligns a vector to its size, the others to 16 at most
+  ty->align = bytes > 16 && strcmp(target_arch, "amd64") ? 16 : bytes;
   ty->is_vector = true;
   return ty;
 }

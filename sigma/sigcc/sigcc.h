@@ -549,5 +549,6 @@ extern bool opt_fwrapv;      // signed overflow wraps (-fwrapv)
 extern bool opt_fp_contract; // a*b + c may round once (-ffp-contract)
 extern char *opt_olevel; // -O<n> as given, or NULL
 void ldbl_binary128(long double v, unsigned char b[16]);
+extern char *target_arch;   // amd64, arm64 or rv64
 extern bool target_ldbl128; // long double is IEEE binary128 (arm64, rv64) // -std=c89/c90/gnu89/gnu90/ansi
 extern char *base_file;

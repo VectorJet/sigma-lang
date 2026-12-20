@@ -1,6 +1,17 @@
 #include "all.h"
+#include "../sigil.h"
 
 typedef struct AClass AClass;
+
+/* the class of an aggregate that is one 16-byte vector (SSE + SSEUP): a Kd
+ * temp holding a whole xmm register (isqtmp), moved with qld/qst */
+enum { KQ = 4 };
+
+static int
+rcls(int k)
+{
+	return k == KQ ? Kd : k;
+}
 
 struct AClass {
 	Typ *type;
@@ -30,7 +41,10 @@ classify(AClass *a, Typ *t, uint s)
 				s += f->len;
 				break;
 			case Fq:
-				err("f128 (x87 long double) is not supported on amd64");
+				assert(s == 0 && t->size == 16);
+				*cls = KQ;
+				s += f->len;
+				break;
 			case Fs:
 			case Fd:
 				if (*cls == Kx)
@@ -58,7 +72,7 @@ typclass(AClass *a, Typ *t)
 	uint sz, al;
 
 	sz = t->size;
-	al = 1u << t->align;
+	al = t->calign ? 16 : 1u << t->align;
 
 	/* the ABI requires sizes to be rounded
 	 * up to the nearest multiple of 8, moreover
@@ -71,7 +85,7 @@ typclass(AClass *a, Typ *t)
 
 	a->type = t;
 	a->size = sz;
-	a->align = t->align;
+	a->align = t->calign ? t->calign : t->align;
 
 	if (t->isdark || sz > 16 || sz == 0) {
 		/* large or unaligned structures are
@@ -85,6 +99,8 @@ typclass(AClass *a, Typ *t)
 	a->cls[1] = Kx;
 	a->inmem = 0;
 	classify(a, t, 0);
+	if (a->cls[0] == KQ)
+		a->size = 8; /* one register */
 }
 
 static int
@@ -96,7 +112,7 @@ retr(Ref reg[2], AClass *aret)
 	nr[0] = nr[1] = 0;
 	ca = 0;
 	for (n=0; (uint)n*8<aret->size; n++) {
-		k = KBASE(aret->cls[n]);
+		k = KBASE(rcls(aret->cls[n]));
 		reg[n] = TMP(retreg[k][nr[k]++]);
 		ca += 1 << (2 * k);
 	}
@@ -133,7 +149,10 @@ selret(Blk *b, Fn *fn)
 				emit(Oload, Kl, reg[1], r, R);
 				emit(Oadd, Kl, r, r0, getcon(8, fn));
 			}
-			emit(Oload, Kl, reg[0], r0, R);
+			if (aret.cls[0] == KQ)
+				emit(Oqld, Kd, reg[0], r0, R);
+			else
+				emit(Oload, Kl, reg[0], r0, R);
 		}
 	} else {
 		k = j - Jretw;
@@ -186,15 +205,18 @@ argsclass(Ins *i0, Ins *i1, AClass *ac, int op, AClass *aret, Ref *env)
 				continue;
 			ni = ns = 0;
 			for (n=0; (uint)n*8<a->size; n++)
-				if (KBASE(a->cls[n]) == 0)
+				if (KBASE(rcls(a->cls[n])) == 0)
 					ni++;
 				else
 					ns++;
 			if (nint >= ni && nsse >= ns) {
 				nint -= ni;
 				nsse -= ns;
-			} else
+			} else {
 				a->inmem = 1;
+				if (a->cls[0] == KQ)
+					a->size = 16;
+			}
 			break;
 		case Oarge:
 			envc = 1;
@@ -306,10 +328,28 @@ amd64_sysv_argregs(Ref r, int p[2])
 static Ref
 rarg(int ty, int *ni, int *ns)
 {
-	if (KBASE(ty) == 0)
+	if (KBASE(rcls(ty)) == 0)
 		return TMP(amd64_sysv_rsave[(*ni)++]);
 	else
 		return TMP(XMM0 + (*ns)++);
+}
+
+/* the store of a's first register, ref[0] */
+static int
+stq(AClass *a, Fn *fn)
+{
+	if (a->cls[0] != KQ)
+		return Ostorel;
+	fn->tmp[a->ref[0].val].sigil_ty = stype_f128;
+	return Oqst;
+}
+
+/* the offset in the argument area for a, at least off */
+static uint
+stkalign(uint off, AClass *a)
+{
+	uint al = 1u << (a->align < 4 ? 0 : a->align);
+	return (off + al - 1) & -al;
 }
 
 static void
@@ -317,9 +357,9 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **rap)
 {
 	Ins *i;
 	AClass *ac, *a, aret;
-	int ca, ni, ns, al;
+	int ca, ni, ns, al, sal;
 	uint stk, off;
-	Ref r, r1, r2, reg[2], env;
+	Ref r, r1, r2, reg[2], env, rstk;
 	Insl *ra;
 
 	env = R;
@@ -332,16 +372,24 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **rap)
 	} else
 		ca = argsclass(i0, i1, ac, Oarg, 0, &env);
 
-	for (stk=0, a=&ac[i1-i0]; a>ac;)
-		if ((--a)->inmem) {
-			if (a->align > 4)
-				err("sysv abi requires alignments of 16 or less");
+	sal = 4;
+	for (stk=0, a=ac; a<&ac[i1-i0]; a++)
+		if (a->inmem) {
+			stk = stkalign(stk, a);
 			stk += a->size;
-			if (a->align == 4)
-				stk += stk & 15;
+			if (a->align > sal)
+				sal = a->align;
 		}
 	stk += stk & 15;
-	if (stk) {
+	rstk = getcon(stk, fn);
+	if (sal > 4) {
+		/* a 32- or 64-byte vector: the stack pointer is only known to
+		 * be a multiple of 16, so the area grows to align it */
+		rstk = newtmp("abi", Kl, fn);
+		r = newtmp("abi", Kl, fn);
+		emit(Osalloc, Kl, R, r, R);
+		emit(Osub, Kl, r, getcon(0, fn), rstk);
+	} else if (stk) {
 		r = getcon(-(int64_t)stk, fn);
 		emit(Osalloc, Kl, R, r, R);
 	}
@@ -364,19 +412,19 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **rap)
 				emit(Ostorel, 0, R, aret.ref[1], r);
 				emit(Oadd, Kl, r, i1->to, getcon(8, fn));
 			}
-			aret.ref[0] = newtmp("abi", aret.cls[0], fn);
-			emit(Ostorel, 0, R, aret.ref[0], i1->to);
+			aret.ref[0] = newtmp("abi", rcls(aret.cls[0]), fn);
+			emit(stq(&aret, fn), 0, R, aret.ref[0], i1->to);
 			ca += retr(reg, &aret);
 			if (aret.size > 8)
 				emit(Ocopy, aret.cls[1], aret.ref[1], reg[1], R);
-			emit(Ocopy, aret.cls[0], aret.ref[0], reg[0], R);
+			emit(Ocopy, rcls(aret.cls[0]), aret.ref[0], reg[0], R);
 			r1 = i1->to;
 		}
 		/* allocate return pad */
 		ra = alloc(sizeof *ra);
 		/* specific to NAlign == 3 */
-		al = aret.align >= 2 ? aret.align - 2 : 0;
-		ra->i = (Ins){Oalloc+al, Kl, r1, {getcon(aret.size, fn)}, NULL, {NULL, NULL}};
+		al = aret.align >= 4 ? 2 : aret.align >= 2 ? aret.align - 2 : 0;
+		ra->i = (Ins){Oalloc+al, Kl, r1, {getcon(aret.cls[0] == KQ && !aret.inmem ? 16 : aret.size, fn)}, NULL, {NULL, NULL}};
 		ra->link = (*rap);
 		*rap = ra;
 	} else {
@@ -412,7 +460,10 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **rap)
 				emit(Oload, a->cls[1], r2, r, R);
 				emit(Oadd, Kl, r, i->arg[1], getcon(8, fn));
 			}
-			emit(Oload, a->cls[0], r1, i->arg[1], R);
+			if (a->cls[0] == KQ)
+				emit(Oqld, Kd, r1, i->arg[1], R);
+			else
+				emit(Oload, a->cls[0], r1, i->arg[1], R);
 		} else
 			emit(Ocopy, i->cls, r1, i->arg[0], R);
 	}
@@ -426,8 +477,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **rap)
 			continue;
 		r1 = newtmp("abi", Kl, fn);
 		if (i->op == Oargc) {
-			if (a->align == 4)
-				off += off & 15;
+			off = stkalign(off, a);
 			emit(Oblit1, 0, R, INT(a->type->size), R);
 			emit(Oblit0, 0, R, i->arg[1], r1);
 		} else
@@ -435,7 +485,16 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **rap)
 		emit(Oadd, Kl, r1, r, getcon(off, fn));
 		off += a->size;
 	}
-	emit(Osalloc, Kl, r, getcon(stk, fn), R);
+	emit(Osalloc, Kl, r, rstk, R);
+	if (sal > 4) {
+		r = newtmp("abi", Kl, fn);
+		r1 = newtmp("abi", Kl, fn);
+		r2 = newtmp("abi", Kl, fn);
+		emit(Oadd, Kl, rstk, r2, getcon(stk, fn));
+		emit(Oand, Kl, r2, r1, getcon((1 << sal) - 1, fn));
+		emit(Osub, Kl, r1, r, getcon(stk, fn));
+		emit(Osalloc, Kl, r, getcon(0, fn), R); /* the stack pointer */
+	}
 }
 
 static int
@@ -467,11 +526,11 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 			emit(Ostorel, 0, R, a->ref[1], r);
 			emit(Oadd, Kl, r, i->to, getcon(8, fn));
 		}
-		a->ref[0] = newtmp("abi", Kl, fn);
-		emit(Ostorel, 0, R, a->ref[0], i->to);
+		a->ref[0] = newtmp("abi", a->cls[0] == KQ ? Kd : Kl, fn);
+		emit(stq(a, fn), 0, R, a->ref[0], i->to);
 		/* specific to NAlign == 3 */
-		al = a->align >= 2 ? a->align - 2 : 0;
-		emit(Oalloc+al, Kl, i->to, getcon(a->size, fn), R);
+		al = a->align >= 4 ? 2 : a->align >= 2 ? a->align - 2 : 0;
+		emit(Oalloc+al, Kl, i->to, getcon(a->cls[0] == KQ ? 16 : a->size, fn), R);
 	}
 
 	if (fn->retty >= 0 && aret.inmem) {
@@ -483,10 +542,7 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 	for (i=i0, a=ac, s=4; i<i1; i++, a++) {
 		switch (a->inmem) {
 		case 1:
-			if (a->align > 4)
-				err("sysv abi requires alignments of 16 or less");
-			if (a->align == 4)
-				s = (s+3) & -4;
+			s = 4 + stkalign(4*(s-4), a) / 4;
 			fn->tmp[i->to.val].slot = -s;
 			s += a->size / 4;
 			continue;
@@ -499,7 +555,7 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 			continue;
 		r = rarg(a->cls[0], &ni, &ns);
 		if (i->op == Oparc) {
-			emit(Ocopy, a->cls[0], a->ref[0], r, R);
+			emit(Ocopy, rcls(a->cls[0]), a->ref[0], r, R);
 			if (a->size > 8) {
 				r = rarg(a->cls[1], &ni, &ns);
 				emit(Ocopy, a->cls[1], a->ref[1], r, R);

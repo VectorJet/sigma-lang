@@ -22,6 +22,7 @@ struct Class {
 	uchar nreg;
 	uchar ngp;
 	uchar nfp;
+	uchar skip; /* the register left out before an even pair (+1), or 0 */
 	int reg[4];
 	int cls[4];
 };
@@ -101,6 +102,7 @@ typclass(Class *c, Typ *t, int *gp, int *fp)
 	c->class = 0;
 	c->ngp = 0;
 	c->nfp = 0;
+	c->skip = 0;
 	c->align = 8;
 
 	if (t->align > 3)
@@ -112,6 +114,9 @@ typclass(Class *c, Typ *t, int *gp, int *fp)
 	hfasz = t->size/(c->hfa.base == KQ ? 16 : KWIDE(c->hfa.base) ? 8 : 4);
 	c->ishfa &= !t->isdark && hfasz <= 4;
 	c->hfa.size = hfasz;
+
+	if (t->calign && (c->ishfa || sz <= 16))
+		c->align = 16; /* on the stack */
 
 	if (c->ishfa) {
 		for (n=0; n<hfasz; n++, c->nfp++) {
@@ -520,6 +525,16 @@ argsclass(Ins *i0, Ins *i1, Class *carg)
 		case Oparc:
 		case Oargc:
 			typclass(c, &typ[i->arg[0].val], gp, fp);
+			/* 16-aligned: an even register first (AAPCS64 C.10;
+			 * Apple's ABI leaves it out). The register skipped is
+			 * still one the call reads (selcall zeroes it) */
+			if (c->ngp == 2 && c->t->calign && !T.apple
+			&& ((gp - gpreg) & 1) && ngp > 2) {
+				typclass(c, &typ[i->arg[0].val], gp+1, fp);
+				c->skip = *gp + 1;
+				gp++;
+				ngp--;
+			}
 			if (c->ngp <= ngp) {
 				if (c->nfp <= nfp) {
 					ngp -= c->ngp;
@@ -744,8 +759,11 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 			continue;
 		if (i->op == Oarg || i->op == Oarge || isargbh(i->op))
 			emit(Ocopy, *c->cls, TMP(*c->reg), i->arg[0], R);
-		if (i->op == Oargc)
+		if (i->op == Oargc) {
 			ldregs(c->reg, c->cls, c->nreg, i->arg[1], fn);
+			if (c->skip)
+				emit(Ocopy, Kl, TMP(c->skip - 1), getcon(0, fn), R);
+		}
 	}
 
 	/* populate the stack */
@@ -797,6 +815,9 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 
 	cty = argsclass(i0, i1, ca);
 	fn->reg = arm64_argregs(CALL(cty), 0);
+	for (i=i0, c=ca; i<i1; i++, c++)
+		if (i->op == Oparc && c->skip)
+			fn->reg &= ~BIT(c->skip - 1); /* nobody reads it */
 
 	il = 0;
 	t = tmp;

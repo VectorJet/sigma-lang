@@ -226,6 +226,29 @@ func unsupported_attr_case[n: str] {
     };
 }
 
+// vectors, and the structs and unions that hold them, between sigcc's code
+// and gcc's, each way. gcc stays at -O0: at -O2 its own arm64 va_arg of a
+// struct of vectors does not read what its own calls pass.
+func vector_abi_case[name: str] {
+    expr t   = harness::cat[[name[11 until name.len as i64] as str]]; // after vector-abi-
+    expr d   = harness::tmpdir[];
+    expr src = "tests/integration/sigcc/vector_abi.c";
+    expr tgt = harness::cat[["--sigil-target=", t]];
+    expr p   = [harness::cat[[d, "/sr.o"]], harness::cat[[d, "/sv.o"]], harness::cat[[d, "/se.o"]], harness::cat[[d, "/gr.o"]], harness::cat[[d, "/ge.o"]]];
+    if[!ok[[G_sigcc, tgt, "-O2", "-DCALLER", "-c", src, "-o", p[0]], "sigcc caller"]] { return; };
+    if[!ok[[G_sigcc, tgt, "-O2", "-DCALLER", "-DVARIADIC", "-c", src, "-o", p[1]], "sigcc variadic caller"]] { return; };
+    if[!ok[[G_sigcc, tgt, "-O2", "-DCALLEE", "-c", src, "-o", p[2]], "sigcc callee"]] { return; };
+    if[!ok[[gcc[t], "-w", "-Wno-psabi", "-DCALLER", "-c", src, "-o", p[3]], "gcc caller"]] { return; };
+    if[!ok[[gcc[t], "-w", "-Wno-psabi", "-DCALLEE", "-c", src, "-o", p[4]], "gcc callee"]] { return; };
+    expr mix = [[p[1], p[4], "sigcc calls gcc"], [p[3], p[2], "gcc calls sigcc"], [p[0], p[2], "sigcc calls sigcc"]];
+    over[i = 0 until 3] {
+        expr exe = harness::cat[[d, "/x"]];
+        if[!ok[[gcc[t], "-static", mix[i][0], mix[i][1], "-o", exe], "link"]] { return; };
+        expr x = on[t, exe];
+        test::check[x.code == 42, harness::cat[[mix[i][2], ":\n", x.out, x.err]]];
+    };
+}
+
 // ---- PIC, GOT and TLS through sigcc -c and sigld ------------------------------------
 
 mut G_rv64_rcrt1: bool = false;
@@ -421,6 +444,10 @@ func main[] return[i64] {
     };
     harness::case["idirafter", idirafter_case];
     harness::case["unsupported-attributes", unsupported_attr_case];
+    over[j = 0 until ts.len] {
+        expr nm = harness::cat[["vector-abi-", ts[j]]];
+        test::case_arg[nm, vector_abi_case, nm, 0];
+    };
     if[harness::exists[G_sigld]] {
         expr modes = ["fPIE", "fPIC", "nopic"];
         over[j = 0 until ts.len] {

@@ -23,6 +23,7 @@ struct Class {
 	char nfp; /* ditto */
 	char nreg;
 	int skip; /* the GPR left out before an aligned pair, or 0 */
+	int pad;  /* stack bytes left out before it, for alignment: 0 or 8 */
 };
 
 struct Params {
@@ -244,7 +245,7 @@ selret(Blk *b, Fn *fn)
 static int
 argsclass(Ins *i0, Ins *i1, Class *carg, int retptr)
 {
-	int ngp, nfp, *gp, *fp, vararg, envc;
+	int ngp, nfp, *gp, *fp, vararg, envc, stk;
 	Class *c;
 	Typ *t;
 	Ins *i;
@@ -259,7 +260,9 @@ argsclass(Ins *i0, Ins *i1, Class *carg, int retptr)
 		gp++;
 		ngp--;
 	}
+	stk = 0;
 	for (i=i0, c=carg; i<i1; i++, c++) {
+		c->pad = 0;
 		switch (i->op) {
 		case Opar:
 		case Oarg:
@@ -281,11 +284,11 @@ argsclass(Ins *i0, Ins *i1, Class *carg, int retptr)
 		case Oparc:
 		case Oargc:
 			t = &typ[i->arg[0].val];
-			/* a variadic binary128 (C long double) takes an aligned
+			/* a variadic argument aligned to 16 takes an aligned
 			 * register pair: a0/a1, a2/a3, ...; the register left
 			 * out is still one the call reads (selcall zeroes it) */
 			c->skip = 0;
-			if (vararg && !t->isunion && (*t->fields)[0].type == Fq
+			if (vararg && t->calign && t->size <= 16
 			&& ((gp - gpreg) & 1) && ngp > 0) {
 				c->skip = *gp;
 				gp++;
@@ -321,7 +324,17 @@ argsclass(Ins *i0, Ins *i1, Class *carg, int retptr)
 			*c->cls = Kl;
 			envc = 1;
 			break;
+		default:
+			continue;
 		}
+		/* one aligned to 16 and wholly on the stack */
+		if ((c->class & Cstk) == Cstk && c->type->calign && stk & 15)
+			c->pad = 8;
+		stk += c->pad;
+		if (c->class & Cstk1)
+			stk += 8;
+		if (c->class & Cstk2)
+			stk += 8;
 	}
 	return envc << 12 | (gp-gpreg) << 4 | (fp-fpreg) << 8;
 }
@@ -368,6 +381,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 			stkblob(i->arg[0], c->type, fn, ilp);
 			i->op = Oarg;
 		}
+		stk += c->pad;
 		if (c->class & Cstk1)
 			stk += 8;
 		if (c->class & Cstk2)
@@ -445,6 +459,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 	for (i=i0, c=ca; i<i1; i++, c++) {
 		if (i->op == Oargv || !(c->class & Cstk))
 			continue;
+		off += c->pad;
 		if (i->op == Oarg) {
 			r1 = newtmp("abi", Kl, fn);
 			emit(Ostorew+i->cls, Kw, R, i->arg[0], r1);
@@ -542,6 +557,7 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 	for (i=i0, c=ca; i<i1; i++, c++)
 		if (i->op == Oparc && !(c->class & Cptr)) {
 			if (c->nreg == 0) {
+				s += c->pad / 8;
 				fn->tmp[i->to.val].slot = -s;
 				s += (c->class & Cstk2) ? 2 : 1;
 				continue;

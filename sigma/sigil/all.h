@@ -505,6 +505,7 @@ struct Typ {
 	char *name;
 	char isdark;
 	char isunion;
+	char calign; /* log2 of C's alignment, if 16 or more (align stops at 3) */
 	int align;
 	uint64_t size;
 	uint nunion;
@@ -517,7 +518,8 @@ struct Typ {
 			Fl,
 			Fs,
 			Fd,
-			Fq, /* IEEE binary128 (C long double on arm64, rv64) */
+			Fq, /* IEEE binary128 (C long double on arm64, rv64), or a
+			     * 16-byte vector: one SIMD register on amd64, arm64 */
 			FPad,
 			FTyp,
 		} type;

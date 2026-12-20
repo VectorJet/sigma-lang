@@ -705,6 +705,8 @@ sigil_qbe_ty(SigilType *t)
 	memset(ty, 0, sizeof *ty);
 	ty->name = strf(PHeap, "sigil_ty_%d", idx);
 	ty->isunion = u->kind == STY_UNION && nlist > 1;
+	for (i = 16; i <= (uint)u->align; i *= 2)
+		ty->calign = ty->calign ? ty->calign + 1 : 4;
 	ty->nunion = nlist;
 	ty->fields = vnew(nlist, sizeof ty->fields[0], PHeap);
 	for (i = 0; i < nlist; i++) {

@@ -1154,6 +1154,19 @@ parse_sigil_type(Parser *ps)
 	}
 	case TOK_LBRACE:
 		return parse_struct_body(ps, 0);
+	case TOK_ALIGN: {
+		/* `align N { ... }`: a struct passed as one C aligns to N (book
+		 * 29.1); its size is its fields' */
+		Token n = expect_token(ps, TOK_INT);
+		SigilType *st;
+		if (n.int_val < 1 || n.int_val > 4096 || (n.int_val & (n.int_val - 1)))
+			parse_err(ps, "align N { ... } needs a power of two up to 4096");
+		expect_token(ps, TOK_LBRACE);
+		st = parse_struct_body(ps, 0);
+		if (st->align < n.int_val)
+			st->align = n.int_val;
+		return st;
+	}
 	case TOK_IDENT:
 		if (t.str_val && strcmp(t.str_val, "f128") == 0)
 			return stype_f128;
