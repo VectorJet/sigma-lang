@@ -39,6 +39,12 @@ enum {
 	 * has grown by at most half its size (at least InlGrow) and stays
 	 * under InlCeil instructions */
 	InlTiny = 12,
+	/* the same for straight-line floating-point arithmetic (Inl.fp: a
+	 * vector add or scale): a call there also spills most of the caller's
+	 * live fp registers. Integer bodies too: bc (Ptrdist) ran 0.8%
+	 * slower. InlTiny itself at 24: sigc +6% text, 11% more work to
+	 * compile it, no faster */
+	InlFp = 24,
 	/* constant-argument specialisation: bodies up to InlSpec times the
 	 * limits above are kept too, and go into a call only when the call's
 	 * constant arguments fold them down to those limits (spec_cost) */
@@ -98,6 +104,7 @@ struct Inl {
 	Ref ret;
 	uint cost;         /* instructions it adds (copies, cold blocks aside) */
 	int big;           /* over the limits: only for constant arguments */
+	int fp;            /* one block with fp arithmetic and no calls */
 	int once;          /* a private function with one reference: no limits
 	                    * but OnceBlk/OnceHot, calls allowed, no budget */
 	int blit;          /* retc of memory not its own: the copy copies it */
@@ -457,7 +464,7 @@ inl_capture(Fn *fn)
 	Blk *b;
 	Ins *i;
 	uint np, nb;
-	int blit, once, calls;
+	int blit, once, calls, fp;
 	Inl *in;
 
 	if (getenv("SIGIL_INLDBG") && strcmp(getenv("SIGIL_INLDBG"), fn->name) == 0)
@@ -488,9 +495,13 @@ inl_capture(Fn *fn)
 	for (i = b->ins; i < &b->ins[b->nins] && i->op == Opar; i++)
 		np++;
 	nb = 0;
+	fp = 0;
 	for (; i < &b->ins[b->nins]; i++) {
 		if (!insok(i, once || !skip("inlcall"), 1))
 			return;
+		if (KBASE(i->cls) == 1
+		&& (i->op == Oadd || i->op == Osub || i->op == Omul || i->op == Odiv))
+			fp = 1;
 		if (i->op != Onop && i->op != Ocopy)
 			nb++;
 		if (i->op == Ocall)
@@ -507,6 +518,7 @@ inl_capture(Fn *fn)
 	memset(in, 0, sizeof *in);
 	in->npar = np;
 	in->cost = nb + 2 * blit;
+	in->fp = fp && !calls;
 	in->big = !once && nb > InlMax;
 	in->once = once;
 	in->blit = blit;
@@ -991,6 +1003,10 @@ budget1(Inl *in, uint cost, uint size, uint *grown)
 	if (in->once) {
 		if (size + *grown + cost > InlCeil)
 			return 0;
+		*grown += cost;
+		return 1;
+	}
+	if (in->fp && cost <= InlFp && size + *grown + cost <= InlCeil) {
 		*grown += cost;
 		return 1;
 	}
