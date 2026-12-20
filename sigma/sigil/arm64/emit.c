@@ -1034,18 +1034,35 @@ vn(Ref r)
 	return r.val - V0;
 }
 
-/* "[xN]" for a 16-byte access at r: a register, or a stack slot whose
- * address goes through x17 (q offsets need 16-byte scaling) */
+/* a frame slot, or one plus a constant: its offset from x29 */
+static int
+slotoff(Ref r, E *e, uint64_t *off)
+{
+	if (rtype(r) == RSlot)
+		*off = slot(r, e);
+	else if (rtype(r) == RMem && rtype(e->fn->mem[r.val].base) == RSlot)
+		*off = slotmemoff(r, e);
+	else
+		return 0;
+	return 1;
+}
+
+/* the address of a 16-byte access at r: a register, [b, ...], or a stack
+ * slot as [x29, #o] when that encodes (scaled, or ldur/stur), through x17
+ * when not */
 static char *
 qaddr(Ref r, E *e)
 {
 	static char buf[32];
-	Ins a;
+	uint64_t s;
 
-	if (rtype(r) == RSlot) {
-		a = (Ins){ .op = Oaddr, .cls = Kl, .to = TMP(IP1), .arg = {r, R} };
-		emitins(&a, e);
-		return "[x17]";
+	if (slotoff(r, e, &s)) {
+		if ((s % 16 != 0 || s / 16 > 4095) && s > 255) {
+			addrx29(IP1, s, e);
+			return "[x17]";
+		}
+		snprintf(buf, sizeof buf, "[x29, #%d]", (int)s);
+		return buf;
 	}
 	if (rtype(r) == RMem) {
 		Mem *m = &e->fn->mem[r.val];
@@ -1070,7 +1087,13 @@ static int
 qbase(Ref r, E *e, int *base, int *off)
 {
 	Mem *m;
+	uint64_t s;
 
+	if (slotoff(r, e, &s)) {
+		*base = FP;
+		*off = s > 1 << 20 ? 1 << 20 : (int)s; /* too far for a pair */
+		return 1;
+	}
 	if (isreg(r)) {
 		*base = r.val;
 		*off = 0;

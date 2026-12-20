@@ -1,0 +1,171 @@
+// 16-byte loads and stores at constant offsets in frame slots. arm64 puts the
+// offset in the access: scaled, unscaled (ldur/stur), paired (ldp/stp), or
+// through x17 when it is out of reach.
+noinline pub func void @opaque(ptr(u8) %p) {
+@entry:
+    ret void
+}
+
+pub func i32 @main() {
+@entry:
+    %ma = alloca i64, i64 28
+    %a = bitcast ptr(i64) %ma to ptr(u8)
+    %mb = alloca i64, i64 28
+    %b = bitcast ptr(i64) %mb to ptr(u8)
+    %mbig = alloca i64, i64 9000
+    %big = bitcast ptr(i64) %mbig to ptr(u8)
+    %mc = alloca i64, i64 28
+    %c = bitcast ptr(i64) %mc to ptr(u8)
+    %xa0 = offset ptr(u8) %a, i64 0
+    %pa0 = bitcast ptr(u8) %xa0 to ptr(vec<i32, 4>)
+    %va0 = splat vec<i32, 4> 37
+    store vec<i32, 4> %va0, ptr(vec<i32, 4>) %pa0
+    %xa16 = offset ptr(u8) %a, i64 16
+    %pa16 = bitcast ptr(u8) %xa16 to ptr(vec<i32, 4>)
+    %va16 = splat vec<i32, 4> 74
+    store vec<i32, 4> %va16, ptr(vec<i32, 4>) %pa16
+    %xa40 = offset ptr(u8) %a, i64 40
+    %pa40 = bitcast ptr(u8) %xa40 to ptr(vec<i32, 4>)
+    %va40 = splat vec<i32, 4> 111
+    store vec<i32, 4> %va40, ptr(vec<i32, 4>) %pa40
+    %xa67 = offset ptr(u8) %a, i64 67
+    %pa67 = bitcast ptr(u8) %xa67 to ptr(vec<i32, 4>)
+    %va67 = splat vec<i32, 4> 148
+    store vec<i32, 4> %va67, ptr(vec<i32, 4>) %pa67
+    %xa83 = offset ptr(u8) %a, i64 83
+    %pa83 = bitcast ptr(u8) %xa83 to ptr(vec<i32, 4>)
+    %va83 = splat vec<i32, 4> 185
+    store vec<i32, 4> %va83, ptr(vec<i32, 4>) %pa83
+    %xa200 = offset ptr(u8) %a, i64 200
+    %pa200 = bitcast ptr(u8) %xa200 to ptr(vec<i32, 4>)
+    %va200 = splat vec<i32, 4> 222
+    store vec<i32, 4> %va200, ptr(vec<i32, 4>) %pa200
+    %xb0 = offset ptr(u8) %b, i64 0
+    %pb0 = bitcast ptr(u8) %xb0 to ptr(vec<i32, 4>)
+    %vb0 = splat vec<i32, 4> 259
+    store vec<i32, 4> %vb0, ptr(vec<i32, 4>) %pb0
+    %xb32 = offset ptr(u8) %b, i64 32
+    %pb32 = bitcast ptr(u8) %xb32 to ptr(vec<i32, 4>)
+    %vb32 = splat vec<i32, 4> 296
+    store vec<i32, 4> %vb32, ptr(vec<i32, 4>) %pb32
+    %xb48 = offset ptr(u8) %b, i64 48
+    %pb48 = bitcast ptr(u8) %xb48 to ptr(vec<i32, 4>)
+    %vb48 = splat vec<i32, 4> 333
+    store vec<i32, 4> %vb48, ptr(vec<i32, 4>) %pb48
+    %xb101 = offset ptr(u8) %b, i64 101
+    %pb101 = bitcast ptr(u8) %xb101 to ptr(vec<i32, 4>)
+    %vb101 = splat vec<i32, 4> 370
+    store vec<i32, 4> %vb101, ptr(vec<i32, 4>) %pb101
+    %xb208 = offset ptr(u8) %b, i64 208
+    %pb208 = bitcast ptr(u8) %xb208 to ptr(vec<i32, 4>)
+    %vb208 = splat vec<i32, 4> 407
+    store vec<i32, 4> %vb208, ptr(vec<i32, 4>) %pb208
+    %xbig8 = offset ptr(u8) %big, i64 8
+    %pbig8 = bitcast ptr(u8) %xbig8 to ptr(vec<i32, 4>)
+    %vbig8 = splat vec<i32, 4> 444
+    store vec<i32, 4> %vbig8, ptr(vec<i32, 4>) %pbig8
+    %xc0 = offset ptr(u8) %c, i64 0
+    %pc0 = bitcast ptr(u8) %xc0 to ptr(vec<i32, 4>)
+    %vc0 = splat vec<i32, 4> 481
+    store vec<i32, 4> %vc0, ptr(vec<i32, 4>) %pc0
+    %xc16 = offset ptr(u8) %c, i64 16
+    %pc16 = bitcast ptr(u8) %xc16 to ptr(vec<i32, 4>)
+    %vc16 = splat vec<i32, 4> 518
+    store vec<i32, 4> %vc16, ptr(vec<i32, 4>) %pc16
+    %xc40 = offset ptr(u8) %c, i64 40
+    %pc40 = bitcast ptr(u8) %xc40 to ptr(vec<i32, 4>)
+    %vc40 = splat vec<i32, 4> 555
+    store vec<i32, 4> %vc40, ptr(vec<i32, 4>) %pc40
+    %xc67 = offset ptr(u8) %c, i64 67
+    %pc67 = bitcast ptr(u8) %xc67 to ptr(vec<i32, 4>)
+    %vc67 = splat vec<i32, 4> 592
+    store vec<i32, 4> %vc67, ptr(vec<i32, 4>) %pc67
+    %xc200 = offset ptr(u8) %c, i64 200
+    %pc200 = bitcast ptr(u8) %xc200 to ptr(vec<i32, 4>)
+    %vc200 = splat vec<i32, 4> 629
+    store vec<i32, 4> %vc200, ptr(vec<i32, 4>) %pc200
+    call void @opaque(ptr(u8) %a)
+    call void @opaque(ptr(u8) %b)
+    call void @opaque(ptr(u8) %big)
+    call void @opaque(ptr(u8) %c)
+    %la0 = load vec<i32, 4>, ptr(vec<i32, 4>) %pa0
+    %la16 = load vec<i32, 4>, ptr(vec<i32, 4>) %pa16
+    %la40 = load vec<i32, 4>, ptr(vec<i32, 4>) %pa40
+    %la67 = load vec<i32, 4>, ptr(vec<i32, 4>) %pa67
+    %la83 = load vec<i32, 4>, ptr(vec<i32, 4>) %pa83
+    %la200 = load vec<i32, 4>, ptr(vec<i32, 4>) %pa200
+    %lb0 = load vec<i32, 4>, ptr(vec<i32, 4>) %pb0
+    %lb32 = load vec<i32, 4>, ptr(vec<i32, 4>) %pb32
+    %lb48 = load vec<i32, 4>, ptr(vec<i32, 4>) %pb48
+    %lb101 = load vec<i32, 4>, ptr(vec<i32, 4>) %pb101
+    %lb208 = load vec<i32, 4>, ptr(vec<i32, 4>) %pb208
+    %lbig8 = load vec<i32, 4>, ptr(vec<i32, 4>) %pbig8
+    %lc0 = load vec<i32, 4>, ptr(vec<i32, 4>) %pc0
+    %lc16 = load vec<i32, 4>, ptr(vec<i32, 4>) %pc16
+    %lc40 = load vec<i32, 4>, ptr(vec<i32, 4>) %pc40
+    %lc67 = load vec<i32, 4>, ptr(vec<i32, 4>) %pc67
+    %lc200 = load vec<i32, 4>, ptr(vec<i32, 4>) %pc200
+    %ka0 = splat vec<i32, 4> 3
+    %wa0 = mul vec<i32, 4> %la0, %ka0
+    %ka16 = splat vec<i32, 4> 4
+    %wa16 = mul vec<i32, 4> %la16, %ka16
+    %sa16 = add vec<i32, 4> %wa0, %wa16
+    %ka40 = splat vec<i32, 4> 5
+    %wa40 = mul vec<i32, 4> %la40, %ka40
+    %sa40 = add vec<i32, 4> %sa16, %wa40
+    %ka67 = splat vec<i32, 4> 6
+    %wa67 = mul vec<i32, 4> %la67, %ka67
+    %sa67 = add vec<i32, 4> %sa40, %wa67
+    %ka83 = splat vec<i32, 4> 7
+    %wa83 = mul vec<i32, 4> %la83, %ka83
+    %sa83 = add vec<i32, 4> %sa67, %wa83
+    %ka200 = splat vec<i32, 4> 8
+    %wa200 = mul vec<i32, 4> %la200, %ka200
+    %sa200 = add vec<i32, 4> %sa83, %wa200
+    %kb0 = splat vec<i32, 4> 9
+    %wb0 = mul vec<i32, 4> %lb0, %kb0
+    %sb0 = add vec<i32, 4> %sa200, %wb0
+    %kb32 = splat vec<i32, 4> 10
+    %wb32 = mul vec<i32, 4> %lb32, %kb32
+    %sb32 = add vec<i32, 4> %sb0, %wb32
+    %kb48 = splat vec<i32, 4> 11
+    %wb48 = mul vec<i32, 4> %lb48, %kb48
+    %sb48 = add vec<i32, 4> %sb32, %wb48
+    %kb101 = splat vec<i32, 4> 12
+    %wb101 = mul vec<i32, 4> %lb101, %kb101
+    %sb101 = add vec<i32, 4> %sb48, %wb101
+    %kb208 = splat vec<i32, 4> 13
+    %wb208 = mul vec<i32, 4> %lb208, %kb208
+    %sb208 = add vec<i32, 4> %sb101, %wb208
+    %kbig8 = splat vec<i32, 4> 14
+    %wbig8 = mul vec<i32, 4> %lbig8, %kbig8
+    %sbig8 = add vec<i32, 4> %sb208, %wbig8
+    %kc0 = splat vec<i32, 4> 15
+    %wc0 = mul vec<i32, 4> %lc0, %kc0
+    %sc0 = add vec<i32, 4> %sbig8, %wc0
+    %kc16 = splat vec<i32, 4> 16
+    %wc16 = mul vec<i32, 4> %lc16, %kc16
+    %sc16 = add vec<i32, 4> %sc0, %wc16
+    %kc40 = splat vec<i32, 4> 17
+    %wc40 = mul vec<i32, 4> %lc40, %kc40
+    %sc40 = add vec<i32, 4> %sc16, %wc40
+    %kc67 = splat vec<i32, 4> 18
+    %wc67 = mul vec<i32, 4> %lc67, %kc67
+    %sc67 = add vec<i32, 4> %sc40, %wc67
+    %kc200 = splat vec<i32, 4> 19
+    %wc200 = mul vec<i32, 4> %lc200, %kc200
+    %sc200 = add vec<i32, 4> %sc67, %wc200
+    %e0 = extract vec<i32, 4> %sc200, 0
+    %e1 = extract vec<i32, 4> %sc200, 1
+    %e2 = extract vec<i32, 4> %sc200, 2
+    %e3 = extract vec<i32, 4> %sc200, 3
+    %t1 = add i32 %e0, %e1
+    %t2 = add i32 %e2, %e3
+    %t3 = add i32 %t1, %t2
+    %ok = ceq i32 %t3, 309468
+    jnz %ok, @good, @bad
+@good:
+    ret i32 42
+@bad:
+    ret i32 1
+}

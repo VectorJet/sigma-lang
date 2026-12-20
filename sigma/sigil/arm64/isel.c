@@ -813,8 +813,8 @@ fuseqaddr(Fn *fn)
 				off += c;
 				base = d->arg[0];
 			}
-			/* a stack alloc becomes a frame slot below, reached
-			 * through fixarg: keep its accesses as they are */
+			/* a stack alloc becomes a frame slot below: its accesses
+			 * are fusemaddr's */
 			d = fn->tmp[base.val].def;
 			if (off == 0 || req(base, *ar) || (d && isalloc(d->op)))
 				continue;
@@ -984,7 +984,7 @@ slotbase(Fn *fn, Ref r)
 		&& !(hoist && !req(hoist[r.val], R)) && !noslotmem;
 }
 
-/* scalar load/store addresses into the access (-O2):
+/* load/store addresses into the access (-O2):
  *   slot, slot + c             ->  [x29, #o]
  *   add b, (shl x, log2 size)  ->  [b, x, lsl #k]
  *   add b, x                   ->  [b, x]
@@ -1035,7 +1035,7 @@ fusemaddr(Fn *fn)
 				continue; /* fuseqaddr's */
 			/* a frame slot, or one plus a constant: [x29, #o]
 			 * (emit reaches one out of range through a scratch) */
-			if (sz != 16 && slotbase(fn, *ar)) {
+			if (slotbase(fn, *ar)) {
 				memset(&m, 0, sizeof m);
 				m.base = SLOT(fn->tmp[ar->val].slot);
 				m.index = R;
@@ -1058,8 +1058,6 @@ fusemaddr(Fn *fn)
 				&& conbits(fn, d->arg[u^1], &c)
 				&& c >= 0 && c < (1 << 24))
 					break;
-			if (u < 2 && sz == 16)
-				continue;
 			if (u < 2) {
 				memset(&m, 0, sizeof m);
 				m.base = SLOT(fn->tmp[d->arg[u].val].slot);

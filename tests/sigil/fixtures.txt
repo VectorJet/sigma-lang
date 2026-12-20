@@ -63,6 +63,7 @@ test_vec_masks:0
 test_vec_shuffle:0
 test_vec_wide:0
 test_vec_shiftv:0
+test_vec_slot:42
 test_range_trunc_guard:42
 test_carry_imm:42
 test_borrow_alias:42
