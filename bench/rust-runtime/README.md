@@ -23,7 +23,7 @@ with the Rust results.
 | hashmap | insert/remove/find/find_misses/iterate 1m | Rust: hashbrown + FxHash. Sigma: std hashmap (linear probing, splitmix64, hash via fn pointer). Same key counts, including hashbrown's `capacity()` of 1835008 |
 | fmt | fmt-write-str, fmt-debug-derive | std::fmt brace formatting into a presized Buffer. Debug goes through `fmt::debug::write_struct`, because Sigma has no derive |
 | parsing | nom-json | Rust: nom JSON parser into an enum tree. Sigma: std::encoding::json into a document. Same input (events ×100) |
-| text-search | regex-search-1, regex-capture-1 | Rust: regex crate. Sigma: std::text::regex (backtracking). Match counts verified (53656, 14060) |
+| text-search | regex-search-1, regex-capture-1 | Rust: regex crate. Sigma: std::text::regex (lazy DFA). Match counts verified (53656, 14060) |
 | raytracer | raytracer | Line-for-line port, f32. `dyn Material` becomes a tag switch. Pixel checksum identical (51145036) |
 
 Not ported:
@@ -67,5 +67,5 @@ The middle column is the first run: separate compilation, sigil inlining only si
 - **No inlining of small functions** (first run; mostly fixed, see above). In raytracer, the V3 helpers `scale`, `add`, `sub` and `dot` are about 36% of samples as out-of-line calls. In hashmap, `state_at` (a one-byte load) is 39%. Rust inlines all of these.
 - **hashmap.** Every probe calls `hash_fn` and `eq_fn` through a function pointer and reads the state byte through an `@unsafe op` call. Misses and iteration walk the state array one call per slot, while hashbrown checks a group of 16 control bytes at once.
 - **fmt.** `std.core.bytes.copy` is 20% of samples. It is a byte loop, not memcpy. Kernel time is also high. Each `{}` goes through the `any` erasure, `default_spec` and `write_value_at`, about 4 µs per formatted line.
-- **regex.** A backtracking matcher retries from every start byte and resets its captures vector each time. The Rust regex crate uses a literal prefilter plus a lazy DFA. The 500× gap is algorithmic, not codegen.
+- **regex** (table above; fixed 2026-12-20). A backtracking matcher retries from every start byte and resets its captures vector each time. The Rust regex crate uses a literal prefilter plus a lazy DFA. The 500× gap was algorithmic, not codegen. std::text::regex now does the same: regex-search-1 19.9 ms (1.6×), regex-capture-1 45.6 ms (1.01×), against rustc 1.100.1 on the same core.
 - **sqrt** (first run). Six Newton steps in software; now `fsqrt`/`sqrtsd`/`fsqrt.d`.

@@ -1,6 +1,6 @@
 /*
  * std/text/regex — regular expressions for scripts: the subset of Python's
- * `re` that tools use, matched by backtracking.
+ * `re` that tools use, matched in time linear in the text.
  *
  *   use[std::text::regex];
  *   mut re = regex::compile["^const (\\w+): i64 *= *(-?\\d+);", regex::MULTILINE]?;
@@ -18,81 +18,97 @@
  * quantifiers * + ? {m} {m,} {m,n}, each lazy with a trailing ?.
  * Flags: MULTILINE (^ and $ at every line), DOTALL (. matches a newline).
  *
- * The pattern compiles to a small program (Pike's instruction set, relative
- * jumps); matching backtracks over it, trying the left of each split first.
- * Patterns that can loop on an empty match ((a*)*) are cut off by a step
- * limit and fail.
+ * Matches are the ones a backtracking matcher finds: the leftmost start, and
+ * from it the first way in order of preference (the left alternative, the
+ * greedy or lazy count). The pattern compiles to a small program
+ * (regex/program). search runs it as an automaton over the text for the end
+ * of the match, its reverse back from there for the start (regex/dfa), and
+ * fills in the groups, when the pattern has any, inside the match only
+ * (regex/capture).
+ *
+ * A regex holds the automaton's table, which a search adds to: threads each
+ * need their own.
  */
 mode[functional];
 
 use[std::alloc::heap];
 use[std::core::strings];
+use[std::collections::text];
 use[std::collections::vector];
+use[std::text::regex::program];
+use[std::text::regex::dfa];
+use[std::text::regex::capture];
 
-const MULTILINE: i64 = 1;
-const DOTALL: i64    = 2;
+const MULTILINE: i64 = program::MULTILINE;
+const DOTALL: i64    = program::DOTALL;
 
 store[enum] RegexError {
     Syntax,
     TooComplex,
 }
 
-// instructions: 3 words each, [op, x, y]; jumps are relative, in instructions
-const OP_CHAR: i64  = 1; // x: the byte
-const OP_ANY: i64   = 2; // . (no newline unless DOTALL)
-const OP_CLASS: i64 = 3; // x: the class's index (4 words of bits each)
-const OP_BOL: i64   = 4;
-const OP_EOL: i64   = 5;
-const OP_WORDB: i64 = 6;
-const OP_NWORD: i64 = 7;
-const OP_SAVE: i64  = 8;  // x: the capture slot (2 per group)
-const OP_SPLIT: i64 = 9;  // try pc + x, then pc + y
-const OP_JMP: i64   = 10; // pc + x
-const OP_MATCH: i64 = 11;
-
-const NSLOT: i64 = 20; // group 0 and groups 1..9, start and end each
+// the most instructions a pattern may take (x{m,n} copies x)
+const MAX_PROG: i64 = 100000;
 
 // the program of a pattern
+// Searches of at most SHORT bytes are done by trial until the regex has seen
+// WARM bytes: most patterns a script compiles never repay the automata.
+const SHORT: i64 = 256;
+const WARM: i64  = 4096;
+
 store regex {
-    mut prog:  vector::vector[i64];
-    mut cls:   vector::vector[i64];
-    mut flags: i64;
-    mut ngrp:  i64;
-    mut steps: i64;
+    mut prog:    vector::vector[i64];
+    mut cls:     vector::vector[i64];
+    mut flags:   i64;
+    mut ngrp:    i64;
+    mut pat:     str;                 // a copy
+    mut seen:    i64;                 // bytes searched by trial
+    mut made:    bool;                // the automata and back are there
+    mut back:    vector::vector[i64]; // the reversed pattern's program
+    mut ends:    dfa::dfa;            // finds where a match ends
+    mut starts:  dfa::dfa;            // and from there where it starts
+    mut tracing: capture::tracer;
 
     // the first match at or after byte `from` of s, into m: is there one?
     op search[self: regex, s: str, from: i64, m: captures] return[bool] {
-        mut st = from;
-        limit[st <= strings::len[s]][st += 1] {
-            over[k = 0 until NSLOT] {
-                m.caps.put[k, 0 - 1];
+        expr n = strings::len[s];
+        if[from < 0 || from > n] {
+            return false;
+        };
+        if[!self.made] {
+            if[self.seen < WARM && n - from <= SHORT] {
+                set self.seen += n - from + 1;
+                return try_starts[self, s, from, m];
             };
-            set self.steps = 0;
-            expr e         = run[self, s, 0, st, m];
-            if[e >= 0] {
-                m.caps.put[0, st];
-                m.caps.put[1, e];
-                return true;
+            make_automata[self];
+        };
+        mut st = 0;
+        mut e  = 0;
+        @unsafe {
+            expr text = bitcast[s.data, i64];
+            set e     = dfa::find_end[self.ends, text, n, from];
+            if[e < 0] {
+                return false;
+            };
+            if[self.ends.retry != 0] {
+                set st = dfa::find_start[self.starts, text, n, from, e];
             };
         };
-        return false;
+        if[st < 0] {
+            panic["regex: a match with no start"];
+        };
+        if[self.ngrp == 0] {
+            dfa::fill[m.caps, program::NSLOT, 0 - 1];
+            m.caps.put[0, st];
+            m.caps.put[1, e];
+            return true;
+        };
+        return match_span[self, s, st, e, m];
     }
 
     // does the whole of s match?
     op full[self: regex, s: str, m: captures] return[bool] {
-        over[k = 0 until NSLOT] {
-            m.caps.put[k, 0 - 1];
-        };
-        set self.steps = 0;
-        set self.flags = self.flags | 4; // MATCH only at the end
-        expr e         = run[self, s, 0, 0, m];
-        set self.flags = self.flags & (0 - 5);
-        if[e == strings::len[s]] {
-            m.caps.put[0, 0];
-            m.caps.put[1, e];
-            return true;
-        };
-        return false;
+        return match_span[self, s, 0, strings::len[s], m];
     }
 
     // group g of the last match of s ("" when it did not take part)
@@ -111,7 +127,12 @@ store regex {
 
     op deinit[self: regex] {
         self.prog.deinit[];
+        self.back.deinit[];
         self.cls.deinit[];
+        self.ends.deinit[];
+        self.starts.deinit[];
+        self.tracing.deinit[];
+        text::free[self.pat];
     }
 }
 
@@ -143,96 +164,53 @@ store captures {
 
 func captures_new[] return[captures] {
     mut v = vector::vector_new[i64][heap::default_allocator[]];
-    over[k = 0 until NSLOT] {
+    over[k = 0 until program::NSLOT] {
         v.push[0 - 1];
     };
     return captures[caps = v];
 }
 
-// ---- matching -----------------------------------------------------------
-
-func is_word[c: u8] return[bool] {
-    return strings::is_alnum[c] || c == 95;
+// the automata, and the reversed program they need
+func make_automata[re: regex] {
+    mut p         = parser_of[re.pat, re.cls];
+    set re.back   = assemble[p, true];
+    set re.cls    = p.cls;
+    set re.ends   = dfa::dfa_new[re.prog, re.cls, re.flags, true];
+    set re.starts = dfa::dfa_new[re.back, re.cls, re.flags, false];
+    set re.made   = true;
 }
 
-func in_class[re: regex, k: i64, c: u8] return[bool] {
-    expr w = re.cls.get[k * 4 + ((c as i64) >> 6)];
-    return ((w >> ((c as i64) & 63)) & 1) == 1;
-}
-
-// the end of a match of the program from pc at byte sp, or -1
-func run[re: regex, s: str, pc0: i64, sp0: i64, m: captures] return[i64] {
-    mut pc = pc0;
-    mut sp = sp0;
+// search by trying one start after another
+func try_starts[re: regex, s: str, from: i64, m: captures] return[bool] {
     expr n = strings::len[s];
-    limit {
-        set re.steps += 1;
-        if[re.steps > 50000000] {
-            return 0 - 1;
-        };
-        expr o = re.prog.get[pc * 3];
-        expr x = re.prog.get[pc * 3 + 1];
-        if[o == OP_CHAR] {
-            if[sp >= n || (s[sp] as i64) != x] {
-                return 0 - 1;
-            };
-            set pc += 1;
-            set sp += 1;
-        } elif[o == OP_ANY] {
-            if[sp >= n || (s[sp] == 10 && (re.flags & DOTALL) == 0)] {
-                return 0 - 1;
-            };
-            set pc += 1;
-            set sp += 1;
-        } elif[o == OP_CLASS] {
-            if[sp >= n || !in_class[re, x, s[sp]]] {
-                return 0 - 1;
-            };
-            set pc += 1;
-            set sp += 1;
-        } elif[o == OP_BOL] {
-            if[!(sp == 0 || ((re.flags & MULTILINE) != 0 && s[sp - 1] == 10))] {
-                return 0 - 1;
-            };
-            set pc += 1;
-        } elif[o == OP_EOL] {
-            if[!(sp == n || ((re.flags & MULTILINE) != 0 && s[sp] == 10))] {
-                return 0 - 1;
-            };
-            set pc += 1;
-        } elif[o == OP_WORDB || o == OP_NWORD] {
-            expr a  = sp > 0 && is_word[s[sp - 1]];
-            expr b  = sp < n && is_word[s[sp]];
-            expr at = a != b;
-            if[(o == OP_WORDB) != at] {
-                return 0 - 1;
-            };
-            set pc += 1;
-        } elif[o == OP_SAVE] {
-            expr old = m.caps.get[x];
-            m.caps.put[x, sp];
-            expr r = run[re, s, pc + 1, sp, m];
-            if[r < 0] {
-                m.caps.put[x, old];
-            };
-            return r;
-        } elif[o == OP_SPLIT] {
-            expr r = run[re, s, pc + x, sp, m];
-            if[r >= 0] {
-                return r;
-            };
-            set pc += re.prog.get[pc * 3 + 2];
-        } elif[o == OP_JMP] {
-            set pc += x;
-        } else {
-            // OP_MATCH (full[]: only at the end)
-            if[(re.flags & 4) != 0 && sp != n] {
-                return 0 - 1;
-            };
-            return sp;
+    dfa::fill[m.caps, program::NSLOT, 0 - 1];
+    capture::clear[re.tracing, re.prog, n - from];
+    // ^... without MULTILINE matches at the start of the text or not at all
+    mut last = n;
+    if[re.prog.get[0] == program::OP_BOL && (re.flags & MULTILINE) == 0] {
+        set last = 0;
+    };
+    over[st = from to last] {
+        expr e = capture::trace[re.tracing, re.prog, re.cls, re.flags, s, from, st, n, false, m.caps];
+        if[e >= 0] {
+            m.caps.put[0, st];
+            m.caps.put[1, e];
+            return true;
         };
     };
-    return 0 - 1;
+    return false;
+}
+
+// m for the match of s from st to e; false if the pattern does not match there
+func match_span[re: regex, s: str, st: i64, e: i64, m: captures] return[bool] {
+    dfa::fill[m.caps, program::NSLOT, 0 - 1];
+    capture::clear[re.tracing, re.prog, e - st];
+    if[capture::trace[re.tracing, re.prog, re.cls, re.flags, s, st, st, e, true, m.caps] < 0] {
+        return false;
+    };
+    m.caps.put[0, st];
+    m.caps.put[1, e];
+    return true;
 }
 
 // ---- compiling ----------------------------------------------------------
@@ -244,6 +222,8 @@ store parser {
     mut ngrp: i64;
     mut cls:  vector::vector[i64];
     mut bad:  bool;
+    mut big:  bool; // more than MAX_PROG instructions
+    mut rev:  bool; // compile the pattern read backwards (no groups)
 }
 
 func frag_new[] return[vector::vector[i64]] {
@@ -251,15 +231,15 @@ func frag_new[] return[vector::vector[i64]] {
 }
 
 func emit[f: vector::vector[i64], code: i64, x: i64, y: i64] {
-    f.push[code];
-    f.push[x];
-    f.push[y];
+    dfa::add[f, code];
+    dfa::add[f, x];
+    dfa::add[f, y];
 }
 
 // append fragment b's instructions to a, and free b
 func append[a: vector::vector[i64], b: vector::vector[i64]] {
     over[i = 0 until b.count[]] {
-        a.push[b.get[i]];
+        dfa::add[a, b.get[i]];
     };
     b.deinit[];
 }
@@ -301,7 +281,7 @@ func class_escape[p: parser, k: i64, e: i64] return[bool] {
         if[lo == 100] {
             set has = strings::is_digit[b];
         } elif[lo == 119] {
-            set has = is_word[b];
+            set has = program::is_word[c];
         } else {
             set has = c == 32 || (c >= 9 && c <= 13);
         };
@@ -425,47 +405,52 @@ func parse_atom[p: parser] return[vector::vector[i64]] {
             if[g > 9] {
                 set p.bad = true;
             };
-            emit[f, OP_SAVE, 2 * g, 0];
+            if[!p.rev] {
+                emit[f, program::OP_SAVE, 2 * g, 0];
+            };
         };
         append[f, parse_alt[p]];
         if[peek[p] != 41] {
             set p.bad = true;
         };
         set p.at += 1;
-        if[cap] {
-            emit[f, OP_SAVE, 2 * g + 1, 0];
+        if[cap && !p.rev] {
+            emit[f, program::OP_SAVE, 2 * g + 1, 0];
         };
     } elif[c == 91] {
-        emit[f, OP_CLASS, parse_class[p], 0];
+        emit[f, program::OP_CLASS, parse_class[p], 0];
     } elif[c == 46] {
-        emit[f, OP_ANY, 0, 0];
-    } elif[c == 94] {
-        emit[f, OP_BOL, 0, 0];
-    } elif[c == 36] {
-        emit[f, OP_EOL, 0, 0];
+        emit[f, program::OP_ANY, 0, 0];
+    } elif[c == 94 || c == 36] {
+        // read backwards, ^ and $ change places
+        if[(c == 94) != p.rev] {
+            emit[f, program::OP_BOL, 0, 0];
+        } else {
+            emit[f, program::OP_EOL, 0, 0];
+        };
     } elif[c == 92] {
         expr e = peek[p];
         set p.at += 1;
         if[e == 98] {
-            emit[f, OP_WORDB, 0, 0];
+            emit[f, program::OP_WORDB, 0, 0];
         } elif[e == 66] {
-            emit[f, OP_NWORD, 0, 0];
+            emit[f, program::OP_NWORD, 0, 0];
         } else {
             expr k = class_new[p];
             if[class_escape[p, k, e]] {
-                emit[f, OP_CLASS, k, 0];
+                emit[f, program::OP_CLASS, k, 0];
             } elif[e == 120] {
                 expr x = hex_escape[p];
                 if[x < 0] {
                     set p.bad = true;
                 };
-                emit[f, OP_CHAR, x, 0];
+                emit[f, program::OP_CHAR, x, 0];
             } else {
-                emit[f, OP_CHAR, escape_byte[e], 0];
+                emit[f, program::OP_CHAR, escape_byte[e], 0];
             };
         };
     } else {
-        emit[f, OP_CHAR, c, 0];
+        emit[f, program::OP_CHAR, c, 0];
     };
     return f;
 }
@@ -474,35 +459,44 @@ func parse_atom[p: parser] return[vector::vector[i64]] {
 func frag_copy[f: vector::vector[i64]] return[vector::vector[i64]] {
     mut g = frag_new[];
     over[i = 0 until f.count[]] {
-        g.push[f.get[i]];
+        dfa::add[g, f.get[i]];
     };
     return g;
 }
 
-// e? (greedy unless lazy)
-func opt_of[e: vector::vector[i64], lazy: bool] return[vector::vector[i64]] {
+// up to k of e, each one only after the one before: (e(e)?)? (greedy unless
+// lazy). Leaving goes to the end at once, so fewer rounds are tried before
+// more of them (or after, when greedy)
+func up_to[e: vector::vector[i64], k: i64, lazy: bool] return[vector::vector[i64]] {
     mut f  = frag_new[];
-    expr n = ninstr[e];
-    if[lazy] {
-        emit[f, OP_SPLIT, n + 1, 1];
-    } else {
-        emit[f, OP_SPLIT, 1, n + 1];
+    expr n = ninstr[e] + 1;
+    over[i = 0 until k] {
+        if[lazy] {
+            emit[f, program::OP_SPLIT, (k - i) * n, 1];
+        } else {
+            emit[f, program::OP_SPLIT, 1, (k - i) * n];
+        };
+        append[f, frag_copy[e]];
     };
-    append[f, e];
     return f;
 }
 
-// e*
+// e*: the loop enters e again from its end, not through the first split, so a
+// round that matched nothing may stop there ((|a)* matches "" at "a")
 func star_of[e: vector::vector[i64], lazy: bool] return[vector::vector[i64]] {
     mut f  = frag_new[];
     expr n = ninstr[e];
     if[lazy] {
-        emit[f, OP_SPLIT, n + 2, 1];
+        emit[f, program::OP_SPLIT, n + 2, 1];
     } else {
-        emit[f, OP_SPLIT, 1, n + 2];
+        emit[f, program::OP_SPLIT, 1, n + 2];
     };
     append[f, e];
-    emit[f, OP_JMP, 0 - (n + 1), 0];
+    if[lazy] {
+        emit[f, program::OP_SPLIT, 1, 0 - n];
+    } else {
+        emit[f, program::OP_SPLIT, 0 - n, 1];
+    };
     return f;
 }
 
@@ -513,7 +507,9 @@ func parse_num[p: parser] return[i64] {
         if[v < 0] {
             set v = 0;
         };
-        set v = v * 10 + (peek[p] - 48);
+        if[v <= MAX_PROG] {
+            set v = v * 10 + (peek[p] - 48);
+        };
         set p.at += 1;
     };
     return v;
@@ -558,6 +554,11 @@ func parse_repeat[p: parser] return[vector::vector[i64]] {
             set lazy = true;
             set p.at += 1;
         };
+        if[(lo + 1) * (ninstr[e] + 1) > MAX_PROG || (hi + 1) * (ninstr[e] + 1) > MAX_PROG] {
+            set p.bad = true;
+            set p.big = true;
+            return e;
+        };
         // lo copies, then (hi - lo) optional ones, or a star
         mut f = frag_new[];
         over[i = 0 until lo] {
@@ -566,9 +567,7 @@ func parse_repeat[p: parser] return[vector::vector[i64]] {
         if[hi < 0] {
             append[f, star_of[frag_copy[e], lazy]];
         } else {
-            over[i = lo until hi] {
-                append[f, opt_of[frag_copy[e], lazy]];
-            };
+            append[f, up_to[e, hi - lo, lazy]];
         };
         e.deinit[];
         set e = f;
@@ -580,7 +579,13 @@ func parse_repeat[p: parser] return[vector::vector[i64]] {
 func parse_seq[p: parser] return[vector::vector[i64]] {
     mut f = frag_new[];
     limit[peek[p] >= 0 && peek[p] != 124 && peek[p] != 41 && !p.bad] {
-        append[f, parse_repeat[p]];
+        mut e = parse_repeat[p];
+        if[p.rev] {
+            append[e, f];
+            set f = e;
+        } else {
+            append[f, e];
+        };
     };
     return f;
 }
@@ -594,29 +599,63 @@ func parse_alt[p: parser] return[vector::vector[i64]] {
     set p.at += 1;
     expr b = parse_alt[p];
     mut f  = frag_new[];
-    emit[f, OP_SPLIT, 1, ninstr[a] + 2];
+    emit[f, program::OP_SPLIT, 1, ninstr[a] + 2];
     expr nb = ninstr[b];
     append[f, a];
-    emit[f, OP_JMP, nb + 1, 0];
+    emit[f, program::OP_JMP, nb + 1, 0];
     append[f, b];
+    return f;
+}
+
+// the program of the parser's pattern, read backwards if rev
+func assemble[p: parser, rev: bool] return[vector::vector[i64]] {
+    set p.at   = 0;
+    set p.ngrp = 0;
+    set p.rev  = rev;
+    mut f      = parse_alt[p];
+    if[p.at < strings::len[p.pat]] {
+        set p.bad = true;
+    };
+    if[ninstr[f] > MAX_PROG] {
+        set p.bad = true;
+        set p.big = true;
+    };
+    emit[f, program::OP_MATCH, 0, 0];
     return f;
 }
 
 // the program of pattern pat (flags: MULTILINE, DOTALL)
 func compile[pat: str, flags: i64] return[regex!RegexError] {
-    mut p = parser[
-        pat = pat,
-        at = 0,
-        ngrp = 0,
-        cls = vector::vector_new[i64][heap::default_allocator[]],
-        bad = false,
-    ];
-    mut f = parse_alt[p];
-    if[p.bad || p.at < strings::len[pat]] {
+    mut p = parser_of[pat, dfa::words[]];
+    mut f = assemble[p, false];
+    if[p.bad] {
         f.deinit[];
         p.cls.deinit[];
+        if[p.big] {
+            return Err[RegexError.TooComplex];
+        };
         return Err[RegexError.Syntax];
     };
-    emit[f, OP_MATCH, 0, 0];
-    return Ok[regex[prog = f, cls = p.cls, flags = flags, ngrp = p.ngrp, steps = 0]];
+    mut copy = "";
+    match text::join[[pat], ""] {
+        Ok[t] => { set copy = t; },
+        Err[e] => { panic["regex: out of memory"]; },
+    };
+    return Ok[regex[
+        prog = f,
+        cls = p.cls,
+        flags = flags,
+        ngrp = p.ngrp,
+        pat = copy,
+        seen = 0,
+        made = false,
+        back = dfa::words[],
+        ends = dfa::blank[],
+        starts = dfa::blank[],
+        tracing = capture::tracer_new[],
+    ]];
+}
+
+func parser_of[pat: str, cls: vector::vector[i64]] return[parser] {
+    return parser[pat = pat, at = 0, ngrp = 0, cls = cls, bad = false, big = false, rev = false];
 }

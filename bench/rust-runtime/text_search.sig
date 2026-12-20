@@ -2,7 +2,7 @@
  * rustc-perf runtime-benchmarks/text-search: count matches of two regexes
  * over the Sherlock Holmes corpus (data/sherlock.txt.gz, gunzipped by the
  * runner; Rust decompresses it before timing too). Rust uses the regex
- * crate (DFA/Pike VM); this uses std::text::regex (backtracking).
+ * crate (DFA/Pike VM); this uses std::text::regex (lazy DFA).
  *   text_search <sherlock.txt>
  */
 use[std::io];

@@ -69,7 +69,7 @@ module map.
 | `platform`, `io`, `fs`, `net`, `sync`, `time` | Implemented; synchronous Linux hosted APIs and three-target support where applicable |
 | `fmt` | Modular Rust-style brace and Go-style percent formatting; 128-bit integers, f32/f64, named/dynamic arguments, pointer/type/rune verbs, pretty Debug builders, custom callbacks and allocator-backed buffers |
 | `encoding` | JSON, TOML 1.0, YAML 1.2, XML 1.0 (read and write), INI, CSV (read) over one document tree; each passes its conformance suite (`tools/tasks/formats.sigs`, see encoding/README.md) |
-| `text` | `regex` (backtracking); `idna`: UTS #46 ToASCII, Punycode, NFC over generated Unicode 16.0 tables (`idna_tables`, tools/unicode/genidna.sigs), passes IdnaTestV2 |
+| `text` | `regex` (linear time: a lazy DFA, groups and short texts by trial with memory); `idna`: UTS #46 ToASCII, Punycode, NFC over generated Unicode 16.0 tables (`idna_tables`, tools/unicode/genidna.sigs), passes IdnaTestV2 |
 | `process` | `args`, read-only `env`, and child processes: `cmd` (spawn/run/redirects), `proc` (parallel pool), `chain` (pipes) |
 | `io` concurrency | `runtime` interface, `future[T]`, threaded and stackful task runtimes, worker pool, endpoint adapters, cancellation; see async/README.md |
 | `crypto` | Hashes (MD5, SHA-1/2/3, SHAKE, BLAKE2/3), HMAC/KMAC/Poly1305, AES/GCM, ChaCha20-Poly1305, HKDF/PBKDF2/scrypt/Argon2, PHC password strings, salts/nonces/keys, X25519/Ed25519/P-256/P-384 ECDSA+ECDH, RSA PKCS #1 v1.5/PSS verification, X.509 RFC 5280 path validation (policies, name constraints, CRL/OCSP, CT), hex/base64/PEM/DER; see crypto/README.md |

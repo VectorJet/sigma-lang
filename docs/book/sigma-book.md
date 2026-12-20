@@ -12902,7 +12902,8 @@ are not covered.
 
 ### 25.5.18 `std/text` — text processing
 
-`text::regex` is a backtracking regular-expression engine; `text::idna`
+`text::regex` matches regular expressions in time linear in the text (a lazy
+DFA, and trial with memory for groups and short texts); `text::idna`
 implements UTS #46 ToASCII, Punycode and NFC over generated Unicode 16.0
 tables (and passes IdnaTestV2); `text::diff` computes line diffs.
 
