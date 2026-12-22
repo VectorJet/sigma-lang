@@ -994,7 +994,7 @@ mode[functional];
 
 // Zork as a language feature (book 23.21) and the backend tools (Z10)
 @zork explain["S103", why, "A @zork declaration or raise does not have the form the book gives it."];
-@zork explain["S103", fix, "Use one of domain, code, explain, idiom, deprecated or misuse, with its arguments."];
+@zork explain["S103", fix, "Use a known form (domain, code, explain, idiom, noun, frame, schema, deprecated, misuse)."];
 @zork explain["S104", why, "The raise names a code that no @zork code[...] declares, or one code has two titles."];
 @zork explain["S104", fix, "Declare the code once with @zork code[...] in the library that raises it."];
 @zork explain["W042", why, "The function is marked @zork deprecated, so its library wants it replaced."];

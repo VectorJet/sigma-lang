@@ -3,6 +3,7 @@
  * a lint, a language concept, a declaration or a whole file.
  *
  *   sig explain S009                       a diagnostic code's card
+ *   sig explain S009 --about src/a.sig:12  that report of that file, at length
  *   sig explain missing-docs               a lint's card (std::nit)
  *   sig explain provenance                 a concept, from the book
  *   sig explain --concepts                 every concept
@@ -12,6 +13,9 @@
  *   sig explain std::uuid::v7              a std module (or one of its names)
  *   sig explain 'pure func f[x: i64] return[i64]'
  *                                          a declaration written inline
+ *
+ *   sig explain --realise SPEC...          sentence specs through the clause
+ *                                          realiser (zork/nlg/spec; a test hook)
  *
  * --md writes Markdown instead of terminal text; --all keeps a file's
  * private declarations too. --facts FILE is the record stream `sig doc`
@@ -57,13 +61,14 @@ use[vec_new, vec_push from util];
 use[zork_add_source, zork_shown_path from sigma::zork::sources];
 use[zork_error_count from sigma::zork::zork];
 use[zork_explain_card from sigma::zork::render];
+use[zs_paragraph from sigma::zork::nlg::spec];
 use[lex_count, lex_source from sigma::compiler::infrastructure::lexer::scanner];
 use[parse_program from sigma::compiler::infrastructure::parser::program];
 use[cli_argv_at from sigma::compiler::cli::args];
 use[cli_usage from sigma::compiler::cli::help];
 use[sd_cli from sigma::compiler::cli::decl];
 use[program_items from sigma::compiler::features::declarations::ast];
-use[drv_libdir from sigma::compiler::driver::driver];
+use[drv_libdir, drv_run, gget_G_self from sigma::compiler::driver::driver];
 use[harness_run from sigma::compiler::features::build::runner];
 use[
     zd_concept_find,
@@ -78,15 +83,15 @@ use[
 use[
     zx_concepts,
     zx_describe,
-    zx_doc,
     zx_hidden,
     zx_kind_word,
-    zx_module_doc,
     zx_set_store,
     zx_signature,
     zx_visibility,
     from sigma::zork::doc::describe
 ];
+use[zx_doc, zx_module_doc from sigma::zork::doc::comments];
+use[zx_module_summary from sigma::zork::doc::summary];
 
 mut G_all: i64 = 0; // --all: private declarations too
 
@@ -379,42 +384,24 @@ func explain_file[b: i64, path: i64, items: i64] {
             set s = q +% 1;
         };
     };
-    // the summary: how many of each
-    mut nf: i64 = 0;
-    mut ns: i64 = 0;
-    mut no: i64 = 0;
-    mut it: i64 = items;
-    limit[it != 0] {
-        if[shown[it] == 1] {
-            expr w = cstr_addr[zx_kind_word[it]];
-            if[cstr_eq[w, "func"] == 1] {
-                set nf +%= 1;
-            } elif[cstr_eq[w, "store"] == 1] {
-                set ns +%= 1;
-            } else {
-                set no +%= 1;
-            };
-        };
-        set it = node_next[it];
+    // the summary, in prose (zork/doc/describe): the module is named by
+    // its file, without the directory and the .sig
+    expr pp     = cstr_addr[zork_shown_path[path]];
+    mut pn: i64 = cstr_len[cstr_at[pp]];
+    mut ps: i64 = pn;
+    limit[ps > 0 && byte_of[pp +% ps -% 1] != 47][ps -%= 1] {};
+    if[pn -% ps > 4 && range_is[pp +% pn -% 4, 4, ".sig"] == 1] {
+        set pn -%= 4;
     };
-    expr sm = buf_new[96];
-    buf_cstr[sm, "It declares "];
-    count_noun[sm, nf, "function", "functions"];
-    buf_cstr[sm, ", "];
-    count_noun[sm, ns, "store", "stores"];
-    buf_cstr[sm, " and "];
-    count_noun[sm, no, "other declaration", "other declarations"];
-    if[G_all == 0] {
-        buf_cstr[sm, " (private ones not counted)"];
-    };
-    buf_byte[sm, 46];
+    expr sm = buf_new[256];
+    zx_module_summary[sm, items, G_all, pp +% ps, pn -% ps];
     buf_byte[b, 10];
     zd_wrap[b, buf_data[sm], buf_len[sm], 2 -% 2 *% md];
     buf_byte[b, 10];
     if[md == 1] {
         buf_cstr[b, "## Declarations\n\n"];
     };
-    set it = items;
+    mut it: i64 = items;
     limit[it != 0] {
         if[shown[it] == 1] {
             explain_item[b, path, 0, it];
@@ -423,31 +410,6 @@ func explain_file[b: i64, path: i64, items: i64] {
             };
         };
         set it = node_next[it];
-    };
-}
-
-func count_noun[b: i64, n: i64, one_text: cstr, many_text: cstr] {
-    if[n == 0] {
-        buf_cstr[b, "no "];
-        buf_cstr[b, many_text];
-        return;
-    };
-    expr digits = buf_new[16];
-    mut v: i64  = n;
-    limit[v > 0] {
-        buf_byte[digits, 48 +% v % 10];
-        set v = v / 10;
-    };
-    mut d: i64 = buf_len[digits];
-    limit[d > 0] {
-        set d -%= 1;
-        buf_byte[b, byte_of[buf_data[digits] +% d]];
-    };
-    buf_byte[b, 32];
-    if[n == 1] {
-        buf_cstr[b, one_text];
-    } else {
-        buf_cstr[b, many_text];
     };
 }
 
@@ -768,11 +730,59 @@ func explain_code[what: i64] return[i64] {
     return 0 -% 1;
 }
 
+/*
+ * sig explain [CODE] --about FILE:LINE: the file is checked by a compile of
+ * its own, which prints only the report at that line (zork/related), as a
+ * paragraph with its context and the other reports of the same name.
+ */
+func explain_about[code: i64, at: i64] return[i64] {
+    expr n     = cstr_len[cstr_at[at]];
+    mut c: i64 = n;
+    limit[c > 0 && byte_of[at +% c -% 1] >= '0' as i64 && byte_of[at +% c -% 1] <= '9' as i64][c -%= 1] {};
+    if[c < 2 || c == n || byte_of[at +% c -% 1] != ':' as i64] {
+        err_cstr["sig explain: --about takes FILE:LINE, not "];
+        err_cstr[cstr_at[at]];
+        err_cstr["\n"];
+        return 2;
+    };
+    expr path = cstr_at[cstr_copy[at, c -% 1]];
+    if[path_exists[cstr_addr[path]] == 0] {
+        err_cstr["sig explain: cannot read "];
+        err_cstr[path];
+        err_cstr["\n"];
+        return 2;
+    };
+    expr o = buf_new[128];
+    buf_cstr[o, "zork-about="];
+    buf_mem[o, at +% c, n -% c];
+    buf_byte[o, 58];
+    if[code != 0] {
+        buf_cstr[o, cstr_at[code]];
+    };
+    buf_byte[o, 58];
+    buf_cstr[o, path];
+    buf_byte[o, 0];
+    expr av = vec_new[];
+    vec_push[av, gget_G_self[]];
+    vec_push[av, path];
+    vec_push[av, "-S"];
+    vec_push[av, "-o"];
+    vec_push[av, "/dev/null"];
+    vec_push[av, "-Z"];
+    vec_push[av, "zork-prose"];
+    vec_push[av, "-Z"];
+    vec_push[av, "zork-max-errors=0"];
+    vec_push[av, "-Z"];
+    vec_push[av, cstr_at[buf_data[o]]];
+    return drv_run[av, cstr_at[0], 0];
+}
+
 // sig explain [--md] [--all] WHAT | --concepts | --facts FILE...
 export func explain_cli[argc: i64, argv: i64] return[i64] {
     mut what: i64  = 0;
     mut facts: i64 = 0;
     mut bad: i64   = 0;
+    mut about: i64 = 0;
     mut i: i64     = 2;
     limit[i < argc][i +%= 1] {
         expr a = cstr_addr[cli_argv_at[argv, i]];
@@ -780,8 +790,26 @@ export func explain_cli[argc: i64, argv: i64] return[i64] {
             zd_set_md[1];
         } elif[cstr_eq[a, "--all"] == 1] {
             set G_all = 1;
+        } elif[cstr_eq[a, "--about"] == 1] {
+            set i +%= 1;
+            if[i >= argc] {
+                return cli_usage["explain", 2];
+            };
+            set about = cstr_addr[cli_argv_at[argv, i]];
         } elif[cstr_eq[a, "--facts"] == 1] {
             set facts = 1;
+        } elif[cstr_eq[a, "--realise"] == 1] {
+            // each later argument is a sentence spec (zork/nlg/spec), one
+            // realised sentence per line: a test hook for the paragraph engine
+            expr b     = buf_new[1024];
+            mut j: i64 = i +% 1;
+            limit[j < argc][j +%= 1] {
+                expr sp = cstr_addr[cli_argv_at[argv, j]];
+                zs_paragraph[b, sp, cstr_len[cstr_at[sp]]];
+                buf_byte[b, 10];
+            };
+            out[b];
+            return 0;
         } elif[cstr_eq[a, "--concepts"] == 1] {
             expr b = buf_new[4096];
             buf_cstr[b, "Concepts (sig explain NAME):\n"];
@@ -804,6 +832,9 @@ export func explain_cli[argc: i64, argv: i64] return[i64] {
             buf_byte[b, 0];
             set what = buf_data[b];
         };
+    };
+    if[about != 0] {
+        return explain_about[what, about];
     };
     if[what == 0] {
         return cli_usage["explain", 2];

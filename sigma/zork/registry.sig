@@ -37,13 +37,23 @@ use[
     range_is,
     from rt
 ];
-use[zork_cat_add, zork_idm_add, zork_lex_add, zork_lex_set, zork_noun_add, zork_tpl_add from sigma::zork::tables];
+use[
+    zork_cat_add,
+    zork_idm_add,
+    zork_lex_add,
+    zork_lex_set,
+    zork_noun_add,
+    zork_schema_add,
+    zork_tpl_add,
+    from sigma::zork::tables
+];
 
 const CATALOG: str = @embedFile["sigma/lib/std/zork/catalog.sig"];
 const LEXICON: str = @embedFile["sigma/zork/registry/lexicon.reg"];
 const EXPLAIN: str = @embedFile["sigma/lib/std/zork/explain.sig"];
 const IDIOMS: str  = @embedFile["sigma/lib/std/zork/idioms.sig"];
 const NOUNS: str   = @embedFile["sigma/lib/std/zork/nouns.sig"];
+const SCHEMAS: str = @embedFile["sigma/lib/std/zork/schemas.sig"];
 
 // what a registry line is read as
 const REG_LEXICON: i64 = 2;
@@ -84,6 +94,7 @@ export func zork_registry_load[] {
         zr_read[bitcast[EXPLAIN.data, i64], EXPLAIN.len as i64, REG_SIG];
         zr_read[bitcast[IDIOMS.data, i64], IDIOMS.len as i64, REG_SIG];
         zr_read[bitcast[NOUNS.data, i64], NOUNS.len as i64, REG_SIG];
+        zr_read[bitcast[SCHEMAS.data, i64], SCHEMAS.len as i64, REG_SIG];
     };
 }
 
@@ -226,7 +237,7 @@ export func zr_lexicon_line[] {
 
 // ── std::zork source: @zork FORM[ARG, ...]; ─────────────────────────────
 
-const ZR_MAXARGS: i64 = 6;
+const ZR_MAXARGS: i64 = 16;
 mut G_args: i64       = 0; // the current declaration's arguments (C strings)
 mut G_nargs: i64      = 0;
 
@@ -335,6 +346,8 @@ export func zr_sig_line[] {
                 set plural = 1;
             };
             zork_noun_add[zr_arg[0], zr_arg[1], gloss, plural];
+        } elif[cstr_eq[form, "schema"] == 1 && G_nargs >= 2] {
+            zork_schema_add[zr_arg[0], G_args +% 8, G_nargs -% 1];
         } elif[cstr_eq[form, "idiom"] == 1 && G_nargs >= 3] {
             zork_idm_add[zr_arg[0], zr_arg[1], zr_arg[2]];
         };

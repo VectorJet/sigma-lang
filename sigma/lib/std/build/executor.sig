@@ -33,6 +33,7 @@ use[std::alloc::heap];
 use[std::fs::stat];
 use[std::time::clock];
 use[std::process::progress];
+use[std::build::summary];
 
 // ---- text ------------------------------------------------------------------------------
 
@@ -337,6 +338,7 @@ mut G_skind = vector_new[vector[str]][heap::default_allocator[]];
 mut G_tstate = vector_new[i64][heap::default_allocator[]];
 mut G_tpid   = vector_new[i64][heap::default_allocator[]];
 mut G_tran   = vector_new[i64][heap::default_allocator[]];
+mut G_tfresh = vector_new[i64][heap::default_allocator[]]; // 1: it was up to date
 // step state (the same codes), its pid and its key
 mut G_sstate = vector_new[i64][heap::default_allocator[]];
 mut G_spid   = vector_new[i64][heap::default_allocator[]];
@@ -353,6 +355,12 @@ mut G_nadm: i64 = 0;
 mut G_jobs: i64  = 1;
 mut G_cjobs: i64 = 0;
 mut G_force: i64 = 0;
+mut G_say: i64   = 0; // -v: a closing paragraph (std::build::summary)
+
+// when each target's first child started (ms, 0: none), and the slowest target
+mut G_tstart       = vector_new[i64][heap::default_allocator[]];
+mut G_slow: str    = "";
+mut G_slow_ms: i64 = 0;
 
 func tf[ti: i64, k: i64] return[str] {
     return G_tf.get[ti].get[k];
@@ -427,6 +435,56 @@ func pg_end[fail: i64] {
         pg_clock[],
         ")",
     ]]];
+}
+
+func clock_start[ti: i64] {
+    if[G_tstart.get[ti] == 0] {
+        G_tstart.put[ti, script::millis[]];
+    };
+}
+
+func clock_stop[ti: i64] {
+    expr ms = script::millis[] - G_tstart.get[ti];
+    if[ms > G_slow_ms] {
+        set G_slow_ms = ms;
+        set G_slow    = tf[ti, 1];
+    };
+}
+
+// did a step of target ti fail?
+func step_failed[ti: i64] return[bool] {
+    mut j: i64 = 0;
+    limit[j < (G_tsteps.get[ti].count[] as i64)][j += 1] {
+        if[G_sstate.get[G_tsteps.get[ti].get[j]] == 3] {
+            return true;
+        };
+    };
+    return false;
+}
+
+// -v: what the build did, under the receipt
+func pg_summary[] {
+    mut built      = vector_new[str][heap::default_allocator[]];
+    mut failed     = vector_new[str][heap::default_allocator[]];
+    mut fresh: i64 = 0;
+    mut left: i64  = 0;
+    mut i: i64     = 0;
+    limit[i < (G_tf.count[] as i64)][i += 1] {
+        if[tf[i, 3] != "1"] {
+            continue;
+        };
+        expr st = G_tstate.get[i];
+        if[st == 3 || step_failed[i]] {
+            failed.push[tf[i, 1]];
+        } elif[G_tfresh.get[i] == 1] {
+            set fresh += 1;
+        } elif[st == 2] {
+            built.push[tf[i, 1]];
+        } else {
+            set left += 1;
+        };
+    };
+    summary::show[summary::targets[built, fresh, failed, left, G_slow, G_slow_ms]];
 }
 
 // ---- children ------------------------------------------------------------------------------
@@ -542,6 +600,7 @@ func reap[] return[i64] {
                 G_running.swap_remove[i];
                 set done = true;
                 progress::stop[tf[ti, 1]];
+                clock_stop[ti];
                 set fail = target_done[ti, st];
                 pg_note["", 1];
             } else {
@@ -556,6 +615,7 @@ func reap[] return[i64] {
                 G_srunning.swap_remove[i];
                 set done = true;
                 progress::stop[sf[si, 2]];
+                clock_stop[target_of[sf[si, 2]]];
                 set fail = step_done[si, st];
                 pg_note["", 1];
             } else {
@@ -804,6 +864,7 @@ func start_target[ti: i64] return[i64] {
         set up = chk.get[1] == "1";
     };
     if[up] {
+        G_tfresh.put[ti, 1];
         pg_say[name, cat[["  ", name, ": up to date\n"]], 1];
         return 0;
     };
@@ -818,6 +879,7 @@ func start_target[ti: i64] return[i64] {
         if[ik != ""] {
             put[kp, ik];
         };
+        G_tstate.put[ti, 2];
         pg_note[name, 1];
         return 0;
     };
@@ -835,6 +897,7 @@ func start_target[ti: i64] return[i64] {
     G_tpid.put[ti, pid];
     G_tstate.put[ti, 1];
     G_running.push[ti];
+    clock_start[ti];
     progress::start[name];
     pg_note[name, 0];
     return fail;
@@ -971,6 +1034,7 @@ func start_step[si: i64] return[i64] {
     expr ti = target_of[tname];
     G_tran.put[ti, G_tran.get[ti] + 1];
     G_srunning.push[si];
+    clock_start[ti];
     return 0;
 }
 
@@ -1020,7 +1084,9 @@ func steps_run[cts: vector[i64]] return[i64] {
         if[ok] {
             put[tf[ti, 8], sha_hex[kb]];
             put[tf[ti, 9], "command"];
+            G_tstate.put[ti, 2];
             if[G_tran.get[ti] == 0] {
+                G_tfresh.put[ti, 1];
                 pg_say[tf[ti, 1], cat[["  ", tf[ti, 1], ": up to date\n"]], 0];
             };
         } else {
@@ -1048,6 +1114,8 @@ func run[] return[i64] {
             set G_cjobs = num[args::get[i + 1]];
         } elif[a == "--force"] {
             set G_force = num[args::get[i + 1]];
+        } elif[a == "--summary"] {
+            set G_say = num[args::get[i + 1]];
         } elif[a == "--bname"] {
             set G_bname = cat[[args::get[i + 1]]];
         };
@@ -1074,6 +1142,8 @@ func run[] return[i64] {
             G_tstate.push[0];
             G_tpid.push[0];
             G_tran.push[0];
+            G_tfresh.push[0];
+            G_tstart.push[0];
             G_tsteps.push[vector_new[i64][heap::default_allocator[]]];
         } elif[f.get[0] == "S"] {
             parse_step[f];
@@ -1137,6 +1207,9 @@ func run[] return[i64] {
         };
     };
     pg_end[fail];
+    if[G_say == 1] {
+        pg_summary[];
+    };
     memo_save[];
     ask["summary", G_counts, "", "", ""];
     return fail;

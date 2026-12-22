@@ -11042,6 +11042,42 @@ Phase banners are `[Zork][Parse]`, `[Zork][Semantic]`, `[Zork][Codegen]`,
 `[Zork][Lexer]`, `[Zork][Driver]`, `[Zork][Runtime]`, `[Zork][Link]`
 (the linker, `sigld`), and `[Zork][Warning]`.
 
+### 23.12.1 Explanations as a paragraph
+
+The labelled rows are the default, since each can be read and copied on its
+own. `-Z zork-prose`, or `prose = true` in the `[zork]` table of `SIGMA.toml`,
+prints the same sentences (`why`, `fix` and `see`) as one paragraph under the
+snippet; the other rows follow it. What a `because` row says is part of the
+paragraph: "its first value is a signed 64-bit integer, the type 'buf' got at
+line 8." `-Z zork-prose=off` overrides the project's setting.
+
+```
+[Zork][Semantic] error[S009]: Cannot mutate an immutable binding
+ --> main.sig:3:9
+   |
+ 3 |     set x = 3;
+   |         ^ 'x' is not declared mut
+   |
+   'x' is a signed 64-bit integer, was declared without mut at line 2, and
+   cannot change. Declare it with mut where it is declared, if it needs to
+   change.
+   = book: 8.6
+```
+
+A name becomes "it" in the next sentence only when the sentence before named
+nothing else. The order of the sentences is the `diag` schema (Section
+23.21.1).
+
+With prose on, the closing summary box also says which names several errors of
+the run share: "Four of the errors name 'buf' (lines 7, 8, 9 and 10). Start
+with line 7: the others may follow from it." In a `sigc build` the targets'
+own boxes are merged into one, which carries the counts only.
+
+`sigc explain CODE --about FILE:LINE` checks the file and explains the one
+report at that line: where it is, the paragraph, and the other reports of the
+same name. The code may be left out. The exit status is 1 when nothing (or not
+that code) is reported there, and the message lists what is.
+
 ## 23.13 Word lexicon
 
 The lexicon is a sorted list of word stems used in diagnostics. It is
@@ -11295,6 +11331,7 @@ still gets a sentence from its name and parameter:
 | `idiom` | pattern, why, fix | Another language's spelling and Sigma's (Section 23.14) |
 | `noun` | type, noun, gloss (`""` for none), optional `plural` | What Zork calls the type in a sentence. The type is spelled as messages spell it; the most specific entry wins: the whole type (`mut slice[u8]`), its head (`mut slice`), then a path's last segment (`Map`) |
 | `frame` | verb phrase, then `param = role` for any parameters | The next function's verb and its parameters' roles, for argument errors; a verb with `{param}` slots is also a phrase `@decl` reads (Section 23.22.3) |
+| `schema` | name, then its parts (`identity params+ contracts?`) | The order of a paragraph's messages: `x+` gathers every message tagged `x` into one sentence, `x` or `x?` takes the first; see Section 23.21.6 |
 | `deprecated` | message, book section | A call to the next function is warning W042, with the message as its fix |
 | `misuse` | case, why, fix, try, book section | Advice for a known misuse of the next function (`std::io` uses it for `io::scan`) |
 
@@ -11434,6 +11471,56 @@ one grammar (`explain(declare(e)) == e` is tested for every case). It also
 reads the shorter forms in the table, and its errors say where the words
 stopped: `sigc decl declare 'x as pointr to bool'` is "did you mean
 'pointer'? (at 'pointr')".
+
+### 23.21.6 Paragraphs: `std::zork::prose`
+
+The engine that writes Zork's paragraphs (`sig explain`, `sig doc`) is a
+library too. A program builds clauses as structure and gets English back:
+
+```sigma
+use[std::io];
+use[std::zork::prose];
+
+func main[] {
+    mut p     = prose::paragraph[];
+    expr fill = p.entity["fill", "function", prose::IT];
+    expr a    = p.clause[p.intro[fill], "take"];
+    p.object[a, p.ident["n"]];
+    expr b = p.clause[p.mention[fill], "take"];
+    p.object[b, p.ident["out"]];
+    expr c = p.clause[p.mention[fill], "take"];
+    p.object[c, p.ident["r"]];
+    expr d = p.clause[p.mention[fill], "return"];
+    p.object[d, p.a["count"]];
+    p.write[p.join[[p.leaf[a], p.leaf[b], p.leaf[c], p.leaf[d]]]];
+    expr e = p.clause[p.mention[fill], "require"];
+    p.complement[e, "that n is positive and at most 10"];
+    expr f = p.clause[p.mention[fill], "ensure"];
+    p.complement[f, "that the result is between 0 and n"];
+    p.write[p.join[[p.leaf[e], p.leaf[f]]]];
+    io::print[p.text[], "\n"];
+    p.deinit[];
+}
+```
+
+```
+The function fill takes n, out and r and returns a count. It requires that n
+is positive and at most 10, and it ensures that the result is between 0 and n.
+```
+
+There are three layers:
+
+| Layer | Ops | Does |
+|---|---|---|
+| Clauses | `clause`, `object`, `indirect`, `complement`, `adverb`, `pp`, `modal`, `tense`, `negate`, `passive`, `perfect`, `progressive`, `imperative`; noun phrases `name`, `ident`, `a`, `the`, `pronoun`, `list`, `include`, `plural`, `poss` | Agreement, auxiliaries ("cannot be used"), do-support ("does not take"), pronoun case, "a" or "an" by sound ("an hour", "a unit", "an SSA value"), lists without the serial comma |
+| Discourse | `entity`, `mention`, `intro`, `topic_is` | A mention is a name or a pronoun: a pronoun only when the entity is in focus and no other entity of the same gender competes ("Ada greeted Eve. She liked Eve.") |
+| Plans | `leaf`, `words`, `join`, `seq`, `so`, `because`, `but`, `when`, `elab`, `although`, `para`, `append`, `tag`, `schema`, `order` | Relations between clauses ("x was declared without mut, so it cannot change"), one subject for neighbours that share it, one verb for objects that share it ("takes n, out and r") |
+
+`p.schema[name, parts]` and `p.order[name, node]` put tagged messages in
+the order an `@zork schema` gives (Section 23.21.1). `p.write` appends a
+plan as finished sentences, `p.text[]` returns the text and `p.wrapped[w]`
+returns it broken into lines. Text given to a paragraph is borrowed, so
+it must outlive the paragraph.
 
 ## 23.22 `@decl`: declarations in English
 
@@ -11682,6 +11769,7 @@ these tables and keys:
 | `[nit]`, `[nit.config]` | Lint levels and lint settings written inline; applied after the rules files |
 | `[fmt] rules` | The fmt rules file, or an array of them; default `fmt.rules` beside it when present (Section 27.12) |
 | `[fmt.config] ignore` | Paths the formatter skips, written inline; applied after the rules files |
+| `[zork] prose` | `true` prints a diagnostic's explanation as a paragraph (Section 23.12.1) |
 
 Other tables are allowed and ignored, so a project can record its own
 metadata, for example:
@@ -11928,6 +12016,10 @@ section in each linked binary.
 targets run in parallel up to `-j` (by default, the number of CPUs). A
 failed target is D048, after its own diagnostics; targets at later levels
 are not started.
+
+`sigc build -v` ends with a paragraph on what the build did: "sigc and sigil
+were built, and the other 86 targets were up to date. The slowest was sigc at
+28.0 s.", or after a failure "tool failed, so 2 targets were not built."
 
 ## 24.6 Actions and programmability
 
@@ -13541,7 +13633,7 @@ tracer, are described in Appendix D.2.
 | `sigc --parse FILE` | Parses without semantic analysis (a syntax check) |
 | `sigc -S FILE -o OUT` | Stops after emitting sigIL (Chapter 29) |
 | `--keep` | Keeps the intermediate files of a compile |
-| `-v` | Reports module cache hits and misses |
+| `-v` | Reports module cache hits and misses; for `sigc build` and `sigc test`, a closing summary (Sections 24.5, 27.11.7) |
 | `-Z report-checks` | Reports the runtime checks the compiler could not remove, and each `#[unchecked]` function (W037) |
 
 Example:
@@ -13935,6 +14027,20 @@ func main[] return[i64] {
 A runner is built and run like any program
 (`sigc tests/harness/fmt.sig -o fmt && ./fmt -j 8`); `tests/harness/fmt.sig`
 is the formatter's own suite; `tests/harness/` holds the others (`nit.sig`, `cli.sig`), which the Makefile runs with its `HARNESS` macro.
+
+With `-v`, `finish[]` adds a paragraph under the summary line: what passed and
+failed, where the failures are, the slowest case, and how many results a cache
+had (a case calls `test::from_cache[]` when it found its result there):
+
+```
+✗ test ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰ 412/415 passed · 3 failed (0:41)
+  412 tests passed, and 3 failed. The failures were a.sig, b.sig and c.sig in
+  tests/names. The slowest was tests/names/a.sig at 1.8 s. 290 results came
+  from the cache.
+```
+
+`std::build::summary` writes it (`tests[...]`, `targets[...]`, `show[...]`), so
+a tool of the project's own can say the same.
 
 ### 27.11.8 The project's test program (`tests.sig`, `TESTS.toml`)
 
@@ -14382,6 +14488,7 @@ same lexicon, morphology and sentence rules that write a diagnostic's
 
 ```
 sigc explain S009                   a diagnostic code's card
+sigc explain S009 --about a.sig:12  that report of that file, at length
 sigc explain missing-docs           a lint's card
 sigc explain provenance             a language concept, as this book states it
 sigc explain --concepts             every concept

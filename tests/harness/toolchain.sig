@@ -297,6 +297,23 @@ func explain[a: slice[str]] return[own harness::Run] {
     return harness::run[c];
 }
 
+func realise_case[n: str] {
+    // sentence specs: the paragraph engine's clause realiser (zork/nlg)
+    expr ls = harness::lines[harness::read["tests/diag/realise/cases.tsv"]];
+    over[i = 0 until ls.count[]] {
+        expr l = ls.get[i];
+        if[l.len == 0 || l[0] == 35 as u8] {
+            continue;
+        };
+        expr t1   = strings::find_byte[l, 9 as u8];
+        expr inp  = l[0 until t1] as str;
+        expr want = l[t1 + 1 until l.len as i64] as str;
+        expr r    = explain[["--realise", inp]];
+        test::check[r.code == 0, harness::cat[["realise exited ", harness::itoa[r.code], ": ", inp]]];
+        harness::eq_text[harness::cat[["realise '", inp, "'"]], joined[r], want];
+    };
+}
+
 func explain_case[n: str] {
     // inline declarations: Zork's English (cases.tsv)
     expr ls = harness::lines[harness::read["tests/diag/explain/cases.tsv"]];
@@ -342,6 +359,76 @@ func explain_case[n: str] {
     // codes still explain as before
     has[both[explain[["S009"]]], "[Zork][Explain] S009", "code"];
     test::eq[explain[[]].code, 2];
+}
+
+// a report's explanation as a paragraph (-Z zork-prose), the names the errors
+// share in the closing box, and one report at length (sig explain --about)
+func prose_case[n: str] {
+    expr t  = harness::tmpdir[];
+    expr f  = "tests/diag/prose/shared.sig";
+    expr o  = p[t, "out.sigil"];
+    mut c   = harness::env_cmd[["LC_ALL=C"]]; // the box in ASCII
+    c.arg[G_sigc];
+    c.args_from[["-S", "-Z", "zork-prose", f, "-o", o]];
+    expr r = harness::run[c];
+    test::eq[r.code, 1];
+    harness::eq_text["-Z zork-prose", both[r], harness::read["tests/diag/prose/shared.expected"]];
+    // the rows are the default
+    expr rows = both[sigc[["-S", f, "-o", o], ""]];
+    has[rows, "= why:", "rows by default"];
+    has[rows, "= because: buf is i64 because of line 8", "the because row by default"];
+    lacks[rows, "Start with line", "no shared names by default"];
+    // [zork] prose = true, and the command line over it
+    harness::write[p[t, "SIGMA.toml"], "[zork]\nprose = true\n"];
+    harness::write[p[t, "a.sig"], harness::read[f]];
+    has[both[sigc[["-S", p[t, "a.sig"], "-o", o], ""]], "Start with line 9", "[zork] prose"];
+    has[both[sigc[["-S", "-Z", "zork-prose=off", p[t, "a.sig"], "-o", o], ""]], "= why:", "zork-prose=off"];
+    harness::write[p[t, "SIGMA.toml"], "[zork]\nprose = 3\n"];
+    has[both[sigc[["-S", p[t, "a.sig"], "-o", o], ""]], "zork.prose must be true or false", "D047"];
+
+    expr at = explain[["S009", "--about", "tests/diag/prose/shared.sig:10"]];
+    test::eq[at.code, 0];
+    harness::eq_text["--about", both[at], harness::read["tests/diag/prose/about.expected"]];
+    // the other ways to say where a report is; what the because row says is
+    // in the paragraph
+    expr arg = both[explain[["S007", "--about", "tests/diag/provenance/because_wrap.sig:10"]]];
+    has[arg, "This is an argument of the call to 'takes_i64' in the function 'main'.", "where: an argument"];
+    has[arg, "got its type at line 9.", "because, as a sentence"];
+    lacks[arg, "= because:", "no because row"];
+    has[both[explain[["S005", "--about", "tests/diag/prose/shared.sig:11"]]], "This is in the initializer of 'y'", "where: an initializer"];
+    // the code may be left out
+    has[both[explain[["--about", "tests/diag/prose/shared.sig:11"]]], "error[S005]", "--about without a code"];
+    expr no = explain[["S009", "--about", "tests/diag/prose/shared.sig:3"]];
+    test::eq[no.code, 1];
+    has[both[no], "no S009 is reported at tests/diag/prose/shared.sig:3 (the check reports S009 at lines 9, 10 and 12, and S005 at line 11)", "--about elsewhere"];
+    test::eq[explain[["S009", "--about", "tests/diag/prose/shared.sig"]].code, 2];
+    test::eq[explain[["S009", "--about", "tests/diag/prose/none.sig:3"]].code, 2];
+}
+
+// sigc test -v / sigc build -v end with a paragraph (std::build::summary)
+func summary_case[n: str] {
+    expr t = harness::tmpdir[];
+    harness::mkdirs[p[t, "f"]];
+    harness::write[p[t, "f/ok.sig"], "func main[] return[i64] { return 0; }\n"];
+    harness::write[p[t, "f/bad.sig"], "// targets: host\n// expect-exit: 3\nfunc main[] return[i64] { return 0; }\n"];
+    expr tr = both[tool[G_sigc, ["run", "tests/harness/fixtures.sig", "--sigc", G_sigc, p[t, "f"], "--no-cache", "-v"], ""]];
+    has[tr, "tests passed, and one failed. The failure was bad.sig@", "test -v"];
+    lacks[both[tool[G_sigc, ["run", "tests/harness/fixtures.sig", "--sigc", G_sigc, p[t, "f"], "--no-cache"], ""]], "The failure was", "test without -v"];
+
+    harness::mkdirs[p[t, "b"]];
+    harness::write[p[t, "b/SIGMA.toml"], "[sigma]\n"];
+    harness::write[p[t, "b/a.sig"], "func main[] return[i64] { return 0; }\n"];
+    harness::write[p[t, "b/b.sig"], "func main[] return[i64] { return 0; }\n"];
+    harness::write[
+        p[t, "b/build.sig"],
+        "use[std::build::plan];\nfunc main[] {\n    expr a = plan::target[\"one\"];\n    a.source[\"a.sig\"];\n    expr b = plan::target[\"two\"];\n    b.source[\"b.sig\"];\n    b.depends[a];\n    plan::emit[];\n}\n",
+    ];
+    expr bd = p[t, "b"];
+    has[both[sigc[["build", "-v"], bd]], "one and two were built.", "build -v, cold"];
+    has[both[sigc[["build", "-v"], bd]], "All 2 targets were up to date.", "build -v, warm"];
+    lacks[both[sigc[["build"], bd]], "up to date.", "build without -v"];
+    harness::write[p[t, "b/a.sig"], "func main[] return[i64] { return x; }\n"];
+    has[both[sigc[["build", "-v"], bd]], "one failed, so one target was not built.", "build -v, failing"];
 }
 
 func doc_case[n: str] {
@@ -552,6 +639,9 @@ func main[] return[i64] {
     harness::case["zork library hint", hint_case];
     harness::case["sigdecl", decl_case];
     harness::case["explain", explain_case];
+    harness::case["realise", realise_case];
+    harness::case["prose", prose_case];
+    harness::case["summary", summary_case];
     harness::case["doc", doc_case];
     harness::case["sigil E035", e035_case];
     harness::case["sigil srcpos", srcpos_case];

@@ -111,6 +111,7 @@ use[
     opt_flag,
     path_abs,
     path_dir,
+    toml_flag,
     toml_get,
     toml_sid,
     toml_str,
@@ -119,6 +120,7 @@ use[
     from sigma::compiler::driver::toml
 ];
 use[host_target from sigma::compiler::core::hooks];
+use[zork_prose_default from sigma::zork::prose];
 use[
     cat2,
     cat3,
@@ -914,6 +916,8 @@ export func drv_link_dir[dir: i64] {
 // SIGMA.toml's target and optimization level, unless given (book 24.12)
 export func drv_config[path: i64] {
     @unsafe {
+        // [zork] prose = true: explanations as paragraphs (book 23.12.1)
+        zork_prose_default[toml_flag[module_toml[path], "zork.prose"]];
         if[G_have_t == 0] {
             // no -t: the machine this compiler runs on, so `sigc x.sig` emits a
             // binary for the host rather than x86-64 run under emulation

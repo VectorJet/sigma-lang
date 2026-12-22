@@ -36,7 +36,7 @@ mut comp = text::builder_new[heap::default_allocator[]];
 comp.append["sigma/compiler/core\nsigma/compiler/cli\nsigma/compiler/features\nsigma/compiler/meta\nsigma/compiler/driver\n"]?;
 comp.append["sigma/compiler/infrastructure/context\nsigma/compiler/infrastructure/parser\nsigma/compiler/infrastructure/sema\n"]?;
 comp.append["sigma/compiler/infrastructure/sigil\nsigma/compiler/infrastructure/types\nsigma/compiler/infrastructure/iface.sig\n"]?;
-comp.append["sigma/zork/sigdecl\nsigma/zork/doc\nsigma/lib/std/nit\nsigma/lib/std/fmt\n"]?;
+comp.append["sigma/zork/sigdecl\nsigma/zork/doc\nsigma/zork/nlg\nsigma/lib/std/nit\nsigma/lib/std/fmt\n"]?;
 expr c1 = task::sig_paths["sigma/compiler/infrastructure/lexer/*.sig", "sigma/compiler/infrastructure/lexer/unicode.sig"]?;
 comp.append[c1[..]]?;
 expr cl = comp.to_owned[]?;

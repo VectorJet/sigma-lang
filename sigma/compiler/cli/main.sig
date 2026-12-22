@@ -115,6 +115,8 @@ use[use_graph_only, use_mod_path from sigma::compiler::features::use::resolve];
 use[lz_test_build from sigma::compiler::features::use::resolve];
 use[zork_reason, zork_ref, zork_what from sigma::zork::context];
 use[zork_set_tone from sigma::zork::tone];
+use[zork_set_prose from sigma::zork::prose];
+use[zh_about_found, zh_about_on, zh_about_set from sigma::zork::related];
 use[zork_explain_card from sigma::zork::render];
 use[explain_cli from sigma::compiler::cli::explain];
 use[
@@ -595,6 +597,16 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
                         err_cstr[cstr_at[zo +% 10]];
                         err_cstr["\n"];
                         return 2;
+                    };
+                } elif[cstr_eq[zo, "zork-prose"] == 1 || cstr_eq[zo, "zork-prose=on"] == 1] {
+                    // a report's explanation as a paragraph (book 23.12.1)
+                    zork_set_prose[1];
+                } elif[cstr_eq[zo, "zork-prose=off"] == 1] {
+                    zork_set_prose[0];
+                } elif[starts_with[zo, "zork-about="] == 1] {
+                    // sig explain --about (cli/explain): one report only
+                    if[zh_about_set[zo +% 11] == 0] {
+                        return usage[];
                     };
                 } elif[starts_with[zo, "zork-format="] == 1] {
                     if[cstr_eq[zo +% 12, "json"] == 1] {
@@ -1750,5 +1762,9 @@ export func fe_run[argc: i64, argv: i64] return[i64] {
     };
     // held diagnostics (zork/zork) go out before the process does
     zork_finish[];
+    if[zh_about_on[] == 1] {
+        // sig explain --about: 0 when the report was there
+        return 1 -% zh_about_found[];
+    };
     return rc;
 }

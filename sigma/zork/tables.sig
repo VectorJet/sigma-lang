@@ -541,3 +541,81 @@ export func zork_label[code: i64] return[i64] {
     };
     return 0;
 }
+
+// ── schemas ─────────────────────────────────────────────────────────────
+
+/*
+ * @zork schema[NAME, PART, ...]: the order of a paragraph's messages
+ * (zork/nlg/plan zp_schema_apply). One record per schema:
+ * [name, count, part 0, part 1, ...], C strings. A schema with a name
+ * already known replaces it.
+ */
+const SCH_MAX: i64       = 64;
+const SCH_MAX_PARTS: i64 = 32;
+
+mut G_sch: i64  = 0;
+mut G_nsch: i64 = 0;
+
+func zt_word[a: i64, i: i64] return[i64] {
+    @unsafe {
+        return deref[bitcast[a +% i *% 8, rawptr], i64];
+    };
+}
+
+func zt_word_put[a: i64, i: i64, v: i64] {
+    @unsafe {
+        set deref[bitcast[a +% i *% 8, rawptr], i64] = v;
+    };
+}
+
+// register schema name with count parts (an array of C strings, copied)
+export func zork_schema_add[name: i64, parts: i64, count: i64] {
+    zt_need[];
+    if[G_sch == 0] {
+        set G_sch = fe_alloc[SCH_MAX *% 8];
+    };
+    mut c: i64 = count;
+    if[c > SCH_MAX_PARTS] {
+        set c = SCH_MAX_PARTS;
+    };
+    expr r = fe_alloc[(c +% 2) *% 8];
+    zt_word_put[r, 0, name];
+    zt_word_put[r, 1, c];
+    mut i: i64 = 0;
+    limit[i < c][i +%= 1] {
+        zt_word_put[r, i +% 2, zt_word[parts, i]];
+    };
+    mut j: i64 = 0;
+    limit[j < G_nsch][j +%= 1] {
+        if[cstr_eq[zt_word[zt_word[G_sch, j], 0], cstr_at[name]] == 1] {
+            zt_word_put[G_sch, j, r];
+            return;
+        };
+    };
+    zt_full[G_nsch, SCH_MAX, "schema"];
+    zt_word_put[G_sch, G_nsch, r];
+    set G_nsch += 1;
+}
+
+// the schema named by the n bytes at p, or 0: the record above
+export func zork_schema_find[p: i64, n: i64] return[i64] {
+    zt_need[];
+    mut j: i64 = 0;
+    limit[j < G_nsch][j +%= 1] {
+        expr r  = zt_word[G_sch, j];
+        expr nm = zt_word[r, 0];
+        if[cstr_len[cstr_at[nm]] == n && mem_eq[nm, n, cstr_at[p], n] == 1] {
+            return r;
+        };
+    };
+    return 0;
+}
+
+// a schema record's part count and parts
+export func zork_schema_count[r: i64] return[i64] {
+    return zt_word[r, 1];
+}
+
+export func zork_schema_part[r: i64, i: i64] return[i64] {
+    return zt_word[r, i +% 2];
+}

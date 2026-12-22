@@ -324,6 +324,10 @@ func lang_case[n: str] {
     set o    = both[sigc_in[["bad.sig", "-o", "bad"], t]];
     has[o, "error[S103]: Unknown @zork form", "bad"];
     has[o, "error[S103]: A Zork code is capital letters and then digits", "bad"];
+    set o = both[sigc_in[["schema.sig", "-o", "schema"], t]];
+    has[o, "error[S103]: @zork schema[name, part, ...] takes its name and at least one part, as strings", "bad schema"];
+    has[o, "error[S103]: @zork schema[name, part, ...] takes its name and parts as strings", "bad schema"];
+    set o = both[sigc_in[["bad.sig", "-o", "bad"], t]];
     expr bl    = harness::lines[harness::read[bad]];
     mut v = harness::lines[""];
     over[i = 0 until bl.count[]] {

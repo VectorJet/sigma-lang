@@ -67,17 +67,25 @@ use[
     ctx_diag_edit_text,
     ctx_diag_note,
     ctx_diag_origin,
-    ctx_diag_symbol,
-    ctx_diag_symbol_len,
-    zork_earlier,
     zork_note,
     from sigma::zork::context
 ];
 use[zork_cat_find, zork_cat_severity, zork_dom_banner, zork_tables_defer, zork_tables_init from sigma::zork::tables];
+use[zork_flow, zork_pad from sigma::zork::rows];
+use[zork_prose_on from sigma::zork::prose];
+use[
+    zh_about_found,
+    zh_about_missing,
+    zh_about_on,
+    zh_about_related,
+    zh_about_take,
+    zh_links,
+    zh_note,
+    from sigma::zork::related
+];
 use[
     zork_gutter,
     zork_line_start,
-    zork_pad,
     zork_render_arrow,
     zork_render_banner,
     zork_render_body,
@@ -718,6 +726,8 @@ export func zork_set_no_summary[on: i64] {
     set G_no_summary = on;
 }
 
+const BOX_LINES: i64 = 32;
+
 export func zork_summary[stopped: i64] {
     if[G_format == 1 || G_no_summary == 1] {
         return;
@@ -729,10 +739,15 @@ export func zork_summary[stopped: i64] {
     if[unique <= 0 && G_targets_failed == 0] {
         return;
     };
-    if[stopped == 0 && G_targets_failed == 0 && places <= unique] {
+    // in prose mode the box also says which errors share a name
+    expr links = buf_new[256];
+    if[zork_prose_on[] == 1] {
+        zh_links[links];
+    };
+    if[stopped == 0 && G_targets_failed == 0 && places <= unique && buf_len[links] == 0] {
         return;
     };
-    expr lines = fe_alloc[8 *% 8];
+    expr lines = fe_alloc[BOX_LINES *% 8];
     mut n: i64 = 0;
     expr l1    = buf_new[64];
     zk_count[l1, unique, "unique error", "unique errors"];
@@ -756,6 +771,29 @@ export func zork_summary[stopped: i64] {
         buf_cstr[l4, "first, later errors often follow from them"];
         zk_put[lines, n, l4];
         set n +%= 1;
+    };
+    if[buf_len[links] > 0] {
+        // wrapped at the box's widest, one buffer per line
+        expr d     = buf_data[links];
+        expr e     = buf_len[links];
+        mut p: i64 = 0;
+        limit[p < e && n < BOX_LINES] {
+            mut q: i64 = e;
+            if[e -% p > ZORK_WIDTH -% 4] {
+                set q = p +% ZORK_WIDTH -% 4;
+                limit[q > p && byte_of[d +% q] != 32][q -%= 1] {};
+                if[q == p] {
+                    // one word longer than the box: kept whole
+                    set q = p +% 1;
+                    limit[q < e && byte_of[d +% q] != 32][q +%= 1] {};
+                };
+            };
+            expr l = buf_new[ZORK_WIDTH];
+            buf_mem[l, d +% p, q -% p];
+            zk_put[lines, n, l];
+            set n +%= 1;
+            set p = q +% 1;
+        };
     };
     mut inner: i64 = 40;
     mut i: i64     = 0;
@@ -828,6 +866,14 @@ export func zork_drop_warnings[] {
 
 export func zork_finish[] {
     zork_flush[];
+    if[zh_about_on[] == 1] {
+        if[zh_about_found[] == 0] {
+            expr m = buf_new[128];
+            zh_about_missing[m];
+            out_buf[2, m];
+        };
+        return;
+    };
     zork_summary[0];
 }
 
@@ -847,10 +893,13 @@ export func zork_flush[] {
     };
     mut g: i64 = 0;
     limit[g < G_ngroups][g +%= 1] {
-        expr b    = buf_new[512];
-        expr head = zk_at[G_g_head, g];
+        expr b     = buf_new[512];
+        expr head  = zk_at[G_g_head, g];
+        expr first = zk_at[G_g_first, g];
+        if[zh_about_on[] == 1 && (first < 0 || zh_about_take[zk_at[G_g_code, g], zk_at[G_p_src, first], zk_at[G_p_pos, first]] == 0)] {
+            continue;
+        };
         buf_mem_buf[b, head];
-        expr first  = zk_at[G_g_first, g];
         expr gutter = zk_at[G_g_gutter, g];
         if[zk_at[G_g_count, g] > 1] {
             zk_places[b, g, gutter];
@@ -858,11 +907,27 @@ export func zork_flush[] {
             zork_render_arrow[b, zk_at[G_p_src, first], zk_at[G_p_pos, first], gutter];
         };
         buf_mem_buf[b, zk_at[G_g_body, g]];
+        if[zh_about_on[] == 1] {
+            zk_about_related[b, zk_at[G_g_code, g], gutter];
+        };
         out_buf[2, b];
     };
     set G_ngroups       = 0;
     set G_nerror_groups = 0;
     set G_nplaces       = 0;
+}
+
+// `sig explain --about`: the other reports of the same name, as a paragraph
+func zk_about_related[b: i64, code: i64, gutter: i64] {
+    expr t = buf_new[128];
+    zh_about_related[t, code];
+    if[buf_len[t] == 0] {
+        return;
+    };
+    buf_byte[t, 0];
+    zork_pad[b, gutter];
+    zork_flow[b, buf_data[t], gutter];
+    buf_byte[b, 10];
 }
 
 func buf_mem_buf[b: i64, other: i64] {
@@ -891,60 +956,6 @@ func zk_iface_note[src: i64] return[i64] {
 }
 
 // print one diagnostic to stderr and count it; clears the context
-/*
- * the names earlier reports were about, so a later report can say so (ZIL's
- * THIS-IS-IT across turns): "The name 'n' is also in the error at line 9."
- * One record per report with a symbol: source, line, code and the name.
- */
-const ZH_MAX: i64    = 64;
-const ZH_FIELDS: i64 = 4;
-mut G_hist: i64      = 0;
-mut G_nhist: i64     = 0;
-
-func zh_get[i: i64, k: i64] return[i64] {
-    @unsafe {
-        return deref[bitcast[G_hist +% (i *% ZH_FIELDS +% k) *% 8, rawptr], i64];
-    };
-}
-
-func zh_put[i: i64, k: i64, v: i64] {
-    @unsafe {
-        set deref[bitcast[G_hist +% (i *% ZH_FIELDS +% k) *% 8, rawptr], i64] = v;
-    };
-}
-
-// look for an earlier report of this report's name in the same source, on
-// another line: the latest such sets `earlier`. Then remember this one.
-func zh_note[code: i64, src: i64, pos: i64] {
-    expr sp = ctx_diag_symbol[];
-    expr sn = ctx_diag_symbol_len[];
-    if[sp == 0 || sn == 0 || src < 0 || pos == 0] {
-        return;
-    };
-    if[G_hist == 0] {
-        fe_perm_begin[];
-        set G_hist = fe_alloc[ZH_MAX *% ZH_FIELDS *% 8];
-        fe_perm_end[];
-    };
-    expr line  = pos >> 24;
-    mut i: i64 = G_nhist;
-    limit[i > 0] {
-        set i -%= 1;
-        expr hn: cstr = cstr_at[zh_get[i, 3]];
-        if[zh_get[i, 0] == src && zh_get[i, 1] != line && cstr_len[hn] == sn && mem_eq[cstr_addr[hn], sn, cstr_at[sp], sn] == 1] {
-            zork_earlier[zh_get[i, 1], zh_get[i, 2]];
-            break;
-        };
-    };
-    if[G_nhist < ZH_MAX] {
-        zh_put[G_nhist, 0, src];
-        zh_put[G_nhist, 1, line];
-        zh_put[G_nhist, 2, zk_copy[code]];
-        zh_put[G_nhist, 3, fe_cstr_of[sp, sn]];
-        set G_nhist += 1;
-    };
-}
-
 // fills a lasting cache: its allocations outlive the function being generated
 export func zork_report[phase: i64, code_text: cstr, msg_text: cstr, src: i64, pos: i64] {
     fe_perm_begin[];
@@ -976,7 +987,7 @@ func zork_report_perm_in[phase: i64, code_text: cstr, msg_text: cstr, src: i64, 
         zork_note[cstr_at[note]];
     };
     zf_collect[src];
-    zh_note[code, src, pos];
+    zh_note[code, src, pos, 1 -% warn];
     // JSON Lines: each report is its own result object, never grouped
     if[G_format == 1] {
         if[warn == 0 && G_max_errors > 0 && G_nerror_groups >= G_max_errors] {
@@ -996,7 +1007,11 @@ func zork_report_perm_in[phase: i64, code_text: cstr, msg_text: cstr, src: i64, 
         ctx_diag_clear[];
         return;
     };
-    mut g: i64 = zk_find[code, msg, note];
+    mut g: i64 = 0 -% 1;
+    if[zh_about_on[] == 0] {
+        // sig explain --about shows one place, with its own snippet
+        set g = zk_find[code, msg, note];
+    };
     if[g < 0 && warn == 0 && G_max_errors > 0 && G_nerror_groups >= G_max_errors] {
         // one error more than the limit: what is held is what matters
         ctx_diag_clear[];

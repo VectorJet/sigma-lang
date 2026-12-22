@@ -625,6 +625,7 @@ func fixture_case[arg: str] {
     expr tp  = arg[b1 + 1 until b2] as str;
     expr tgt = arg[b2 + 1 until arg.len as i64] as str;
     if[cache_hit[key]] {
+        test::from_cache[];
         return; // passed before with everything it can see unchanged
     };
     expr src  = harness::read[tp];

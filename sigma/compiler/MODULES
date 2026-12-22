@@ -8,7 +8,16 @@ core/records
 ../zork/registry
 ../zork/tone
 ../zork/morph
+../zork/nlg/refer
 ../zork/grammar
+../zork/nlg/clause
+../zork/nlg/realise
+../zork/nlg/plan
+../zork/nlg/spec
+../zork/explain
+../zork/prose
+../zork/related
+../zork/rows
 ../zork/render
 ../zork/zork
 ../zork/ingest
@@ -24,6 +33,8 @@ core/records
 ../zork/doc/concepts
 ../zork/doc/verbal
 ../zork/doc/describe
+../zork/doc/summary
+../zork/doc/comments
 cli/decl
 cli/explain
 infrastructure/lexer/scanner

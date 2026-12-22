@@ -50,7 +50,6 @@ sigma/lib/term/ui.sig
 sigma/sigld/ld/input.sig
 sigma/sigld/ld/layout.sig
 sigma/sigld/ld/script.sig
-sigma/zork/grammar.sig
 sigma/zork/sigdecl/declare.sig
 sigma/zork/zork.sig
 tools/gba/pack/tiled.sigs

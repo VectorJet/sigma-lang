@@ -44,7 +44,8 @@
  *
  * Arguments (besides std::test's): --bless (or SIGMA_BLESS=1) to update
  * golden files instead of comparing them; --sigc PATH (see sigc[]);
- * --config FILE instead of TESTS.toml.
+ * --config FILE instead of TESTS.toml; -v for a closing paragraph (what
+ * passed and failed, the slowest case, what the cache had).
  *
  * A project's tests.sig (run by a bare `sigc test`) can be just
  *
@@ -65,6 +66,7 @@ use[std::alloc::heap];
 use[std::fs::file];
 use[std::fs::dir];
 use[std::fs::path];
+use[std::build::summary];
 use[std::build::walk];
 use[std::process::cmd];
 use[std::process::progress];
@@ -412,9 +414,30 @@ func each[paths: vector[str], body: func[str] return[void]] {
     };
 }
 
-// the summary line; the exit code (0 = every case passed)
+// the summary line; the exit code (0 = every case passed). -v adds what the
+// run did as a paragraph (std::build::summary).
 func finish[] return[i64] {
-    return test::finish[];
+    expr code = test::finish[];
+    if[!args::has["-v"] || args::has["--list"]] {
+        return code;
+    };
+    mut names = vector_new[str][heap::default_allocator[]];
+    over[i = 0 until test::failed_named[]] {
+        match names.push[test::failed_name[i]] {
+            Ok[x] => {},
+            Err[e] => { panic["harness: out of memory"]; },
+        };
+    };
+    summary::show[summary::tests[
+        test::passed[],
+        test::failed[],
+        test::ignored[],
+        test::cached[],
+        names,
+        test::slowest[],
+        test::slowest_ms[],
+    ]];
+    return code;
 }
 
 // the program named by $var, else dflt, as an absolute path (cases may run

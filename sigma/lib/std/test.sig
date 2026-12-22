@@ -72,8 +72,18 @@ mut G_list: bool        = false;
 mut G_quiet: bool       = false;
 mut G_filter: str       = "";
 mut G_skipped_cur: bool = false;
-mut G_depth: i64        = 0;  // 0 in a test body, 1 in its subtests, ...
-mut G_ignored: i64      = 0;  // @test[.., skip = ".."] items not run
+mut G_depth: i64        = 0; // 0 in a test body, 1 in its subtests, ...
+// for a harness's closing paragraph (std::build::summary)
+const FAIL_MAX: i64    = 64;
+mut G_cached: i64      = 0;  // cases whose result came from a cache
+mut G_cached_cur: bool = false;
+mut G_slow_ms: i64     = 0;  // the slowest case
+mut G_slowp: i64       = 0;  // its name: address and length, as G_pnptr keeps one
+mut G_slown: i64       = 0;
+mut G_failp: array[i64, 64]; // the failed cases, the first FAIL_MAX
+mut G_failn: array[i64, 64];
+mut G_nfails: i64  = 0;
+mut G_ignored: i64 = 0;       // @test[.., skip = ".."] items not run
 // the running item's options (@test[.., should_fail, timeout = MS])
 mut G_cur_flags: i64 = 0;     // FLAG_SHOULD_FAIL
 mut G_cur_tmo: i64   = 0;     // ms, 0 for none
@@ -353,6 +363,62 @@ func ignored[] return[i64] {
     return G_ignored;
 }
 
+// the running case did no work: its result is one a cache kept
+func from_cache[] {
+    set G_cached_cur = true;
+}
+
+func cached[] return[i64] {
+    return G_cached;
+}
+
+// the i-th failed case's name; the first failed_named[] of them are kept
+func failed_name[i: i64] return[str] {
+    @unsafe {
+        return view[bitcast[G_failp[i], ptr[u8]], G_failn[i]] as str;
+    };
+}
+
+func failed_named[] return[i64] {
+    return G_nfails;
+}
+
+// the case that took longest, "" before any has run, and its time
+func slowest[] return[str] {
+    if[G_slown == 0] {
+        return "";
+    };
+    @unsafe {
+        return view[bitcast[G_slowp, ptr[u8]], G_slown] as str;
+    };
+}
+
+func slowest_ms[] return[i64] {
+    return G_slow_ms;
+}
+
+// a case has ended: count a failure under its name, keep the longest time.
+// Case names outlive the run (literals, or a harness's own copies).
+func ended[name: str, bad: bool, ms: i64] {
+    if[bad] {
+        set G_failed += 1;
+        if[G_nfails < FAIL_MAX] {
+            @unsafe {
+                set G_failp[G_nfails] = bitcast[name.data, i64];
+            };
+            set G_failn[G_nfails] = name.len as i64;
+            set G_nfails += 1;
+        };
+    };
+    if[ms > G_slow_ms] {
+        set G_slow_ms = ms;
+        @unsafe {
+            set G_slowp = bitcast[name.data, i64];
+        };
+        set G_slown = name.len as i64;
+    };
+}
+
 // failures recorded so far in the running case
 func failures[] return[i64] {
     return G_cur_fail;
@@ -584,6 +650,7 @@ mut G_pfd: array[i64, 1024];
 mut G_pst: array[i64, 1024]; // wait status; -1 while running
 mut G_pnptr: array[i64, 1024];
 mut G_pnlen: array[i64, 1024];
+mut G_pms: array[i64, 1024];  // when it started, then how long it ran (ms)
 mut G_ptmo: array[i64, 1024]; // the child's timeout (ms), for the report
 
 func pname[i: i64] return[str] {
@@ -774,6 +841,7 @@ func reap_one[] {
         limit[j < G_pn][j += 1] {
             if[G_pst[j] < 0] {
                 set G_pst[j] = 255 * 256;
+                set G_pms[j] = 0;
             };
         };
         set G_prunning = 0;
@@ -783,6 +851,7 @@ func reap_one[] {
         limit[j < G_pn][j += 1] {
             if[G_ppid[j] == pid && G_pst[j] < 0] {
                 set G_pst[j] = st[0] as i64 & 65535;
+                set G_pms[j] = time_ms[] - G_pms[j];
                 set G_prunning -= 1;
                 break;
             };
@@ -817,16 +886,15 @@ func print_ready[] {
         set G_run += 1;
         progress::stop[pname[G_pprint]];
         progress::count[G_run, 0];
+        if[sig == 0 && code == 76] {
+            set G_cached += 1;
+        };
+        ended[pname[G_pprint], sig != 0 || (code != 0 && code != 76 && code != 77), G_pms[G_pprint]];
         if[sig == 14 && G_ptmo[G_pprint] > 0] {
-            set G_failed += 1;
             io::print["FAIL ", pname[G_pprint], " (timed out after ", G_ptmo[G_pprint], " ms)\n"];
         } elif[sig != 0] {
-            set G_failed += 1;
             io::print["FAIL ", pname[G_pprint], " (killed by signal ", sig, ")\n"];
-        } elif[code == 78] {
-            set G_failed += 1;
-        } elif[code != 0 && code != 77] {
-            set G_failed += 1;
+        } elif[code != 0 && code != 76 && code != 77 && code != 78] {
             io::print["FAIL ", pname[G_pprint], " (exit code ", code, ")\n"];
         };
     };
@@ -880,6 +948,8 @@ func spawn[name: str, body: func[] return[void]] {
             set code = 78;
         } elif[G_skipped_cur] {
             set code = 77;
+        } elif[G_cached_cur] {
+            set code = 76;
         };
         calls::sys_exit_group[code];
     };
@@ -889,11 +959,10 @@ func spawn[name: str, body: func[] return[void]] {
             calls::sys_close[fd];
         };
         wait_all[];
+        expr t0 = time_ms[];
         run_one[name, body];
         set G_run += 1;
-        if[G_cur_fail != 0] {
-            set G_failed += 1;
-        };
+        ended_here[name, t0];
         return;
     };
     set G_ppid[G_pn] = pid;
@@ -904,6 +973,7 @@ func spawn[name: str, body: func[] return[void]] {
     };
     set G_pnlen[G_pn] = name.len as i64;
     set G_ptmo[G_pn]  = G_cur_tmo;
+    set G_pms[G_pn]   = time_ms[];
     progress::start[name];
     set G_pn += 1;
     set G_prunning += 1;
@@ -930,19 +1000,27 @@ func case[name: str, body: func[] return[void]] {
         return;
     };
     progress::start[name];
+    expr t0 = time_ms[];
     run_one[name, body];
     progress::stop[name];
     set G_run += 1;
     progress::count[G_run, 0];
-    if[G_cur_fail != 0] {
-        set G_failed += 1;
+    ended_here[name, t0];
+}
+
+// the same for a case that ran in this process, started at t0
+func ended_here[name: str, t0: i64] {
+    if[G_cached_cur && G_cur_fail == 0] {
+        set G_cached += 1;
     };
+    ended[name, G_cur_fail != 0, time_ms[] - t0];
 }
 
 // run a test body here and print its result line (counts are the caller's)
 func run_one[name: str, body: func[] return[void]] {
     set G_cur_fail    = 0;
     set G_skipped_cur = false;
+    set G_cached_cur  = false;
     set G_nlen        = 0;
     push_name[name];
     expr sf    = (G_cur_flags & FLAG_SHOULD_FAIL) != 0;

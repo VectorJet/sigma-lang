@@ -2,8 +2,10 @@
 
   ring — a fixed-capacity ring buffer of bytes.
 
-  It declares 4 functions, 1 store and 1 other declaration (private ones not
-  counted).
+  It is built around one store, Ring, with two operations. Of its four
+  functions, fill and median carry contracts, ct_eq runs in constant time, and
+  take consumes an owned argument. It also defines one error set, RingError, and
+  its private declarations are left out.
 
 [Zork][Explain] store Ring
    --> tests/diag/explain/ring.sig:7
@@ -14,8 +16,8 @@
 
   Ring is a store with 3 fields, buf (an array of 64 unsigned 8-bit integers),
   len (a signed 64-bit integer) and cap (a signed 64-bit integer). It always
-  holds that its length is between 0 and its capacity: every op checks this when
-  it returns. Its operations are push and count.
+  holds that its length is between 0 and its capacity: push and count, its
+  operations, check this when they return.
 
   See also: store-invariants, ops, stores (sig explain NAME)
 
@@ -53,8 +55,8 @@
   value), and returns a signed 64-bit integer. It only borrows out: no pointer
   into it outlives the call. It may change r in place: the caller sees the new
   value after the call. It requires that n is positive and at most the length of
-  out, and it ensures that the result is between 0 and n. It never allocates,
-  never panics and uses a stack of bounded size.
+  out, and in return, it ensures that the result is between 0 and n. It never
+  allocates, never panics and uses a stack of bounded size.
 
   See also: noescape, exclusivity, pre, post, profiles (sig explain NAME)
 

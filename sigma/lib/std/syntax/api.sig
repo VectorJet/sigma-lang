@@ -68,7 +68,7 @@ use[
 use[as_sym, as_tok, as_ty, sym_h, tok_txt, ty_h from records];
 use[zork_add_source, zork_source_len, zork_source_path, zork_source_text from sigma::zork::sources];
 use[zork_edit from sigma::zork::context];
-use[zork_dom_add, zork_label_add from sigma::zork::tables];
+use[zork_dom_add, zork_dom_known, zork_label, zork_label_add from sigma::zork::tables];
 use[zork_deny, zork_drop_warnings, zork_error_count, zork_report from sigma::zork::zork];
 use[lex_count, lex_set_fstr_keep, lex_source from sigma::compiler::infrastructure::lexer::scanner];
 use[parse_program from sigma::compiler::infrastructure::parser::program];
@@ -1120,10 +1120,14 @@ func report_diag[d: Diagnostic] {
     mut p: i64 = 0;
     limit[p < d.code.len as i64 && d.code[p] >= 65 as u8 && d.code[p] <= 90 as u8][p += 1] {};
     if[d.domain.len > 0 && p > 0] {
-        zork_dom_add[cstr_at[to_c[d.code[0 until p] as str]], cstr_at[to_c[d.domain]]];
+        // once per prefix: a file can have more findings than the table has rows
+        expr prefix = to_c[d.code[0 until p] as str];
+        if[zork_dom_known[prefix] == 0] {
+            zork_dom_add[cstr_at[prefix], cstr_at[to_c[d.domain]]];
+        };
     };
     expr code = to_c[d.code];
-    if[d.label.len > 0] {
+    if[d.label.len > 0 && zork_label[code] == 0] {
         zork_label_add[code, to_c[d.label]];
     };
     if[d.level == Level.Error] {

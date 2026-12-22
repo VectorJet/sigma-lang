@@ -1,0 +1,14 @@
+[Zork][Semantic] error[S009]: Cannot mutate an immutable binding
+  --> tests/diag/prose/shared.sig:10:9
+    |
+ 10 |     set buf = 3;
+    |         ^^^ 'buf' is not declared mut
+    |
+    This assignment is in the function 'main'. 'buf' is a signed 64-bit integer,
+    was declared without mut at line 8, and cannot change. Declare it with mut
+    where it is declared, if it needs to change.
+    = book: 8.6
+
+    The same check also reports 'buf' elsewhere: S009 at lines 9 and 12, and
+    S005 at line 11.
+

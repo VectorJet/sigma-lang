@@ -1,8 +1,9 @@
 /*
  * zork/grammar — the template grammar engine (book 23.14).
  *
- * zork_explain[b, code, kind] appends one English sentence about code to the
- * buffer b: kind "why" says what is wrong, "fix" what to do. It is built from
+ * zg_rows[b, code, kind, reason] appends one English sentence about code to
+ * the buffer b: kind "why" says what is wrong, "fix" what to do (zork/explain
+ * puts the rows together, with steps and facts first). It is built from
  * the code's templates and the word lexicon (zork/tables,
  * loaded from std/zork/explain.sig and registry/lexicon.reg) and the error context
  * (zork/context). It tries the code's templates in order and uses the first
@@ -52,8 +53,6 @@ use[
     cstr_at,
     cstr_eq,
     cstr_len,
-    fe_alloc,
-    mem_eq,
     range_is,
     from rt
 ];
@@ -71,7 +70,6 @@ use[
     ctx_diag_module_len,
     ctx_diag_param,
     ctx_diag_param_len,
-    ctx_diag_reason,
     ctx_diag_remove,
     ctx_diag_role,
     ctx_diag_suggestion,
@@ -99,6 +97,7 @@ use[
 ];
 use[zork_tone from sigma::zork::tone];
 use[zm_vowel, zork_inflect from sigma::zork::morph];
+use[zn_break, zn_entity, zn_forget_last, zn_mention, zn_prior_ok, zn_reset from sigma::zork::nlg::refer];
 
 const ZF_BASE: i64 = 0;
 const ZF_PL: i64   = 1;
@@ -127,6 +126,7 @@ mut G_placeholder: i64 = 0;
 // characters
 const CH_SPACE: i64     = 32;
 const CH_BANG: i64      = 33;
+const CH_BACKTICK: i64  = 96;
 const CH_SQUOTE: i64    = 39;
 const CH_DOT: i64       = 46;
 const CH_COLON: i64     = 58;
@@ -764,7 +764,7 @@ export func zork_tpl_split[code: i64] return[i64] {
  * code's generic templates are tried, except that a split code keeps its
  * generic fix to itself (the reason says which repair applies).
  */
-func zg_rows[b: i64, code_text: cstr, kind_text: cstr, reason: i64] return[i64] {
+export func zg_rows[b: i64, code_text: cstr, kind_text: cstr, reason: i64] return[i64] {
     expr code      = cstr_addr[code_text];
     expr kind      = cstr_addr[kind_text];
     mut split: i64 = 0;
@@ -811,167 +811,6 @@ func zg_rows[b: i64, code_text: cstr, kind_text: cstr, reason: i64] return[i64] 
 }
 
 /*
- * append the `kind` sentence ("why" or "fix") explaining code to b: 1 when
- * one was written. The code's templates of that kind compete (zg_rows: the
- * fillable one with the most context slots wins); facts and steps come first
- * (zg_facts, zg_steps); when
- * none can be filled and the report named no reason, the frame defaults ("*")
- * explain what the context actually holds.
- */
-export func zork_explain[b: i64, code: i64, kind_text: cstr] return[i64] {
-    expr kind = cstr_addr[kind_text];
-    if[code == 0] {
-        return 0;
-    };
-    expr reason = ctx_diag_reason[];
-    if[cstr_eq[kind, "fix"] == 1 && zg_steps[b, code, reason] == 1] {
-        return 1;
-    };
-    if[cstr_eq[kind, "why"] == 1 && zg_facts[b, code, reason] == 1] {
-        return 1;
-    };
-    if[zg_rows[b, cstr_at[code], kind_text, reason] == 1] {
-        return 1;
-    };
-    if[reason != 0] {
-        return 0;
-    };
-    return zg_rows[b, "*", kind_text, 0];
-}
-
-/*
- * a fix as a chain of steps (TADS 3's implied actions: "(first taking the
- * key)"). Every `step` template of the code and reason is used, in order; a
- * step whose slots the report did not fill is left out, so the chain holds
- * only what this report knows. One step is a sentence; more are joined:
- * "First A, then B." / "First A, then B, and then C." 1 when written.
- * Reason selection is the same as for rows: with a reason, only its steps.
- */
-func zg_steps[b: i64, code: i64, reason: i64] return[i64] {
-    expr row   = buf_new[128];
-    mut k: i64 = 0;
-    mut i: i64 = 0;
-    // the steps realized so far (buffers), joined once their number is known
-    expr parts = fe_alloc[ZG_MAX_STEPS *% 8];
-    limit[i < zork_tpl_count[]][i +%= 1] {
-        if[cstr_eq[zork_tpl_code[i], cstr_at[code]] == 1 && cstr_eq[zork_tpl_kind[i], "step"] == 1] {
-            expr tr = zork_tpl_reason[i];
-            if[(reason == 0 && tr == 0) || (reason != 0 && tr != 0 && cstr_eq[tr, cstr_at[reason]] == 1)] {
-                expr text = zork_tpl_text[i];
-                expr one  = buf_new[96];
-                if[k < ZG_MAX_STEPS && zg_realize[one, text, text +% cstr_len[cstr_at[text]]] == 1 && buf_len[one] > 0] {
-                    zg_put[parts +% k *% 8, one];
-                    set k +%= 1;
-                };
-            };
-        };
-    };
-    if[k == 0] {
-        return 0;
-    };
-    mut j: i64 = 0;
-    limit[j < k][j +%= 1] {
-        expr one = zg_get[parts +% j *% 8];
-        if[k > 1 && j == 0] {
-            buf_cstr[row, "first "];
-        } elif[j == k -% 1 && k > 2] {
-            buf_cstr[row, ", and then "];
-        } elif[j > 0] {
-            buf_cstr[row, ", then "];
-        };
-        buf_mem[row, buf_data[one], buf_len[one]];
-    };
-    zork_sentence[b, row, "fix"];
-    return 1;
-}
-
-const ZG_MAX_STEPS: i64 = 8;
-
-/*
- * the why row as aggregated facts (SimpleNLG's aggregation): every `fact`
- * template of the code and reason that can be filled is a clause, and
- * clauses that open with the same quoted name share it:
- *   'n' is a signed 64-bit integer / 'n' was declared without mut at line 8 /
- *   'n' cannot change
- *   -> 'n' is a signed 64-bit integer, was declared without mut at line 8, and cannot change.
- * Clauses about different names are joined with "; ". 1 when written.
- */
-func zg_facts[b: i64, code: i64, reason: i64] return[i64] {
-    expr parts = fe_alloc[ZG_MAX_STEPS *% 8];
-    mut k: i64 = 0;
-    mut i: i64 = 0;
-    limit[i < zork_tpl_count[]][i +%= 1] {
-        if[cstr_eq[zork_tpl_code[i], cstr_at[code]] == 1 && cstr_eq[zork_tpl_kind[i], "fact"] == 1] {
-            expr tr = zork_tpl_reason[i];
-            if[(reason == 0 && tr == 0) || (reason != 0 && tr != 0 && cstr_eq[tr, cstr_at[reason]] == 1)] {
-                expr text = zork_tpl_text[i];
-                expr one  = buf_new[96];
-                if[k < ZG_MAX_STEPS && zg_realize[one, text, text +% cstr_len[cstr_at[text]]] == 1 && buf_len[one] > 0] {
-                    zg_put[parts +% k *% 8, one];
-                    set k +%= 1;
-                };
-            };
-        };
-    };
-    if[k == 0] {
-        return 0;
-    };
-    expr row   = buf_new[160];
-    mut j: i64 = 0;
-    limit[j < k] {
-        // the run of clauses [j, e) that share the subject of clause j
-        expr first = zg_get[parts +% j *% 8];
-        expr subj  = zg_subject[first];
-        mut e: i64 = j +% 1;
-        limit[subj > 0 && e < k && zg_subject[zg_get[parts +% e *% 8]] == subj && mem_eq[
-            buf_data[first],
-            subj,
-            cstr_at[buf_data[zg_get[parts +% e *% 8]]],
-            subj,
-        ] == 1][e +%= 1] {};
-        if[j > 0] {
-            buf_cstr[row, "; "];
-        };
-        mut m: i64 = j;
-        limit[m < e][m +%= 1] {
-            expr one = zg_get[parts +% m *% 8];
-            if[m == j] {
-                buf_mem[row, buf_data[one], buf_len[one]];
-            } else {
-                if[m == e -% 1 && e -% j > 2] {
-                    buf_cstr[row, ", and "];
-                } elif[m == e -% 1] {
-                    buf_cstr[row, " and "];
-                } else {
-                    buf_cstr[row, ", "];
-                };
-                // the shared subject and its space are dropped
-                buf_mem[row, buf_data[one] +% subj +% 1, buf_len[one] -% subj -% 1];
-            };
-        };
-        set j = e;
-    };
-    zork_sentence[b, row, "why"];
-    return 1;
-}
-
-// the length of the quoted name a clause opens with ('n' -> 3), when a word
-// follows it, or 0
-func zg_subject[one: i64] return[i64] {
-    expr d = buf_data[one];
-    expr n = buf_len[one];
-    if[n < 3 || byte_of[d] != CH_SQUOTE] {
-        return 0;
-    };
-    mut e: i64 = 1;
-    limit[e < n && byte_of[d +% e] != CH_SQUOTE][e +%= 1] {};
-    if[e +% 2 >= n || byte_of[d +% e +% 1] != CH_SPACE] {
-        return 0;
-    };
-    return e +% 1;
-}
-
-/*
  * the `= see:` row: what this report shares with an earlier one (ZIL's
  * THIS-IS-IT across turns). The code's own `see` templates, then the "*"
  * ones; reason keys do not apply. 1 when written.
@@ -990,37 +829,73 @@ export func zork_explain_see[b: i64, code: i64] return[i64] {
  * do not block it, so its subject can come first: "First declare 'buf' with
  * mut, then 'fill' can write into it." A name after a noun stays a name
  * ("the parameter 's'"), and a row is never pronominalized across rows: each
- * row is read, and copied, on its own.
+ * row is read, and copied, on its own. The rule is zork/nlg/refer's row
+ * rule (zn_prior_ok); paragraphs use its focus rule instead.
  */
 export func zg_pronouns[s: i64] return[i64] {
-    expr d          = buf_data[s];
-    expr n          = buf_len[s];
-    expr out        = buf_new[n +% 8];
-    mut prior: i64  = 0; // the last name before the current clause
-    mut priorn: i64 = 0;
-    mut last: i64   = 0; // the last name so far
-    mut lastn: i64  = 0;
-    mut i: i64      = 0;
+    return zg_refer[s, 0];
+}
+
+/*
+ * the same over a buffer of one row (para 0) or of a paragraph (para 1). In a
+ * paragraph the name may come from the sentence before, but only when that
+ * sentence named nothing else, so "it" has one reading; text in backticks is
+ * code and keeps its names, and only an identifier is ever "it" (never ')').
+ */
+export func zg_refer[s: i64, para: i64] return[i64] {
+    expr d   = buf_data[s];
+    expr n   = buf_len[s];
+    expr out = buf_new[n +% 8];
+    // each quoted name is an entity of the row's discourse (zork/nlg/refer);
+    // a clause starts after , ; or :
+    zn_reset[];
+    mut one: i64   = 0; // the sentence's first name; many: it has another
+    mut many: i64  = 0;
+    mut start: i64 = 0; // where the sentence starts
+    mut code: i64  = 0; // inside backticks
+    mut i: i64     = 0;
     limit[i < n] {
         expr c = byte_of[d +% i];
-        if[c == CH_COMMA || c == CH_SEMI || c == CH_COLON] {
-            set prior  = last;
-            set priorn = lastn;
+        if[para == 1] {
+            if[c == CH_BACKTICK] {
+                set code = 1 -% code;
+            };
+            if[code == 0 && c == CH_SPACE && i > 0 && byte_of[d +% i -% 1] == CH_DOT] {
+                // a sentence ended
+                if[many == 1] {
+                    zn_forget_last[];
+                };
+                zn_break[];
+                set one   = 0;
+                set many  = 0;
+                set start = i +% 1;
+            };
         };
-        if[c == CH_SQUOTE && (i == 0 || zg_alnum[byte_of[d +% i -% 1]] == 0)] {
+        if[c == CH_COMMA || c == CH_SEMI || c == CH_COLON] {
+            zn_break[];
+        };
+        if[c == CH_SQUOTE && code == 0 && (i == 0 || zg_alnum[byte_of[d +% i -% 1]] == 0)] {
             mut e: i64 = i +% 1;
             limit[e < n && byte_of[d +% e] != CH_SQUOTE][e +%= 1] {};
             if[e < n] {
                 expr tp = d +% i;
                 expr tn = e +% 1 -% i;
-                if[prior != 0 && tn == priorn && mem_eq[tp, tn, cstr_at[prior], priorn] == 1 && zg_after_noun[d, i] == 0] {
-                    buf_cstr[out, "it"];
+                expr en = zn_entity[tp, tn, 0, 0, 0, 0];
+                if[one != 0 && one != en] {
+                    set many = 1;
+                };
+                set one = en;
+                if[zn_prior_ok[en] == 1 && zg_after_noun[d, i] == 0 && (para == 0 || zg_it_reads[d, i, e, n] == 1)] {
+                    if[para == 1 && i == start] {
+                        buf_cstr[out, "It"];
+                    } else {
+                        buf_cstr[out, "it"];
+                    };
                 } else {
                     buf_mem[out, tp, tn];
                 };
-                set last  = tp;
-                set lastn = tn;
-                set i     = e +% 1;
+                zn_mention[en, 0];
+                set i = e +% 1;
                 continue;
             };
         };
@@ -1028,6 +903,19 @@ export func zg_pronouns[s: i64] return[i64] {
         set i +%= 1;
     };
     return out;
+}
+
+// can the quoted text at [i, e] be "it" in a paragraph? An identifier, not
+// followed by an ending of its own ('buf's)
+func zg_it_reads[d: i64, i: i64, e: i64, n: i64] return[i64] {
+    expr c = byte_of[d +% i +% 1];
+    if[zg_alnum[c] == 0 || (c >= 48 && c <= 57)] {
+        return 0;
+    };
+    if[e +% 1 < n && (byte_of[d +% e +% 1] == CH_SQUOTE || zg_alnum[byte_of[d +% e +% 1]] == 1)] {
+        return 0;
+    };
+    return 1;
 }
 
 func zg_alnum[c: i64] return[i64] {
@@ -1051,18 +939,6 @@ func zg_after_noun[d: i64, i: i64] return[i64] {
         return 1;
     };
     return 0;
-}
-
-func zg_put[p: i64, v: i64] {
-    @unsafe {
-        set deref[bitcast[p, rawptr], i64] = v;
-    };
-}
-
-func zg_get[p: i64] return[i64] {
-    @unsafe {
-        return deref[bitcast[p, rawptr], i64];
-    };
 }
 
 // turn placeholder slots on (`sigc --explain`) or off

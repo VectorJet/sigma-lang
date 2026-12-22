@@ -504,6 +504,35 @@ export func toml_str[t: i64, key_text: cstr] return[i64] {
     };
 }
 
+// a true/false setting: 1 or 0 (0 when unset); D047 for another kind of value
+export func toml_flag[t: i64, key_text: cstr] return[i64] {
+    @unsafe {
+        expr e = toml_get[t, key_text];
+        if[e == 0] {
+            return 0;
+        };
+        if[deref[bitcast[e +% 8, rawptr], i64] == 2] {
+            return cstr_eq[deref[bitcast[e +% 16, rawptr], i64], "true"];
+        };
+        expr b = buf_new[64];
+        buf_cstr[b, "Invalid SIGMA.toml: "];
+        buf_cstr[b, key_text];
+        buf_cstr[b, " must be true or false"];
+        zork_what["SIGMA.toml"];
+        zork_reason["toml-kind"];
+        zork_symbol[key_text, cstr_len[key_text]];
+        zork_expected["true or false"];
+        zork_report[
+            PH_DRIVER,
+            "D047",
+            cstr_at[buf_cstr_copy[b]],
+            toml_sid[t],
+            deref[bitcast[e +% 32, rawptr], i64],
+        ];
+        return 0;
+    };
+}
+
 mut G_tomlmap: i64 = 0; // toml_in_dir's memo: directory -> its G_tomls cell
 
 // the SIGMA.toml in dir (with its trailing '/'), read once; 0 if none

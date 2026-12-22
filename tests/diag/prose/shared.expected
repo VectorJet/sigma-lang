@@ -1,0 +1,28 @@
+[Zork][Semantic] error[S009]: Cannot mutate an immutable binding
+ --> 3 places
+   > tests/diag/prose/shared.sig  L9-10, L12
+   |
+ 9 |     set buf = 2;
+   |         ^^^ 'buf' is not declared mut
+   |
+   'buf' is a signed 64-bit integer, was declared without mut at line 8, and
+   cannot change. Declare it with mut where it is declared, if it needs to
+   change.
+   = book: 8.6
+
+[Zork][Semantic] error[S005]: Initializer of type i64 is not assignable to str
+  --> tests/diag/prose/shared.sig:11:19
+    |
+ 11 |     expr y: str = buf;
+    |                   ^^^
+    |
+    The binding is declared as a string, but its first value is a signed 64-bit
+    integer, the type 'buf' got at line 8. Convert the value with as, or change
+    the declaration. The name 'buf' is also in the S009 error at line 10.
+    = book: 3.6
+
++- Zork ---------------------------------------------------------------------+
+| 2 unique errors across 4 locations                                         |
+| Four of the errors name 'buf' (lines 9, 10, 11 and 12). Start with line 9: |
+| the others may follow from it.                                             |
++----------------------------------------------------------------------------+

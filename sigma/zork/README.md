@@ -77,6 +77,13 @@ The compiler links it today, and `sigld` will link it for link errors
     |-- tone.sig           the voice of the explanation (plain, plus easter eggs)
     |-- morph.sig          English inflection for regular words (SimpleNLG's rules)
     |-- grammar.sig        the grammar engine: fills a template from lexicon and context
+    |-- nlg/               the paragraph engine (ZORK_PARAGRAPHS.md), bottom layer first:
+    |   |-- refer.sig      the discourse model: entities, mentions, when a pronoun is allowed
+    |   |-- clause.sig     clause specs: noun phrases, clauses, sentences as records
+    |   |-- realise.sig    specs as English: verb groups, agreement, pronouns, coordination
+    |   |-- plan.sig       the paragraph plan: relations, aggregation, @zork schema ordering
+    |   `-- spec.sig       a one-line text form of a spec or plan (`sig explain --realise`)
+    |-- explain.sig        a report's why and fix rows: steps (R_SEQ), facts (R_AND), templates
     |-- render.sig         banner, location, snippet, caret, note, book line, explanation
     `-- zork.sig           entry point: zork_init, zork_report, counters, phase ids
     `-- sigdecl/           Zork's cdecl: declarations <-> English (see below)
@@ -251,6 +258,16 @@ explanation line, never the banner, code or location.
   `where` from it ("the operation 'get' of the store 'S'").
 - A reporter that sets context and then decides not to report (for example
   the parser's one-error-per-position rule) calls `ctx_diag_clear`.
+
+## Prose
+
+`-Z zork-prose` (or `[zork] prose = true` in SIGMA.toml) prints a report's why,
+fix and see sentences as one paragraph under the snippet (`prose.sig`): text
+leaves ordered by the `diag` schema, then the discourse pass across sentences
+(`zg_refer[s, 1]`). The closing box adds the names several errors share
+(`related.sig`, `zh_links`). `sig explain CODE --about FILE:LINE` compiles the
+file with the internal option `-Z zork-about=LINE:CODE:FILE`, which prints only
+that report, ungrouped, followed by the other reports of its name.
 
 ## Machine-readable output
 

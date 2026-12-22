@@ -84,9 +84,12 @@ use[
     zork_tpl_reason,
     from sigma::zork::tables
 ];
-use[zork_explain, zork_explain_see, zork_set_placeholder, zork_tpl_sentence from sigma::zork::grammar];
+use[zork_explain_see, zork_set_placeholder, zork_tpl_sentence from sigma::zork::grammar];
+use[zork_explain from sigma::zork::explain];
+use[LABEL, zork_code_row, zork_flow, zork_pad, zork_row from sigma::zork::rows];
+use[zork_prose_on, zork_prose_takes, zork_prose_text from sigma::zork::prose];
+use[zh_about_on from sigma::zork::related];
 
-const LABEL: i64       = 6;  // "note: " / "why:  " / "fix:  " / "book: "
 const INLINE_NOTE: i64 = 40; // a note this short sits beside the underline
 
 const CH_TAB: i64      = 9;
@@ -119,12 +122,17 @@ export func zork_render_body[b: i64, code: i64, msg: i64, src: i64, pos: i64, gu
     if[zork_source_valid[src] == 1 && pos != 0 && zork_source_text[src] != 0 && zork_source_iface[src] == 0] {
         set note_shown = zork_render_snippet[b, src, pos >> 24, pos & 16777215, gutter];
     };
+    expr prose    = zork_prose_on[];
+    mut said: i64 = 0; // the paragraph, in prose mode
+    if[prose == 1] {
+        set said = zork_render_prose[b, gutter, code];
+    };
     expr note = ctx_diag_note[];
     if[cstr_addr[note] != 0 && note_shown == 0] {
         zork_row[b, gutter, "note", note];
     };
     expr because = ctx_diag_because[];
-    if[cstr_addr[because] != 0] {
+    if[cstr_addr[because] != 0 && (said == 0 || zork_prose_takes[cstr_addr[because]] == 0)] {
         zork_row[b, gutter, "because", because];
     };
     expr decl = ctx_diag_decl[];
@@ -145,25 +153,8 @@ export func zork_render_body[b: i64, code: i64, msg: i64, src: i64, pos: i64, gu
         buf_byte[text, 0];
         zork_row[b, gutter, cstr_at[buf_data[label]], cstr_at[buf_data[text]]];
     };
-    // each row stands on its own: a reporter that knows the repair still gets
-    // the grammar engine's why, and a report with neither row gets the frame
-    // defaults (grammar: zork_explain)
-    expr own_why: cstr = cstr_at[ctx_diag_why[]];
-    if[own_why != null] {
-        zork_row[b, gutter, "why", own_why];
-    } else {
-        zork_render_sentence[b, gutter, code, "why"];
-    };
-    expr own_fix: cstr = cstr_at[ctx_diag_fix[]];
-    if[own_fix != null] {
-        zork_row[b, gutter, "fix", own_fix];
-    } else {
-        zork_render_sentence[b, gutter, code, "fix"];
-    };
-    expr see = buf_new[128];
-    if[zork_explain_see[see, code] == 1] {
-        buf_byte[see, 0];
-        zork_row[b, gutter, "see", cstr_at[buf_data[see]]];
+    if[prose == 0] {
+        zork_render_sentences[b, gutter, code];
     };
     mut try_text: i64 = ctx_diag_try[];
     if[try_text == 0] {
@@ -175,6 +166,71 @@ export func zork_render_body[b: i64, code: i64, msg: i64, src: i64, pos: i64, gu
     };
     zork_render_refs[b, gutter, code];
     buf_byte[b, CH_NL];
+}
+
+// the why, fix and see rows. Each stands on its own: a reporter that knows the
+// repair still gets the grammar engine's why, and a report with neither row
+// gets the frame defaults (zork/explain: zork_explain)
+func zork_render_sentences[b: i64, gutter: i64, code: i64] {
+    expr why = zork_row_text[ctx_diag_why[], code, "why"];
+    if[why != 0] {
+        zork_row[b, gutter, "why", cstr_at[why]];
+    };
+    expr fix = zork_row_text[ctx_diag_fix[], code, "fix"];
+    if[fix != 0] {
+        zork_row[b, gutter, "fix", cstr_at[fix]];
+    };
+    expr see = zork_see_text[code];
+    if[see != 0] {
+        zork_row[b, gutter, "see", cstr_at[see]];
+    };
+}
+
+// the same sentences as one paragraph (zork/prose), between the snippet and
+// the rows that are not prose. `sig explain --about` also says where the
+// report is, and lists the related ones itself. Returns the paragraph, or 0.
+func zork_render_prose[b: i64, gutter: i64, code: i64] return[i64] {
+    mut where: i64 = 0;
+    mut see: i64   = 0;
+    if[zh_about_on[] == 1] {
+        set where = ctx_diag_where[];
+    } else {
+        set see = zork_see_text[code];
+    };
+    expr text = zork_prose_text[
+        where,
+        zork_row_text[ctx_diag_why[], code, "why"],
+        cstr_addr[ctx_diag_because[]],
+        zork_row_text[ctx_diag_fix[], code, "fix"],
+        see,
+    ];
+    if[text != 0] {
+        zork_pad[b, gutter];
+        zork_flow[b, text, gutter];
+    };
+    return text;
+}
+
+// the reporter's own sentence, else the grammar engine's; 0 when neither
+func zork_row_text[own_text: i64, code: i64, kind_text: cstr] return[i64] {
+    if[own_text != 0] {
+        return own_text;
+    };
+    expr sentence = buf_new[128];
+    if[zork_explain[sentence, code, kind_text] == 0] {
+        return 0;
+    };
+    buf_byte[sentence, 0];
+    return buf_data[sentence];
+}
+
+func zork_see_text[code: i64] return[i64] {
+    expr see = buf_new[128];
+    if[zork_explain_see[see, code] == 0] {
+        return 0;
+    };
+    buf_byte[see, 0];
+    return buf_data[see];
 }
 
 // `[Zork][Semantic] error[S009]: message`
@@ -567,83 +623,6 @@ export func zork_gutter_line[b: i64, gutter: i64] {
     buf_byte[b, CH_NL];
 }
 
-// ── labelled rows ───────────────────────────────────────────────────────
-
-// `   = label: text`, the text wrapped at ZORK_WIDTH and continued under itself
-export func zork_row[b: i64, gutter: i64, label_text: cstr, text_text: cstr] {
-    expr text  = cstr_addr[text_text];
-    expr label = cstr_addr[label_text];
-    zork_pad[b, gutter];
-    buf_cstr[b, "= "];
-    buf_cstr[b, label_text];
-    buf_byte[b, CH_COLON];
-    // the text starts after the label and at least one space
-    mut room: i64 = LABEL;
-    if[cstr_len[label_text] +% 2 > room] {
-        set room = cstr_len[label_text] +% 2;
-    };
-    zork_pad[b, room -% cstr_len[label_text] -% 1];
-    expr indent     = gutter +% 2 +% room;
-    mut column: i64 = indent;
-    mut p: i64      = text;
-    mut first: i64  = 1;
-    limit[byte_of[p] != 0] {
-        limit[byte_of[p] == CH_SPACE][p +%= 1] {};
-        if[byte_of[p] == 0] {
-            break;
-        };
-        mut end: i64 = p;
-        limit[byte_of[end] != 0 && byte_of[end] != CH_SPACE][end +%= 1] {};
-        expr len = end -% p;
-        if[first == 0 && column +% 1 +% len > ZORK_WIDTH] {
-            buf_byte[b, CH_NL];
-            zork_pad[b, indent];
-            set column = indent;
-        } elif[first == 0] {
-            buf_byte[b, CH_SPACE];
-            set column +%= 1;
-        };
-        buf_mem[b, p, len];
-        set column +%= len;
-        set first = 0;
-        set p     = end;
-    };
-    buf_byte[b, CH_NL];
-}
-
-// `= try:  code`: corrected code, never wrapped; each '\n' starts a line
-// under the first
-export func zork_code_row[b: i64, gutter: i64, label_text: cstr, text: i64] {
-    zork_pad[b, gutter];
-    buf_cstr[b, "= "];
-    buf_cstr[b, label_text];
-    buf_byte[b, CH_COLON];
-    mut room: i64 = LABEL;
-    if[cstr_len[label_text] +% 2 > room] {
-        set room = cstr_len[label_text] +% 2;
-    };
-    zork_pad[b, room -% cstr_len[label_text] -% 1];
-    expr indent = gutter +% 2 +% room;
-    mut p: i64  = text;
-    limit[byte_of[p] != 0][p +%= 1] {
-        buf_byte[b, byte_of[p]];
-        if[byte_of[p] == CH_NL && byte_of[p +% 1] != 0] {
-            zork_pad[b, indent];
-        };
-    };
-    buf_byte[b, CH_NL];
-}
-
-// `= why:` / `= fix:` from the grammar engine, when the code has a template
-export func zork_render_sentence[b: i64, gutter: i64, code: i64, kind_text: cstr] {
-    expr sentence = buf_new[128];
-    if[zork_explain[sentence, code, kind_text] == 0] {
-        return;
-    };
-    buf_byte[sentence, 0];
-    zork_row[b, gutter, kind_text, cstr_at[buf_data[sentence]]];
-}
-
 // the book sections as text: `8.6` or `5.15, 7.9`, or 0 when none
 func zork_refs_text[code: i64] return[i64] {
     mut refs: i64 = ctx_diag_ref[];
@@ -955,11 +934,4 @@ export func zork_render_json[b: i64, banner: i64, kind_text: cstr, code: i64, ms
     };
     buf_cstr[b, "]}}"];
     buf_byte[b, 10];
-}
-
-export func zork_pad[b: i64, n: i64] {
-    mut k: i64 = 0;
-    limit[k < n][k +%= 1] {
-        buf_byte[b, CH_SPACE];
-    };
 }

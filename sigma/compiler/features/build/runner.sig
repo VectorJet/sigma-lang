@@ -39,6 +39,7 @@ use[
     drv_libdir,
     drv_run,
     drv_tool,
+    drv_verbose,
     gget_G_force,
     gget_G_jobs,
     gget_G_self,
@@ -288,6 +289,8 @@ func build_driver_run[plan: i64, want: i64, bname: i64] return[i64] {
     vec_push[rav, cstr_at[int_text[drv_jobs[]]]];
     vec_push[rav, "--force"];
     vec_push[rav, cstr_at[int_text[gget_G_force[]]]];
+    vec_push[rav, "--summary"];
+    vec_push[rav, cstr_at[int_text[drv_verbose[]]]]; // -v
     vec_push[rav, "--bname"];
     vec_push[rav, cstr_at[bname]];
     return pr_run[rav, "sigc build"];
@@ -524,10 +527,12 @@ func harness_exec[runner: cstr, name: cstr, extra: i64] return[i64] {
     limit[i < vec_len[extra]][i += 1] {
         vec_push[rav, cstr_at[vec_at[extra, i]]];
     };
-    // A server is meant to keep this process alive until Ctrl-C. Running it
-    // under pr_run would keep the compiler's live progress footer in its
-    // "starting" state for the entire lifetime of the server. Keep the
-    // foreground process and its output, but do not install that footer.
+    /*
+     * A server is meant to keep this process alive until Ctrl-C. Running it
+     * under pr_run would keep the compiler's live progress footer in its
+     * "starting" state for the entire lifetime of the server. Keep the
+     * foreground process and its output, but do not install that footer.
+     */
     if[cstr_eq[cstr_addr[name], "doc"] == 1
         && vec_len[extra] > 0
         && cstr_eq[vec_at[extra, 0], "serve"] == 1] {

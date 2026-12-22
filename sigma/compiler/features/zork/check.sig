@@ -40,6 +40,7 @@ use[
     cstr_at,
     cstr_eq,
     cstr_len,
+    fe_alloc,
     fe_cstr_of,
     range_is,
     from rt
@@ -85,6 +86,7 @@ use[
     zork_noun_add,
     zork_noun_find,
     zork_noun_text,
+    zork_schema_add,
     zork_tpl_add,
     zork_tpl_code,
     zork_tpl_count,
@@ -213,7 +215,7 @@ func zl_code_ok[c: i64] return[i64] {
 func zl_declare[at: i64] {
     expr rule = node_c[at];
     if[rule == 0 || node_kind[rule] != N_APPLY || node_a[rule] == 0 || node_kind[node_a[rule]] != N_IDENT] {
-        zl_bad[at, "@zork takes a form: domain, code, explain, idiom, noun, frame, deprecated or misuse"];
+        zl_bad[at, "@zork takes a form: domain, code, explain, idiom, noun, frame, schema, deprecated or misuse"];
         return;
     };
     expr args = node_b[rule];
@@ -252,6 +254,30 @@ func zl_declare[at: i64] {
             set gloss = 0;
         };
         zork_noun_add[ty, text, gloss, plural];
+        return;
+    };
+    if[zl_is_form[at, "schema"] == 1] {
+        // @zork schema[NAME, PART, ...]: every argument a string
+        expr parts  = fe_alloc[32 *% 8];
+        mut np: i64 = 0;
+        expr nm     = zl_str[zl_arg[args, 0]];
+        mut k: i64  = 1;
+        limit[zl_arg[args, k] != 0 && np < 32][k +%= 1] {
+            expr part = zl_str[zl_arg[args, k]];
+            if[part == 0 || cstr_len[cstr_at[part]] == 0] {
+                zl_bad[at, "@zork schema[name, part, ...] takes its name and parts as strings"];
+                return;
+            };
+            @unsafe {
+                set deref[bitcast[parts +% np *% 8, rawptr], i64] = part;
+            };
+            set np +%= 1;
+        };
+        if[nm == 0 || cstr_len[cstr_at[nm]] == 0 || np == 0] {
+            zl_bad[at, "@zork schema[name, part, ...] takes its name and at least one part, as strings"];
+            return;
+        };
+        zork_schema_add[nm, parts, np];
         return;
     };
     if[zl_is_form[at, "domain"] == 1] {
@@ -349,7 +375,7 @@ func zl_declare[at: i64] {
         zork_idm_add[pat, why, fix];
         return;
     };
-    zl_bad[at, "Unknown @zork form: use domain, code, explain, idiom, noun, frame, deprecated or misuse"];
+    zl_bad[at, "Unknown @zork form: use domain, code, explain, idiom, noun, frame, schema, deprecated or misuse"];
 }
 
 // is this template already in the table (a module read twice)?

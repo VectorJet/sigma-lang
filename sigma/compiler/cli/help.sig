@@ -400,9 +400,10 @@ export func cli_usage[cmd_text: cstr, status: i64] return[i64] {
         return status;
     };
     if[cstr_eq[cmd, "build"] == 1 || cstr_eq[cmd, "--build"] == 1] {
-        hl["usage: sigc build [target ...] [-j N] [--force] [--plan]\n"];
+        hl["usage: sigc build [target ...] [-j N] [--force] [--plan] [-v]\n"];
         hl["       sigc build --lib SRC -o DIR [--name N] [--dynamic] [--soversion V] [--only P]... [--exclude P]...\n"];
         hl["       sigc --build [build.sig | dir] [target ...]\n"];
+        hl["  -v: end with a summary of what was built\n"];
         hl["  --lib: package SRC as a library: libN.a, libN.iface and libN.manifest (--dynamic: libN.so too)\n"];
         return status;
     };
@@ -411,8 +412,9 @@ export func cli_usage[cmd_text: cstr, status: i64] return[i64] {
         return status;
     };
     if[cstr_eq[cmd, "test"] == 1] {
-        hl["usage: sigc test [args...] [-j N] [--filter S] [--list] [-q]\n"];
+        hl["usage: sigc test [args...] [-j N] [--filter S] [--list] [-q] [-v]\n"];
         hl["       runs ./tests.sig (or ./test.sig), else std::test's default driver\n"];
+        hl["  -v: end with a summary of what passed, failed and was slowest\n"];
         return status;
     };
     if[cstr_eq[cmd, "fmt"] == 1] {
@@ -484,6 +486,7 @@ export func cli_usage[cmd_text: cstr, status: i64] return[i64] {
     if[cstr_eq[cmd, "explain"] == 1] {
         hl["usage: sigc explain [--md] [--all] <what>\n"];
         hl["  S009             a diagnostic code (or a lint: missing-docs)\n"];
+        hl["  S009 --about F:L that report in the file F at line L, at length\n"];
         hl["  provenance       a language concept, from the book\n"];
         hl["  --concepts       every concept\n"];
         hl["  FILE.sig         a file: its header and every declaration\n"];

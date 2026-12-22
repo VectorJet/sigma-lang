@@ -3,7 +3,7 @@ mdoc ring — a fixed-capacity ring buffer of bytes.
 item store Ring 7 public
 sig store Ring { buf: array[u8, 64]; len: i64; cap: i64; }
 doc A ring of bytes; pushes past the capacity fail.
-say Ring is a store with 3 fields, buf (an array of 64 unsigned 8-bit integers), len (a signed 64-bit integer) and cap (a signed 64-bit integer). It always holds that its length is between 0 and its capacity: every op checks this when it returns. Its operations are push and count.
+say Ring is a store with 3 fields, buf (an array of 64 unsigned 8-bit integers), len (a signed 64-bit integer) and cap (a signed 64-bit integer). It always holds that its length is between 0 and its capacity: push and count, its operations, check this when they return.
 see store-invariants,ops,stores
 end
 item op Ring.push 14 public
@@ -20,7 +20,7 @@ end
 item func fill 24 export
 sig export func fill[n: i64, out: noescape mut slice[u8], r: inout Ring] return[i64];
 doc Copy n bytes into out.
-say fill is an exported function that takes n (a signed 64-bit integer), out (a non-escaping, mutable slice of unsigned 8-bit integers) and r (an in-out Ring value), and returns a signed 64-bit integer. It only borrows out: no pointer into it outlives the call. It may change r in place: the caller sees the new value after the call. It requires that n is positive and at most the length of out, and it ensures that the result is between 0 and n. It never allocates, never panics and uses a stack of bounded size.
+say fill is an exported function that takes n (a signed 64-bit integer), out (a non-escaping, mutable slice of unsigned 8-bit integers) and r (an in-out Ring value), and returns a signed 64-bit integer. It only borrows out: no pointer into it outlives the call. It may change r in place: the caller sees the new value after the call. It requires that n is positive and at most the length of out, and in return, it ensures that the result is between 0 and n. It never allocates, never panics and uses a stack of bounded size.
 see noescape,exclusivity,pre,post,profiles
 end
 item func median 30 public

@@ -1073,6 +1073,7 @@ sub 23.21.2 Raising a diagnostic at compile time
 sub 23.21.3 `std::zork` at run time
 sub 23.21.4 The built-in codes are declarations too
 sub 23.21.5 sigdecl: declarations in English
+sub 23.21.6 Paragraphs: `std::zork::prose`
 see zork
 see decl
 end

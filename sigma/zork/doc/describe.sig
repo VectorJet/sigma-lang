@@ -16,9 +16,10 @@
  * The first sentence is sigdecl's (zork/sigdecl/explain); the rest come from
  * what the parser attached to the declaration: parameter modes, the effect
  * level, pre/post clauses (zork/doc/verbal), @profile entries, a store's
- * invariants and ops. Sentences about one subject are aggregated the way
- * SimpleNLG coordinates clauses ("It requires ..., and it ensures ...";
- * "It never allocates and never panics").
+ * invariants and ops. Each is a tagged message about the declaration (an
+ * entity, zork/nlg/refer); the "func" or "store" @zork schema orders them,
+ * and zork/nlg/plan aggregates them ("It never allocates and never panics")
+ * and picks pronouns. zx_module_summary does the same for a whole file.
  *
  * zx_describe[b, item] writes the paragraph. zx_concepts[] names the
  * `sig explain` concepts the paragraph leaned on (comma-separated), for a
@@ -47,13 +48,15 @@ use[
 ];
 use[
     buf_byte,
-    buf_clear,
     buf_cstr,
     buf_data,
     buf_len,
     buf_mem,
     buf_new,
     byte_of,
+    cstr_addr,
+    cstr_at,
+    cstr_len,
     mem_eq,
     range_is,
     from rt
@@ -77,6 +80,41 @@ use[
     from sigma::zork::sigdecl::kinds
 ];
 use[zv_say, zv_set_self from sigma::zork::doc::verbal];
+use[zn_entity, zn_reset, zn_topic from sigma::zork::nlg::refer];
+use[
+    zc_adverb,
+    zc_clause,
+    zc_complement,
+    zc_coord,
+    zc_coord_add,
+    zc_entity,
+    zc_front,
+    zc_indef,
+    zc_modal,
+    zc_name,
+    zc_object,
+    zc_plural,
+    zc_poss,
+    zc_pp,
+    from sigma::zork::nlg::clause
+];
+use[
+    zp_add,
+    zp_clause,
+    zp_count,
+    zp_realise,
+    zp_rel,
+    zp_schema_apply,
+    zp_schema_find,
+    zp_tag,
+    zp_text,
+    from sigma::zork::nlg::plan
+];
+
+const CL_PASSIVE: i64 = 2;
+const R_AND: i64      = 11;
+const R_ELAB: i64     = 16;
+const R_PARA: i64     = 18;
 
 mut G_see: i64   = 0; // the concepts named so far (a buffer)
 mut G_store: i64 = 0; // the store of the op being described, or 0
@@ -95,7 +133,7 @@ func from_inv[c: i64] return[i64] {
     };
     mut m: i64 = node_c[G_store];
     limit[m != 0] {
-        if[(attr_is[m, "inv"] == 1 || attr_is[m, "invariant"] == 1) && node_pos[m] == node_pos[c]] {
+        if[(zx_attr_is[m, "inv"] == 1 || zx_attr_is[m, "invariant"] == 1) && node_pos[m] == node_pos[c]] {
             return 1;
         };
         set m = node_next[m];
@@ -138,19 +176,12 @@ export func zx_concepts[] return[i64] {
 }
 
 // the clause list of a declaration (pre/post/inv/@profile/... N_ATTRs)
-func clauses[n: i64] return[i64] {
+export func zx_clauses[n: i64] return[i64] {
     return node_con[n];
 }
 
-func attr_is[c: i64, w_text: cstr] return[i64] {
+export func zx_attr_is[c: i64, w_text: cstr] return[i64] {
     return (node_kind[c] == N_ATTR && range_is[node_a[c], node_b[c], w_text] == 1) as i64;
-}
-
-// "" for the first sentence of a run about one subject, else the joiner
-func sentence_start[b: i64] {
-    if[buf_len[b] > 0 && byte_of[buf_data[b] +% buf_len[b] -% 1] != 32] {
-        buf_byte[b, 32];
-    };
 }
 
 // the visibility of a top-level declaration, as a word
@@ -205,7 +236,7 @@ func param_has[p: i64, q: i64] return[i64] {
 }
 
 // the parameters qualified q, as "a, b and c" (the count)
-func params_of_mode[b: i64, fnode: i64, q: i64] return[i64] {
+export func zx_params_of_mode[b: i64, fnode: i64, q: i64] return[i64] {
     expr r = sd_from_item[fnode];
     if[r == 0] {
         return 0;
@@ -233,39 +264,50 @@ func params_of_mode[b: i64, fnode: i64, q: i64] return[i64] {
     return cnt;
 }
 
-func param_sentences[b: i64, fnode: i64] {
+// the ownership messages: own, noescape and inout parameters
+func param_messages[fnode: i64] {
     expr t = buf_new[64];
-    if[params_of_mode[t, fnode, SDQ_OWN] > 0] {
-        sentence_start[b];
-        buf_cstr[b, "It takes ownership of "];
-        buf_mem[b, buf_data[t], buf_len[t]];
-        buf_cstr[b, ": the caller's binding is moved and cannot be used after the call."];
+    if[zx_params_of_mode[t, fnode, SDQ_OWN] > 0] {
+        expr c = zx_said["take"];
+        zc_object[c, zc_name[cstr_addr["ownership"], 9]];
+        zc_pp[c, cstr_addr["of"], 2, zc_name[buf_data[t], buf_len[t]]];
+        expr e = zp_rel[R_ELAB];
+        zp_add[e, zp_clause[c]];
+        zp_add[e, text["the caller's binding is moved and cannot be used after the call"]];
+        zx_message["ownership", e];
         see["own"];
     };
-    buf_clear[t];
-    expr nn = params_of_mode[t, fnode, SDQ_NOESCAPE];
+    expr t2 = buf_new[64];
+    expr nn = zx_params_of_mode[t2, fnode, SDQ_NOESCAPE];
     if[nn > 0] {
-        sentence_start[b];
-        buf_cstr[b, "It only borrows "];
-        buf_mem[b, buf_data[t], buf_len[t]];
+        expr c = zx_said["borrow"];
+        zc_adverb[c, cstr_addr["only"], cstr_len["only"]];
+        zc_object[c, zc_name[buf_data[t2], buf_len[t2]]];
+        expr e = zp_rel[R_ELAB];
+        zp_add[e, zp_clause[c]];
         if[nn == 1] {
-            buf_cstr[b, ": no pointer into it outlives the call."];
+            zp_add[e, text["no pointer into it outlives the call"]];
         } else {
-            buf_cstr[b, ": no pointer into them outlives the call."];
+            zp_add[e, text["no pointer into them outlives the call"]];
         };
+        zx_message["ownership", e];
         see["noescape"];
     };
-    buf_clear[t];
-    expr ni = params_of_mode[t, fnode, SDQ_INOUT];
+    expr t3 = buf_new[64];
+    expr ni = zx_params_of_mode[t3, fnode, SDQ_INOUT];
     if[ni > 0] {
-        sentence_start[b];
-        buf_cstr[b, "It may change "];
-        buf_mem[b, buf_data[t], buf_len[t]];
-        buf_cstr[b, " in place: the caller sees the new value"];
-        if[ni > 1] {
-            buf_cstr[b, "s"];
+        expr c = zx_said["change"];
+        zc_modal[c, cstr_addr["may"], cstr_len["may"]];
+        zc_object[c, zc_name[buf_data[t3], buf_len[t3]]];
+        comp[c, "in place"];
+        expr e = zp_rel[R_ELAB];
+        zp_add[e, zp_clause[c]];
+        if[ni == 1] {
+            zp_add[e, text["the caller sees the new value after the call"]];
+        } else {
+            zp_add[e, text["the caller sees the new values after the call"]];
         };
-        buf_cstr[b, " after the call."];
+        zx_message["ownership", e];
         see["exclusivity"];
     };
 }
@@ -274,42 +316,99 @@ func param_sentences[b: i64, fnode: i64] {
  * ── effects ─────────────────────────────────────────────────────────────
  */
 
-func effect_sentence[b: i64, r: i64] {
+// a clause with the described declaration as its subject, fronted by
+// "Being X": the effect level's consequences
+func being[front_text: cstr, verb_text: cstr] return[i64] {
+    expr c = zx_said[verb_text];
+    zc_front[c, cstr_addr[front_text], cstr_len[front_text]];
+    return c;
+}
+
+// the effect messages: purity level, unsafe, foreign, comptime
+func effect_messages[r: i64] {
     expr f = sd_flags[r];
     if[(f & SDF_PURE) != 0] {
-        sentence_start[b];
-        buf_cstr[
-            b,
-            "Being pure, it reads only its arguments and constants, writes only its own locals and does no I/O, so a call with constant arguments can run at compile time.",
+        expr c = being["Being pure", "read"];
+        comp[
+            c,
+            "only its arguments and constants, writes only its own locals and does no I/O, so a call with constant arguments can run at compile time",
         ];
+        zx_message["effects", zp_clause[c]];
         see["purity"];
     } elif[(f & SDF_READONLY) != 0] {
-        sentence_start[b];
-        buf_cstr[b, "Being read-only, it may read any memory but writes only its own locals."];
+        expr c = being["Being read-only", "read"];
+        zc_modal[c, cstr_addr["may"], cstr_len["may"]];
+        comp[c, "any memory but writes only its own locals"];
+        zx_message["effects", zp_clause[c]];
         see["purity"];
     } elif[(f & SDF_ISOLATED) != 0] {
-        sentence_start[b];
-        buf_cstr[
-            b,
-            "Being isolated, it touches only memory reachable from its parameters and captures, and immutable globals.",
-        ];
+        expr c = being["Being isolated", "touch"];
+        comp[c, "only memory reachable from its parameters and captures, and immutable globals"];
+        zx_message["effects", zp_clause[c]];
         see["purity"];
     };
     if[(f & SDF_UNSAFE) != 0] {
-        sentence_start[b];
-        buf_cstr[b, "It is unsafe: a caller takes responsibility for its memory rules, inside an @unsafe block."];
+        expr c = zx_said["be"];
+        comp[c, "unsafe"];
+        expr e = zp_rel[R_ELAB];
+        zp_add[e, zp_clause[c]];
+        zp_add[e, text["a caller takes responsibility for its memory rules, inside an @unsafe block"]];
+        zx_message["effects", e];
         see["unsafe"];
     };
     if[(f & SDF_FOREIGN) != 0] {
-        sentence_start[b];
-        buf_cstr[b, "Its body is foreign code, called through the C ABI."];
+        expr c = zc_clause[zc_poss[zc_entity[G_ent], cstr_addr["body"], cstr_len["body"]], cstr_addr["be"], 2];
+        comp[c, "foreign code, called through the C ABI"];
+        zx_message["effects", zp_clause[c]];
         see["ffi"];
     };
     if[(f & SDF_COMPTIME) != 0] {
-        sentence_start[b];
-        buf_cstr[b, "It runs at compile time."];
+        expr c = zx_said["run"];
+        comp[c, "at compile time"];
+        zx_message["effects", zp_clause[c]];
         see["comptime"];
     };
+}
+
+/*
+ * ── messages ────────────────────────────────────────────────────────────
+ *
+ * The paragraph is built as tagged messages (zork/nlg/plan) about one entity,
+ * the declaration, then ordered by its @zork schema (std/zork/schemas.sig):
+ * aggregation, pronouns and connectives are the plan's and realiser's.
+ */
+
+mut G_ent: i64  = 0; // the declaration being described (zork/nlg/refer)
+mut G_plan: i64 = 0; // its messages, in the order they were found
+
+// a clause whose subject is the declaration
+export func zx_said[verb_text: cstr] return[i64] {
+    return zc_clause[zc_entity[G_ent], cstr_addr[verb_text], cstr_len[verb_text]];
+}
+
+// a complement from a C string: "is *unsafe*"
+func comp[c: i64, s_text: cstr] {
+    zc_complement[c, cstr_addr[s_text], cstr_len[s_text]];
+}
+
+// a text leaf from a C string
+func text[s_text: cstr] return[i64] {
+    return zp_text[cstr_addr[s_text], cstr_len[s_text]];
+}
+
+// add node h to the paragraph as a message of kind tag
+export func zx_message[tag_text: cstr, h: i64] {
+    zp_add[G_plan, zp_tag[h, cstr_addr[tag_text], cstr_len[tag_text]]];
+}
+
+// realise the messages into b, ordered by the schema named
+export func zx_finish[b: i64, schema_text: cstr] {
+    expr r        = zp_schema_find[cstr_addr[schema_text], cstr_len[schema_text]];
+    mut para: i64 = G_plan;
+    if[r != 0] {
+        set para = zp_schema_apply[r, G_plan];
+    };
+    zp_realise[b, para];
 }
 
 /*
@@ -319,9 +418,9 @@ func effect_sentence[b: i64, r: i64] {
 // the conditions of every clause named w, "that A, and that B" (the count)
 func conditions[b: i64, n: i64, w_text: cstr] return[i64] {
     mut cnt: i64 = 0;
-    mut c: i64   = clauses[n];
+    mut c: i64   = zx_clauses[n];
     limit[c != 0] {
-        if[attr_is[c, w_text] == 1 && node_c[c] != 0] {
+        if[zx_attr_is[c, w_text] == 1 && node_c[c] != 0] {
             if[from_inv[c] == 1] {
                 set G_kept +%= 1;
             } else {
@@ -331,9 +430,9 @@ func conditions[b: i64, n: i64, w_text: cstr] return[i64] {
         set c = node_next[c];
     };
     mut k: i64 = 0;
-    set c      = clauses[n];
+    set c      = zx_clauses[n];
     limit[c != 0] {
-        if[attr_is[c, w_text] == 1 && node_c[c] != 0 && from_inv[c] == 0] {
+        if[zx_attr_is[c, w_text] == 1 && node_c[c] != 0 && from_inv[c] == 0] {
             if[k > 0 && k +% 1 == cnt] {
                 buf_cstr[b, ", and "];
             } elif[k > 0] {
@@ -348,7 +447,7 @@ func conditions[b: i64, n: i64, w_text: cstr] return[i64] {
     return cnt;
 }
 
-func contract_sentence[b: i64, n: i64] {
+func contract_messages[n: i64] {
     expr pre   = buf_new[128];
     expr post  = buf_new[128];
     set G_kept = 0;
@@ -357,121 +456,100 @@ func contract_sentence[b: i64, n: i64] {
     expr nq = conditions[post, n, "post"];
     zv_set_self[0];
     if[G_kept > 0] {
-        sentence_start[b];
-        buf_cstr[b, "It keeps "];
-        buf_mem[b, node_a[G_store], node_b[G_store]];
-        buf_cstr[b, "'s invariant."];
+        expr st = zn_entity[node_a[G_store], node_b[G_store], 0, 0, 0, 0];
+        expr c  = zx_said["keep"];
+        zc_object[c, zc_poss[zc_entity[st], cstr_addr["invariant"], cstr_len["invariant"]]];
+        zx_message["contracts", zp_clause[c]];
         see["store-invariants"];
     };
-    if[np == 0 && nq == 0] {
-        return;
-    };
-    sentence_start[b];
     if[np > 0] {
-        buf_cstr[b, "It requires "];
-        buf_mem[b, buf_data[pre], buf_len[pre]];
+        expr c = zx_said["require"];
+        zc_complement[c, buf_data[pre], buf_len[pre]];
+        zx_message["contracts", zp_clause[c]];
         see["pre"];
     };
     if[nq > 0] {
+        expr c = zx_said["ensure"];
+        zc_complement[c, buf_data[post], buf_len[post]];
         if[np > 0] {
-            buf_cstr[b, ", and it ensures "];
-        } else {
-            buf_cstr[b, "It ensures "];
+            // the caller's side, then the function's: a bargain
+            zc_front[c, cstr_addr["in return"], 9];
         };
-        buf_mem[b, buf_data[post], buf_len[post]];
+        zx_message["contracts", zp_clause[c]];
         see["post"];
     };
-    buf_byte[b, 46];
 }
 
 /*
  * ── resource profiles ───────────────────────────────────────────────────
  */
 
-// one profile entry as a verb phrase
-func profile_vp[b: i64, e: i64] {
+// one profile entry as a clause about the declaration
+func profile_clause[e: i64] return[i64] {
     expr p = node_a[e];
     expr n = node_b[e];
     if[range_is[p, n, "no_alloc"] == 1] {
-        buf_cstr[b, "never allocates"];
-    } elif[range_is[p, n, "no_panic"] == 1] {
-        buf_cstr[b, "never panics"];
-    } elif[range_is[p, n, "no_recursion"] == 1] {
-        buf_cstr[b, "never recurses"];
-    } elif[range_is[p, n, "bounded_stack"] == 1] {
-        buf_cstr[b, "uses a stack of bounded size"];
-    } elif[range_is[p, n, "constant_time"] == 1] {
-        buf_cstr[b, "runs in time that does not depend on its secret inputs"];
-    } elif[range_is[p, n, "public"] == 1] {
-        buf_cstr[b, "treats "];
+        return never["allocate"];
+    };
+    if[range_is[p, n, "no_panic"] == 1] {
+        return never["panic"];
+    };
+    if[range_is[p, n, "no_recursion"] == 1] {
+        return never["recurse"];
+    };
+    if[range_is[p, n, "bounded_stack"] == 1] {
+        expr c = zx_said["use"];
+        zc_object[c, zc_indef[cstr_addr["stack of bounded size"], cstr_len["stack of bounded size"]]];
+        return c;
+    };
+    if[range_is[p, n, "constant_time"] == 1] {
+        expr c = zx_said["run"];
+        comp[c, "in time that does not depend on its secret inputs"];
+        return c;
+    };
+    if[range_is[p, n, "public"] == 1] {
+        expr names  = zc_coord[cstr_addr["and"], 3];
         mut it: i64 = node_d[e];
-        limit[it != 0] {
-            buf_mem[b, node_a[it], node_b[it]];
-            set it = node_next[it];
-            if[it != 0 && node_next[it] == 0] {
-                buf_cstr[b, " and "];
-            } elif[it != 0] {
-                buf_cstr[b, ", "];
-            };
+        limit[it != 0][it = node_next[it]] {
+            zc_coord_add[names, zc_name[node_a[it], node_b[it]]];
         };
-        buf_cstr[b, " as public, not secret"];
-    } else {
-        buf_cstr[b, "follows the "];
-        buf_mem[b, p, n];
-        buf_cstr[b, " profile"];
+        expr c = zx_said["treat"];
+        zc_object[c, names];
+        comp[c, "as public, not secret"];
+        return c;
     };
+    expr pb = buf_new[32];
+    buf_cstr[pb, "the "];
+    buf_mem[pb, p, n];
+    buf_cstr[pb, " profile"];
+    expr c = zx_said["follow"];
+    zc_object[c, zc_name[buf_data[pb], buf_len[pb]]];
+    return c;
 }
 
-func profile_sentence[b: i64, n: i64] {
-    // the entries of every @profile clause, in order
-    expr lb    = buf_new[64];
-    mut c: i64 = clauses[n];
-    limit[c != 0] {
-        if[attr_is[c, "profile"] == 1] {
+func never[verb_text: cstr] return[i64] {
+    expr c = zx_said[verb_text];
+    zc_adverb[c, cstr_addr["never"], cstr_len["never"]];
+    return c;
+}
+
+// the entries of every @profile clause, in order, one message each
+func profile_messages[n: i64] {
+    mut found: i64 = 0;
+    mut c: i64     = zx_clauses[n];
+    limit[c != 0][c = node_next[c]] {
+        if[zx_attr_is[c, "profile"] == 1] {
             mut e: i64 = node_c[c];
-            limit[e != 0] {
+            limit[e != 0][e = node_next[e]] {
                 if[node_kind[e] == N_IDENT] {
-                    buf_mem[lb, addr_of[e], 8];
+                    zx_message["profiles", zp_clause[profile_clause[e]]];
+                    set found = 1;
                 };
-                set e = node_next[e];
             };
         };
-        set c = node_next[c];
     };
-    expr cnt = buf_len[lb] / 8;
-    if[cnt == 0] {
-        return;
-    };
-    sentence_start[b];
-    buf_cstr[b, "It "];
-    mut i: i64 = 0;
-    limit[i < cnt][i +%= 1] {
-        if[i > 0 && i +% 1 == cnt] {
-            buf_cstr[b, " and "];
-        } elif[i > 0] {
-            buf_cstr[b, ", "];
-        };
-        profile_vp[b, at[lb, i]];
-    };
-    buf_byte[b, 46];
-    see["profiles"];
-}
-
-mut G_cell: i64 = 0;
-
-func addr_of[v: i64] return[i64] {
-    @unsafe {
-        if[G_cell == 0] {
-            set G_cell = buf_data[buf_new[8]];
-        };
-        set deref[bitcast[G_cell, rawptr], i64] = v;
-        return G_cell;
-    };
-}
-
-func at[lb: i64, i: i64] return[i64] {
-    @unsafe {
-        return deref[bitcast[buf_data[lb] +% i *% 8, rawptr], i64];
+    if[found == 1] {
+        see["profiles"];
     };
 }
 
@@ -480,7 +558,7 @@ func at[lb: i64, i: i64] return[i64] {
  */
 
 // names of the members of kind k, "a, b and c"; the count
-func member_names[b: i64, st: i64, k: i64] return[i64] {
+export func zx_member_names[b: i64, st: i64, k: i64] return[i64] {
     mut cnt: i64 = 0;
     mut it: i64  = node_c[st];
     limit[it != 0] {
@@ -506,16 +584,18 @@ func member_names[b: i64, st: i64, k: i64] return[i64] {
     return cnt;
 }
 
-func store_sentences[b: i64, st: i64] {
+func store_messages[st: i64] {
     // its invariants
     expr ib      = buf_new[128];
     mut cnt: i64 = 0;
     mut it: i64  = node_c[st];
     zv_set_self[1];
     limit[it != 0] {
-        if[(attr_is[it, "inv"] == 1 || attr_is[it, "invariant"] == 1) && node_c[it] != 0] {
+        if[(zx_attr_is[it, "inv"] == 1 || zx_attr_is[it, "invariant"] == 1) && node_c[it] != 0] {
             if[cnt > 0] {
                 buf_cstr[ib, ", and "];
+            } else {
+                buf_cstr[ib, "that "];
             };
             zv_say[ib, node_c[it]];
             set cnt +%= 1;
@@ -523,33 +603,54 @@ func store_sentences[b: i64, st: i64] {
         set it = node_next[it];
     };
     zv_set_self[0];
-    if[cnt > 0] {
-        sentence_start[b];
-        buf_cstr[b, "It always holds that "];
-        buf_mem[b, buf_data[ib], buf_len[ib]];
-        buf_cstr[b, ": every op checks this when it returns."];
-        see["store-invariants"];
-    };
     expr ob = buf_new[64];
-    expr no = member_names[ob, st, N_OPDECL];
-    if[no > 0] {
-        sentence_start[b];
+    expr no = zx_member_names[ob, st, N_OPDECL];
+    if[cnt > 0] {
+        expr c = zx_said["hold"];
+        zc_adverb[c, cstr_addr["always"], cstr_len["always"]];
+        zc_complement[c, buf_data[ib], buf_len[ib]];
+        expr e = zp_rel[R_ELAB];
+        zp_add[e, zp_clause[c]];
+        // the operations are what check it: one sentence says both
+        expr why = buf_new[128];
         if[no == 1] {
-            buf_cstr[b, "Its one operation is "];
+            buf_mem[why, buf_data[ob], buf_len[ob]];
+            buf_cstr[why, ", its one operation, checks this when it returns"];
+        } elif[no > 1] {
+            buf_mem[why, buf_data[ob], buf_len[ob]];
+            buf_cstr[why, ", its operations, check this when they return"];
         } else {
-            buf_cstr[b, "Its operations are "];
+            buf_cstr[why, "every op checks this when it returns"];
         };
-        buf_mem[b, buf_data[ob], buf_len[ob]];
-        buf_byte[b, 46];
+        zp_add[e, zp_text[buf_data[why], buf_len[why]]];
+        zx_message["invariant", e];
+        see["store-invariants"];
+        if[no > 0] {
+            see["ops"];
+        };
+    };
+    if[no > 0 && cnt == 0] {
+        mut head: i64 = 0;
+        if[no == 1] {
+            set head = zc_poss[zc_entity[G_ent], cstr_addr["one operation"], cstr_len["one operation"]];
+        } else {
+            set head = zc_plural[zc_poss[zc_entity[G_ent], cstr_addr["operations"], cstr_len["operations"]]];
+        };
+        expr c = zc_clause[head, cstr_addr["be"], 2];
+        zc_complement[c, buf_data[ob], buf_len[ob]];
+        zx_message["ops", zp_clause[c]];
         see["ops"];
     };
     expr vb = buf_new[64];
-    expr nv = member_names[vb, st, N_VARIANT];
+    expr nv = zx_member_names[vb, st, N_VARIANT];
     if[nv > 0] {
-        sentence_start[b];
-        buf_cstr[b, "Its variants are "];
-        buf_mem[b, buf_data[vb], buf_len[vb]];
-        buf_byte[b, 46];
+        expr c = zc_clause[
+            zc_plural[zc_poss[zc_entity[G_ent], cstr_addr["variants"], cstr_len["variants"]]],
+            cstr_addr["be"],
+            2,
+        ];
+        zc_complement[c, buf_data[vb], buf_len[vb]];
+        zx_message["variants", zp_clause[c]];
         see["unions"];
     };
 }
@@ -612,220 +713,62 @@ export func zx_describe[b: i64, n: i64] {
     if[r == 0] {
         return;
     };
-    sd_explain[b, r];
+    // the declaration is the paragraph's entity; sigdecl's sentence says what it is
+    zn_reset[];
+    zx_begin[sd_name[r], sd_name_len[r]];
+    zn_topic[G_ent];
+    identity[r];
     if[k == N_FUNC || k == N_OPDECL] {
-        param_sentences[b, n];
-        effect_sentence[b, r];
-        contract_sentence[b, n];
-        profile_sentence[b, n];
+        param_messages[n];
+        effect_messages[r];
+        contract_messages[n];
+        profile_messages[n];
         if[node_f[n] != 0] {
             see["generics"];
         };
+        zx_finish[b, "func"];
     } elif[k == N_STORE] {
-        store_sentences[b, n];
+        store_messages[n];
+        zx_finish[b, "store"];
         see["stores"];
-    } elif[k == N_CONST] {
-        see["comptime"];
+    } else {
+        zx_finish[b, "func"];
+        if[k == N_CONST] {
+            see["comptime"];
+        };
     };
 }
 
-/*
- * ── doc comments ────────────────────────────────────────────────────────
- */
-
-// the line [p, e) without leading blanks: its start
-func skip_blank[p: i64, e: i64] return[i64] {
-    mut q: i64 = p;
-    limit[q < e && (byte_of[q] == 32 || byte_of[q] == 9)][q +%= 1] {};
-    return q;
+// sigdecl's sentence ("fill is an exported function that takes ...") as the
+// identity message: a clause "NAME is ..." about the entity, so the next
+// sentences can say "It"; as text when it does not open with the name
+func identity[r: i64] {
+    expr t = buf_new[256];
+    sd_explain[t, r];
+    expr d     = buf_data[t];
+    mut m: i64 = buf_len[t];
+    if[m > 0 && byte_of[d +% m -% 1] == 46] {
+        set m -%= 1;
+    };
+    expr nn = sd_name_len[r];
+    if[m > nn +% 4 && mem_eq[d, nn, cstr_at[sd_name[r]], nn] == 1 && range_is[d +% nn, 4, " is "] == 1] {
+        expr c = zx_said["be"];
+        zc_complement[c, d +% nn +% 4, m -% nn -% 4];
+        zx_message["identity", zp_clause[c]];
+        return;
+    };
+    zx_message["identity", zp_text[d, m]];
 }
 
-// the start of line l (1-based) in [t, t + n), or -1
-func line_start[t: i64, n: i64, l: i64] return[i64] {
-    if[l < 1] {
-        return 0 -% 1;
-    };
-    mut cur: i64 = 1;
-    mut i: i64   = 0;
-    limit[i < n && cur < l][i +%= 1] {
-        if[byte_of[t +% i] == 10] {
-            set cur +%= 1;
-        };
-    };
-    if[cur < l] {
-        return 0 -% 1;
-    };
-    return t +% i;
+// start a paragraph about the entity named [p, n): its messages go to a new
+// plan; returns the entity
+export func zx_begin[p: i64, n: i64] return[i64] {
+    set G_ent  = zn_entity[p, n, 0, 0, 0, 0];
+    set G_plan = zp_rel[R_PARA];
+    return G_ent;
 }
 
-func line_stop[p: i64, e: i64] return[i64] {
-    mut q: i64 = p;
-    limit[q < e && byte_of[q] != 10][q +%= 1] {};
-    return q;
-}
-
-// is the line at s (blanks skipped) an attribute or a contract clause,
-// which sits between a declaration and its comment?
-func is_clause_line[s: i64, e: i64] return[i64] {
-    expr c = byte_of[s];
-    if[c == 64 || c == 35] {
-        return 1; // @profile[...], @zork ..., #[...]
-    };
-    if[range_is[s, 4, "pre["] == 1 || range_is[s, 4, "inv["] == 1 || range_is[s, 5, "post["] == 1] {
-        return (e -% s >= 4) as i64;
-    };
-    return 0;
-}
-
-// the comment block directly above line l of the text [t, t + n), its
-// markers stripped, into b (lines joined with '\n'); 1 when there is one.
-// A /* */ block that opens on line 1 is the module's header, not the
-// declaration's.
-export func zx_doc[b: i64, t: i64, n: i64, l: i64] return[i64] {
-    expr e      = t +% n;
-    mut ln: i64 = l -% 1;
-    // over the declaration's clause lines
-    limit[ln >= 1] {
-        expr s  = line_start[t, n, ln];
-        expr le = line_stop[s, e];
-        expr f  = skip_blank[s, le];
-        if[f >= le || is_clause_line[f, le] == 0] {
-            break;
-        };
-        set ln -%= 1;
-    };
-    if[ln < 1] {
-        return 0;
-    };
-    expr s0  = line_start[t, n, ln];
-    expr le0 = line_stop[s0, e];
-    expr f0  = skip_blank[s0, le0];
-    // a // block: the run of // lines ending at ln
-    if[le0 -% f0 >= 2 && byte_of[f0] == 47 && byte_of[f0 +% 1] == 47] {
-        mut top: i64 = ln;
-        limit[top > 1] {
-            expr s  = line_start[t, n, top -% 1];
-            expr le = line_stop[s, e];
-            expr f  = skip_blank[s, le];
-            if[le -% f < 2 || byte_of[f] != 47 || byte_of[f +% 1] != 47] {
-                break;
-            };
-            set top -%= 1;
-        };
-        mut i: i64 = top;
-        limit[i <= ln][i +%= 1] {
-            expr s     = line_start[t, n, i];
-            expr le    = line_stop[s, e];
-            mut f: i64 = skip_blank[s, le] +% 2;
-            if[f < le && byte_of[f] == 47] {
-                set f +%= 1; // ///
-            };
-            if[f < le && byte_of[f] == 32] {
-                set f +%= 1;
-            };
-            if[i > top] {
-                buf_byte[b, 10];
-            };
-            buf_mem[b, f, le -% f];
-        };
-        return 1;
-    };
-    // a /* */ block that ends at ln
-    if[le0 -% f0 >= 2 && byte_of[le0 -% 1] == 47 && byte_of[le0 -% 2] == 42] {
-        mut top: i64 = ln;
-        limit[top >= 1] {
-            expr s  = line_start[t, n, top];
-            expr le = line_stop[s, e];
-            expr f  = skip_blank[s, le];
-            if[le -% f >= 2 && byte_of[f] == 47 && byte_of[f +% 1] == 42] {
-                break;
-            };
-            set top -%= 1;
-        };
-        if[top < 1 || top == 1] {
-            return 0;
-        };
-        zx_block_text[b, t, n, top, ln];
-        return 1;
-    };
-    return 0;
-}
-
-// lines top..bot of a /* */ comment, the markers and " * " gutters gone
-export func zx_block_text[b: i64, t: i64, n: i64, top: i64, bot: i64] {
-    expr e         = t +% n;
-    mut first: i64 = 1;
-    mut i: i64     = top;
-    limit[i <= bot][i +%= 1] {
-        expr s      = line_start[t, n, i];
-        mut le: i64 = line_stop[s, e];
-        mut f: i64  = skip_blank[s, le];
-        if[i == top && le -% f >= 2 && byte_of[f] == 47 && byte_of[f +% 1] == 42] {
-            set f +%= 2;
-            limit[f < le && byte_of[f] == 42][f +%= 1] {};
-        };
-        if[i == bot && le -% f >= 2 && byte_of[le -% 1] == 47 && byte_of[le -% 2] == 42] {
-            set le -%= 2;
-        };
-        if[f < le && byte_of[f] == 42] {
-            set f +%= 1;
-        };
-        if[f < le && byte_of[f] == 32] {
-            set f +%= 1;
-        };
-        limit[le > f && (byte_of[le -% 1] == 32 || byte_of[le -% 1] == 42) && i == bot][le -%= 1] {};
-        if[le <= f && (i == top || i == bot)] {
-            continue;
-        };
-        if[first == 0] {
-            buf_byte[b, 10];
-        };
-        set first = 0;
-        buf_mem[b, f, le -% f];
-    };
-}
-
-// the module's header comment (a /* */ block opening on line 1, or a //
-// run from line 1), into b; 1 when there is one
-export func zx_module_doc[b: i64, t: i64, n: i64] return[i64] {
-    expr e  = t +% n;
-    expr le = line_stop[t, e];
-    expr f  = skip_blank[t, le];
-    if[le -% f >= 2 && byte_of[f] == 47 && byte_of[f +% 1] == 42] {
-        mut bot: i64 = 1;
-        mut s: i64   = t;
-        limit[s < e] {
-            expr l2 = line_stop[s, e];
-            if[l2 -% s >= 2 && mem_eq[l2 -% 2, 2, "*/", 2] == 1] {
-                break;
-            };
-            set bot +%= 1;
-            set s = l2 +% 1;
-        };
-        zx_block_text[b, t, n, 1, bot];
-        return 1;
-    };
-    if[le -% f >= 2 && byte_of[f] == 47 && byte_of[f +% 1] == 47] {
-        mut i: i64 = 1;
-        mut s: i64 = t;
-        limit[s < e] {
-            expr l2 = line_stop[s, e];
-            expr f2 = skip_blank[s, l2];
-            if[l2 -% f2 < 2 || byte_of[f2] != 47 || byte_of[f2 +% 1] != 47] {
-                break;
-            };
-            mut q: i64 = f2 +% 2;
-            if[q < l2 && byte_of[q] == 32] {
-                set q +%= 1;
-            };
-            if[i > 1] {
-                buf_byte[b, 10];
-            };
-            buf_mem[b, q, l2 -% q];
-            set i +%= 1;
-            set s = l2 +% 1;
-        };
-        return 1;
-    };
-    return 0;
+// has the paragraph no messages yet?
+export func zx_said_nothing[] return[i64] {
+    return (zp_count[G_plan] == 0) as i64;
 }

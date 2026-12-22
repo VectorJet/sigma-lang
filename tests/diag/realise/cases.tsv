@@ -1,0 +1,87 @@
+# sig explain --realise golden cases (tests/harness/toolchain.sig, the realise case).
+# One case per line: SPEC<TAB>EXPECTED. SPEC is zork/nlg/spec syntax. Check new English by hand
+# before adding a line.
+subj:=fill | verb:take | obj:ownership | pp:of =s	fill takes ownership of s.
+subj:=fill | verb:borrow | obj:=out	fill borrows out.
+subj:the caller | verb:see | obj:the new value* | post:after the call	The caller sees the new value after the call.
+subj:bytes* | verb:be | comp:raw	Bytes are raw.
+subj:=x & =y | verb:be | comp:slices	x and y are slices.
+subj:=x / bytes* | verb:be | comp:empty	x or bytes are empty.
+subj:bytes* / =x | verb:be | comp:empty	Bytes or x is empty.
+subj:@I | verb:be | neg | comp:sure	I am not sure.
+subj:@you | verb:be | comp:right | tense:past	You were right.
+subj:@it | verb:stop | tense:past	It stopped.
+subj:@it | verb:fit | tense:past	It fit.
+subj:@it | verb:find | obj:the module | tense:past	It found the module.
+subj:@they | verb:carry out | obj:the plan | tense:past	They carried out the plan.
+subj:@it | verb:take | neg | obj:=s	It does not take s.
+subj:@it | verb:take | neg | obj:=s | tense:past	It did not take s.
+subj:@it | verb:be | neg | comp:pure	It is not pure.
+subj:@it | verb:outlive | modal:can | neg | obj:the call	It cannot outlive the call.
+subj:@it | verb:allocate | modal:must | neg	It must not allocate.
+subj:@it | verb:run | tense:future	It will run.
+subj:@it | verb:run | tense:future | neg	It will not run.
+subj:@it | verb:run | perfect	It has run.
+subj:@it | verb:run | perfect | prog | tense:past	It had been running.
+subj:@it | verb:open | prog	It is opening.
+subj:@it | adv:never | verb:panic	It never panics.
+subj:@it | adv:never | verb:run | perfect	It has never run.
+subj:@it | verb:take | adv:always | neg | obj:=s	It does not always take s.
+subj:=v | verb:be | adv:always | comp:sorted	v is always sorted.
+subj:=v | verb:be | adv:always | neg | comp:sorted	v is not always sorted.
+obj:=s | verb:use | passive | modal:can | neg | pp:after the call	s cannot be used after the call.
+obj:the binding | verb:move | passive | tense:past	The binding was moved.
+subj:the caller | obj:=s | verb:move | passive | tense:past	s was moved by the caller.
+obj:@they | verb:check | passive | perfect	They have been checked.
+verb:declare | imp | obj:@it | pp:with mut	Declare it with mut.
+verb:move | imp | neg | obj:=x	Do not move x.
+verb:be | imp | neg | comp:afraid	Do not be afraid.
+subj:@they | verb:give | iobj:@she | obj:a apple | tense:future | neg	They will not give her an apple.
+subj:@he | verb:give | iobj:@they | obj:an unit	He gives them a unit.
+subj:@she | verb:see | obj:@he	She sees him.
+subj:@we | verb:see | obj:@you	We see you.
+subj:@it's length | verb:be | comp:positive	Its length is positive.
+subj:Ring's length | verb:stay | pp:between 0 & its capacity	Ring's length stays between 0 and its capacity.
+subj:the fields* | verb:hold | obj:the bytes*	The fields hold the bytes.
+subj:=Ring | verb:be | cnp:a store	Ring is a store.
+subj:the binding | verb:be | cnp:an immutable binding	The binding is an immutable binding.
+front:After the call | subj:=s | verb:be | neg | comp:valid	After the call, s is not valid.
+subj:=fill | verb:take | obj:=n & =out & =r ;and subj:=fill | verb:return | obj:a boolean	fill takes n, out and r and returns a boolean.
+subj:@it | verb:require | obj:A ;and subj:@it | verb:ensure | obj:B ;and subj:@it | adv:never | verb:panic	It requires A, ensures B and never panics.
+obj:=x | verb:declare | passive | tense:past | pp:without mut ;so subj:@it | verb:change | modal:can | neg	x was declared without mut, so it cannot change.
+subj:@it | verb:borrow | obj:=out ;but subj:@it | verb:change | modal:may | obj:=r | comp:in place	It borrows out but may change r in place.
+subj:@she | verb:board | obj:the Kestrel | tense:past ;and subj:@she | verb:check | obj:the fuel | tense:past ;but subj:the gauge | verb:read | comp:empty | tense:past ;so subj:@she | verb:radio | obj:the tower | tense:past	She boarded the Kestrel and checked the fuel, but the gauge read empty, so she radioed the tower.
+verb:declare | imp | obj:=buf | pp:with mut ;then subj:=fill | verb:write | modal:can | pp:into @it	Declare buf with mut, then fill can write into it.
+subj:$$fill:function | verb:take | obj:ownership | pp:of $$s:parameter // subj:$fill | verb:borrow | neg | obj:$s // obj:$s | verb:copy | neg | passive	The function fill takes ownership of the parameter s. It does not borrow s. s is not copied.
+subj:$fill | verb:take | obj:ownership | pp:of $s // subj:$fill | verb:return | obj:nothing	fill takes ownership of s. It returns nothing.
+subj:$fill | verb:take | obj:ownership | pp:of $s // obj:$s | verb:move | passive | tense:past	fill takes ownership of s. s was moved.
+obj:$x | verb:declare | passive | tense:past | pp:without mut ;so subj:$x | verb:change | modal:can | neg	x was declared without mut, so it cannot change.
+subj:$Ada:pilot:she | verb:board | obj:$Kestrel:ship | tense:past // subj:$Ada | verb:check | obj:$Kestrel | tense:past // subj:$Kestrel | verb:be | comp:old | tense:past	Ada boarded Kestrel. She checked it. It was old.
+subj:$Ada:pilot:she | verb:greet | obj:$Eve:engineer:she | tense:past // subj:$Ada | verb:like | obj:$Eve | tense:past	Ada greeted Eve. She liked Eve.
+subj:$Ada:pilot:she | verb:greet | obj:$Bob:engineer:he | tense:past // subj:$Ada | verb:like | obj:$Bob | tense:past // subj:$Bob | verb:smile | tense:past	Ada greeted Bob. She liked him. He smiled.
+subj:$fill | verb:write | obj:$fill's buffer	fill writes its buffer.
+subj:$a & $b | verb:be | comp:slices // subj:$a | verb:be | comp:empty	a and b are slices. a is empty.
+subj:$items:list* | verb:be | comp:sorted // subj:$items | verb:be | neg | comp:empty	items are sorted. They are not empty.
+subj:$Ring | verb:hold | obj:bytes* // subj:$Ring's length | verb:stay | pp:below $Ring's capacity	Ring holds bytes. Its length stays below its capacity.
+subj:$fill | verb:copy | obj:bytes* | pp:into $out // subj:$out | verb:outlive | neg | obj:the call	fill copies bytes into out. out does not outlive the call.
+subj:$fill | verb:require | obj:A ;and subj:$fill | verb:ensure | obj:B // subj:$fill | adv:never | verb:panic	fill requires A and ensures B. It never panics.
+subj:$fill | verb:borrow | obj:$out ;but subj:$fill | verb:change | modal:may | obj:$r | comp:in place // subj:$r | verb:keep | obj:its invariant	fill borrows out but may change r in place. r keeps its invariant.
+and(subj:$fill | verb:require | obj:A ;; subj:$fill | verb:ensure | obj:B ;; subj:$fill | adv:never | verb:panic)	fill requires A, ensures B and never panics.
+and(subj:$x | verb:be | cnp:a slice ;; subj:$y | verb:be | comp:empty)	x is a slice, and y is empty.
+and(subj:$x | verb:be | cnp:a slice ;; subj:$x | verb:be | comp:sorted ;; subj:$y | verb:be | comp:empty ;; subj:$z | verb:be | comp:full)	x is a slice and is sorted, y is empty, and z is full.
+seq(verb:declare | imp | obj:$buf | pp:with mut ;; subj:$fill | verb:write | modal:can | pp:into $buf)	First declare buf with mut, then fill can write into it.
+seq(verb:open | imp | obj:the file ;; verb:read | imp | obj:@it ;; verb:close | imp | obj:@it)	First open the file, then read it, and then close it.
+so(obj:$x | verb:declare | passive | tense:past | pp:without mut ;; subj:$x | verb:change | modal:can | neg)	x was declared without mut, so it cannot change.
+because(subj:$x | verb:change | modal:can | neg ;; obj:$x | verb:declare | passive | tense:past | pp:without mut)	x cannot change because it was declared without mut.
+but(subj:$fill | verb:compile ;; obj:$fill's result | verb:use | passive | neg)	fill compiles, but its result is not used.
+if(subj:$n | verb:be | comp:0 ;; subj:$fill | verb:return | post:early)	If n is 0, fill returns early.
+elab(subj:$fill | adv:only | verb:borrow | obj:$out ;; subj:no pointer into it | verb:outlive | obj:the call)	fill only borrows out: no pointer into it outlives the call.
+although(subj:$median | verb:be | comp:pure ;; subj:$median | verb:panic | modal:may)	Although median is pure, it may panic.
+so(and(subj:$x | verb:be | cnp:a binding ;; obj:$x | verb:declare | passive | tense:past | pp:without mut) ;; subj:$x | verb:change | modal:can | neg)	x is a binding and was declared without mut, so it cannot change.
+para(subj:$$fill:function | verb:take | obj:ownership | pp:of $s ;; subj:$fill | verb:return | obj:nothing)	The function fill takes ownership of s. It returns nothing.
+and(t:'n' is a signed 64-bit integer ;; t:'n' was declared without mut ;; t:'n' cannot change)	'n' is a signed 64-bit integer, was declared without mut and cannot change.
+schema:func(#contracts subj:$fill | verb:require | obj:A ;; #identity subj:$$fill:function | verb:copy | obj:bytes* ;; #params subj:$fill | verb:take | obj:$n ;; #contracts subj:$fill | verb:ensure | obj:B ;; #params subj:$fill | verb:take | obj:$out)	The function fill copies bytes. It takes n and out. It requires A and ensures B.
+schema:func(#profiles subj:$fill | adv:never | verb:allocate ;; #identity subj:$fill | verb:copy | obj:bytes* ;; #note subj:$fill | verb:be | comp:old)	fill copies bytes. It never allocates. It is old.
+schema:summary(#cache t:290 results came from the cache ;; #counts t:412 tests passed and 3 failed ;; #slowest t:the slowest was yaml::anchors at 1.8 s)	412 tests passed and 3 failed. The slowest was yaml::anchors at 1.8 s. 290 results came from the cache.
+and(subj:$fill | verb:take | obj:$n ;; subj:$fill | verb:take | obj:$out ;; subj:$fill | verb:take | obj:$r ;; subj:$fill | verb:return | obj:a count)	fill takes n, out and r and returns a count.
+seq(verb:take | imp | obj:$the key ;; verb:open | imp | obj:the door | pp:with $the key)	First take the key, then open the door with it.
