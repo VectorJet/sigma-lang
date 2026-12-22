@@ -121,11 +121,11 @@ __irq_handler:
 	@ mixes the next frame (m4aSoundMain). Weak: 0 when the program has no audio.
 	push	{r1, lr}
 	tst	r1, #1
-	ldrne	r0, =__gba_audio_vblank
+	ldrne	r0, =gba.audio.__gba_audio_vblank
 	blne	__irq_call
 	ldr	r1, [sp]
 	tst	r1, #4
-	ldrne	r0, =__gba_audio_vcount
+	ldrne	r0, =gba.audio.__gba_audio_vcount
 	blne	__irq_call
 	pop	{r1, lr}
 	bx	lr
@@ -134,8 +134,8 @@ __irq_handler:
 @ __irq_call(fn): call a Sigma function (AAPCS) from the IRQ handler. It runs
 @ in system mode on the interrupted program's stack (the IRQ stack is small),
 @ with interrupts still masked, then returns to IRQ mode. fn = 0: nothing.
-	.weak	__gba_audio_vblank
-	.weak	__gba_audio_vcount
+	.weak	gba.audio.__gba_audio_vblank
+	.weak	gba.audio.__gba_audio_vcount
 	.type __irq_call, %function
 __irq_call:
 	cmp	r0, #0

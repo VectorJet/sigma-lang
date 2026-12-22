@@ -21,7 +21,8 @@
  * mixed last frame, and the scanline-0 (VCOUNT) interrupt runs the tracker, effects and streams and
  * mixes the next frame. A slow game frame therefore never stalls or garbles the sound, and the game
  * has the whole vertical blank for its own VRAM work. runtime/gba/crt0.s calls __gba_audio_vblank[] and
- * __gba_audio_vcount[] below (exported: crt0 links to them by name).
+ * __gba_audio_vcount[] below, by their symbols (gba.audio.NAME). The references are weak, for programs
+ * with no audio, so renaming one here only makes the game silent.
  *
  * The functions here take a lock while they change engine state (like m4a's ident check): if the
  * interrupt lands inside one, it mixes the voices as they are and leaves the tracker for next frame.
