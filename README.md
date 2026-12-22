@@ -142,7 +142,7 @@ One part alone, with **build/sigc run tools/tasks/**_task_**.sigs**:
 The CI gate also needs the cross toolchains: **make install-deps** installs
 them, and [the CI workflow](.github/workflows/ci.yml) is the Ubuntu set. The
 GBA emulator tests are separate: **tools/tasks/gba.sigs** runs them when mGBA
-tooling is installed.
+tooling is installed (**make install-deps** *distro* **dev**; Fedora packages no mGBA).
 
 After cloning, install the repository's optional local Git hooks once:
 

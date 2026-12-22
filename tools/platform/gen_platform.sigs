@@ -2,7 +2,9 @@
 /*
  * tools/platform/gen_platform.sigs [build/external/musl] — generate
  * std/platform/syscall/{errno,calls}.sig from musl and the syscall table.
- * Run from the repository root, after gen_syscalls.sigs.
+ * Run from the repository root, after gen_syscalls.sigs. The checked-in
+ * tables match musl v1.2.6:
+ *   git clone --branch v1.2.6 https://git.musl-libc.org/git/musl build/external/musl
  *
  * errno.sig  every E* constant (musl arch/generic/bits/errno.h, the same on
  *            amd64, arm64 and rv64) with musl's strerror messages
@@ -593,4 +595,6 @@ limit[p < slen[common[..]]] {
 expr ot = o.to_owned[]?;
 expr cp = cat[[OUT, "calls.sig"]]?;
 script::write[cp[..], ot[..]]?;
+// named, since sigc fmt passes over generated files in a directory
+script::run[["build/sigc", "fmt", cp[..]]]?;
 io::print[f"errno: {errs.count[]} names, {msg.count[]} messages; raw: {ncommon} wrappers\n"];

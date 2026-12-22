@@ -138,7 +138,9 @@ uninstall:
 #                                     valgrind, strace, ltrace, hyperfine,
 #                                     clang/lld/llvm, gdb, ccache, ...
 #                                     qemu's build deps, and pandoc +
-#                                     typst for the book PDF (sigc book)
+#                                     typst for the book PDF (sigc book),
+#                                     and mGBA, Xvfb and gbafix for the GBA
+#                                     ROM tests (tools/tasks/gba.sigs)
 #   make install-deps <distro> qemu   qemu-user with TCG plugins, built from
 #                                     a shallow clone on half the cores
 #                                     (tools/dev/build-qemu.sh; implies dev)
@@ -178,24 +180,25 @@ DEPS_gentoo  := dev-lang/nasm dev-vcs/git sys-devel/crossdev dev-debug/gdb app-e
 DEV_debian   := linux-perf time valgrind strace ltrace hyperfine ccache \
 	clang lld llvm binutils-multiarch file less htop bc python3 python3-venv \
 	ninja-build pkg-config libglib2.0-dev flex bison \
-	pandoc curl xz-utils
+	pandoc curl xz-utils mgba-qt xvfb imagemagick
 DEV_arch     := perf time valgrind strace ltrace hyperfine ccache clang lld llvm \
 	file htop bc python ninja pkgconf glib2 flex bison \
-	pandoc-cli typst
+	pandoc-cli typst mgba-qt xorg-server-xvfb imagemagick
 DEV_fedora   := perf time valgrind strace ltrace hyperfine ccache clang lld llvm \
 	file htop bc python3 ninja-build pkgconf glib2-devel flex bison \
-	pandoc typst
+	pandoc typst xorg-x11-server-Xvfb ImageMagick
 DEV_alpine   := perf valgrind strace ltrace hyperfine ccache clang lld llvm \
 	file htop bc python3 ninja pkgconf glib-dev flex bison linux-headers \
 	coreutils findutils grep sed gawk diffutils util-linux \
-	pandoc-cli typst
+	pandoc-cli typst mgba-qt xvfb-run imagemagick
 DEV_void     := perf time valgrind strace ltrace hyperfine ccache clang lld llvm \
 	file htop bc python3 ninja pkg-config glib-devel flex bison \
-	pandoc typst
+	pandoc typst mgba-qt xvfb-run ImageMagick
 DEV_gentoo   := dev-util/perf sys-process/time dev-debug/valgrind dev-debug/strace \
 	dev-debug/ltrace app-benchmarks/hyperfine dev-util/ccache llvm-core/clang \
 	llvm-core/lld dev-build/ninja dev-libs/glib \
-	app-text/pandoc-bin app-text/typst
+	app-text/pandoc-bin app-text/typst games-emulation/mgba x11-misc/xvfb-run \
+	media-gfx/imagemagick
 
 install-deps:
 	@test -n "$(DISTRO)" || { echo "usage: make install-deps <$(DEPS_DISTROS)>"; exit 2; }
@@ -207,7 +210,8 @@ install-deps:
 	arch)   $(SUDO) pacman -S --needed --noconfirm $(DEPS_arch) $(if $(DEPS_DEV),$(DEV_arch)); \
 		[ "$(HOSTM)" = x86_64 ] || echo "note: x86_64-linux-gnu-gcc is in the AUR on non-x86 Arch";; \
 	fedora) $(SUDO) dnf install -y $(DEPS_fedora) $(if $(DEPS_DEV),$(DEV_fedora)); \
-		echo "note: Fedora's cross gcc has no target glibc; -static cross links need a sysroot (see docs)";; \
+		echo "note: Fedora's cross gcc has no target glibc; -static cross links need a sysroot (see docs)"; \
+		[ -z "$(DEPS_DEV)" ] || command -v mgba-qt >/dev/null || echo "note: Fedora packages no mGBA; the GBA ROM tests skip without mgba-qt (https://mgba.io)";; \
 	alpine) $(SUDO) apk add $(DEPS_alpine) $(if $(DEPS_DEV),$(DEV_alpine)); \
 		echo "note: Alpine packages no Linux-target cross gcc; the cross suites skip targets without one (or install a musl-cross toolchain)";; \
 	void)   $(SUDO) xbps-install -Sy $(DEPS_void) $(if $(DEPS_DEV),$(DEV_void)); \
@@ -215,7 +219,8 @@ install-deps:
 	gentoo) $(SUDO) emerge --noreplace $(DEPS_gentoo) $(if $(DEPS_DEV),$(DEV_gentoo)) && \
 		for t in aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu x86_64-pc-linux-gnu arm-none-eabi; do \
 			[ "$$t" = "$(HOSTM)-pc-linux-gnu" ] || $(SUDO) crossdev --stable -t $$t || exit 1; done; \
-		echo "note: set QEMU_USER_TARGETS=\"aarch64 x86_64 riscv64 arm\" for app-emulation/qemu";; \
+		echo "note: set QEMU_USER_TARGETS=\"aarch64 x86_64 riscv64 arm\" for app-emulation/qemu"; \
+		[ -z "$(DEPS_DEV)" ] || echo "note: set USE=gui for games-emulation/mgba (mgba-qt, the GBA ROM tests)";; \
 	*) echo "install-deps: unknown distro $(DISTRO) ($(DEPS_DISTROS))"; exit 2;; \
 	esac
 	@# the suites call the host's own toolchain as <arch>-linux-gnu-*, the name
@@ -226,6 +231,7 @@ install-deps:
 		done; \
 		echo "install-deps: aliased the native toolchain as $(HOSTM)-linux-gnu-* in /usr/local/bin"; \
 	fi
+	@$(if $(DEPS_DEV),SUDO="$(SUDO)" sh tools/dev/build-gbafix.sh,:)
 	@$(if $(DEPS_QEMU),SUDO="$(SUDO)" sh tools/dev/build-qemu.sh,:)
 
 # `make install-deps debian`: the distro name is an argument, not a target

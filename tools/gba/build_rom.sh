@@ -27,6 +27,11 @@ base=$(basename "$out" .gba)
 GBAFIX=${GBAFIX:-$(command -v gbafix || echo /opt/devkitpro/tools/bin/gbafix)}
 
 "$root/build/sigc" -t arm32 -S "$src" -o "$tmp/$base.sigil" >/dev/null
+# GBA_STOPS: functions a debugger stops at, kept out of line so that they have
+# an address (sigil would inline a small one away)
+for f in ${GBA_STOPS:-}; do
+	sed "s/^func \(.*@$f(\)/noinline func \1/" "$tmp/$base.sigil" > "$tmp/$base.stops" && mv "$tmp/$base.stops" "$tmp/$base.sigil"
+done
 cat "$root/runtime/gba/ewram.sigil" "$root/runtime/gba/rt_gba.sigil" "$tmp/$base.sigil" > "$tmp/$base.all.sigil"
 "$root/build/sigil" -t arm32 -F "$opt" "$tmp/$base.all.sigil" > "$tmp/$base.s"
 # raw @asm bodies travel as `# sigma-asm:` lines (as the sigc driver does)

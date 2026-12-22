@@ -4,10 +4,14 @@
 cd "$(dirname "$0")/../.." || exit 1
 command -v arm-none-eabi-ld >/dev/null 2>&1 || { echo "SKIP: no arm-none-eabi binutils"; exit 0; }
 
+# where the memory dumps below stop (build_rom.sh keeps them out of line)
+GBA_STOPS="all_done frame_done"
+export GBA_STOPS
+
 # check <name> <halt-symbol> <check>...   (build tests/gba/<name>.sig, then run)
 check() {
 	name=$1; halt=$2; shift 2
-	tools/gba/build_rom.sh "tests/gba/$name.sig" "build/gba/$name.gba" >/dev/null || { echo "FAIL: $name: build"; exit 1; }
+	GBA_STOPS="$GBA_STOPS $halt ${THEN:-}" tools/gba/build_rom.sh "tests/gba/$name.sig" "build/gba/$name.gba" >/dev/null || { echo "FAIL: $name: build"; exit 1; }
 	KEEP_SAV=${KEEP_SAV:-} HALT=$halt SKIP=${SKIP:-0} THEN=${THEN:-} THEN_SKIP=${THEN_SKIP:-0} tools/gba/run_check.sh "build/gba/$name.gba" "build/gba/$name.elf" "$@"
 	rc=$?
 	# some shells keep `VAR=x check ...` assignments after the call: do not let them leak
@@ -24,6 +28,9 @@ check data __main_returned "0x06000000=0x3039,0x0000,0x303a,0x0000,0x0000,0x0000
 check lib __main_returned "0x06000000=0x7c00" "0x06002592=0x7c00" "0x06002594=0x001f" "0x06002776=0x001f" "0x060025d0=0x7c00" "0x06007094=0x7c00" "0x02000000=0x0000"
 # text: "Hi 42" at (0,0) in white on black; H is #...# on its first row, number() returns x = 40
 check text __main_returned "0x06000000=0x0000,0x7fff,0x0000,0x0000,0x0000,0x7fff,0x0000" "0x02000000=0x0028,0x0000"
+# effect handlers: 42 = every resumed and aborted value is right; the defers'
+# log is 112112, the last three written on the way out of an abort
+check handlers __main_returned "0x02000000=0x002a,0x0000,0xb5f0,0x0001"
 # Mode-0 dialogue UI: a VRAM character block, screen block and BG palette are
 # allocated and released/reused; a long message advances over three pages;
 # actual BG map entries contain the generated frame, glyph, accent and fill

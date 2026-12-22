@@ -22,7 +22,8 @@ The finished game is `examples/gba/starfall.gba` (D-pad left/right to dodge, STA
 ## Tests
 
 `tools/tasks/gba.sigs` (not part of `make test`: needs a virtual display and TCP port 2345;
-skips when `mgba-qt`, `xvfb-run`, `gdb-multiarch` or ImageMagick are missing).
+skips when `mgba-qt`, `xvfb-run`, `gdb-multiarch` or ImageMagick are missing;
+`make install-deps <distro> dev` installs them and `gbafix`, except mGBA on Fedora).
 
 `tools/tasks/gba-build.sigs` (part of `make ci`) is the no-emulator build gate: it links the
 Packdemo and every other GBA ROM, including `tests/gba/unwind.sig`, which forces libgcc's
@@ -31,6 +32,7 @@ toolchain or `gbafix` is missing.
 
 * `run_check.sh rom elf "addr-or-symbol=0xHALF,..."` runs the ROM in mGBA with its gdb stub,
   stops at `__main_returned` (or `HALT=symbol`, `SKIP=n` hits ignored) and compares halfwords.
+  Build with `GBA_STOPS="symbol ..."` to keep a small function out of line, so it has an address.
 * `screenshot.sh rom out.png` + `check_pixels.py` check what is on screen (3x scale).
 * mGBA writes `<rom>.sav` for whichever backup device the ROM declares; `run_check.sh` deletes it
   first (`KEEP_SAV=1` keeps it), so runs are deterministic.

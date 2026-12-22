@@ -15,6 +15,7 @@ resolve() {
 }
 sym=${HALT:-__main_returned}   # HALT=__gba_hang for programs that must panic; SKIP=n ignores the first n hits; THEN=symbol [THEN_SKIP=n] then runs on to a second stop
 halt=$(arm-none-eabi-nm "$elf" | awk -v s="$sym" '$3==s{print "0x"$1}')
+[ -n "$halt" ] || { echo "FAIL: $sym is not a symbol of $elf (inlined? see GBA_STOPS in build_rom.sh)"; exit 1; }
 cmd=$(mktemp); log=$(mktemp)
 { echo "set pagination off"; echo "target remote :2345"; echo "break *$halt"; echo "ignore 1 ${SKIP:-0}"; echo "continue"
   # THEN=symbol: after that stop, run on to a second symbol (THEN_SKIP=n hits ignored); KEEP_SAV=1 keeps the .sav file between runs
