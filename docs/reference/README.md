@@ -80,7 +80,7 @@ the reference gate re-checks it from the page.
 | `interfaces.md` | `iface_values.sig`, `constraints.sig` |
 | `profiles.md` | `profiles.sig` |
 | `testing.md` | `test_options.sig`, `harness.sig` |
-| `zork.md` | `onerror.sig`, `main_result_ok.sig` |
+| `zork.md` | `onerror.sig`, `main_result_ok.sig`, `zork_prose_test.sig` |
 | `closures.md` | `closures.sig`, `closure_stack_env.sig` |
 | `ownership.md` | `take_swap.sig`, `borrow_from.sig` |
 | `layout.md` | `packed_layout.sig` |

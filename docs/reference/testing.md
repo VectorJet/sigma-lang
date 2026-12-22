@@ -54,6 +54,25 @@ func main[] return[i64] {
 > stdout and exit status. Expectation comments are not compiled into the
 > program. A failing line points at the comment and at the program's output.
 
+## Closing summary
+
+`sigc test DIR -v` ends with a paragraph under the count line. Without `-v`
+nothing is added.
+
+```text
+✗ test ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰ 412/415 passed · 3 failed (0:41)
+  412 tests passed, and 3 failed. The failures were a.sig, b.sig and c.sig in
+  tests/names. The slowest was tests/names/a.sig at 1.8 s. 290 results came
+  from the cache.
+```
+
+- Up to three failures are named. More are given by the directory they share,
+  or by the first one.
+- The slowest case is named when it took at least 100 ms.
+- A program that uses `std::test::harness` gets the paragraph from
+  `harness::finish[]`. A case whose result a cache kept calls
+  `test::from_cache[]`.
+
 ## Test items
 
 A test item is `@test[...]` with a name and a body, at the top level of a

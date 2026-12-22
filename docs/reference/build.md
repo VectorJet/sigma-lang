@@ -21,6 +21,7 @@ ships no separate build language.
 |---|---|
 | `sigc build` | Build every target of the project |
 | `sigc build NAME` | Build one target and its dependencies |
+| `sigc build -v` | End with a summary of what was built |
 | `sigc --build` | Run `./build.sig` |
 | `sigc --build --plan` | Print the build graph, run nothing |
 | `sigc --build -j 4` | Four jobs at a time |
@@ -38,7 +39,7 @@ ships no separate build language.
 - The build program is itself compiled and cached. Editing it, or a module it
   imports, rebuilds the runner; an unchanged runner starts at once.
 - `SIGMA.toml` keys: `[sigma] mode`, `[sigma] target`, `[build] optimize`,
-  `[build.cache] ...`, `[fmt] rules`, `[nit] rules`.
+  `[build.cache] ...`, `[fmt] rules`, `[nit] rules`, `[zork] prose`.
 - A syntax error in `SIGMA.toml` is D047. A wrong key kind is D047 too.
 - Paths in a build program are relative to the file's directory, which is
   also the directory the build runs in.
@@ -100,6 +101,19 @@ func main[] {
   targets may run at the same time; their output order is not defined.
 - A path is relative to the build file's directory, which is also the
   working directory of the commands.
+
+## Build summary
+
+`sigc build -v` ends with a paragraph under the count line:
+
+```text
+✓ built ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰ 4/4 targets (0:00)
+  gen and app were built, and the other 2 targets were up to date.
+```
+
+After a failure it names the failed targets and counts the targets that were
+not built because of them. `std::build::summary` writes the paragraph:
+`tests[...]` and `targets[...]` return the text, and `show[...]` prints it.
 
 ## Cache
 

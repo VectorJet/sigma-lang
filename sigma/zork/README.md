@@ -262,9 +262,10 @@ explanation line, never the banner, code or location.
 ## Prose
 
 `-Z zork-prose` (or `[zork] prose = true` in SIGMA.toml) prints a report's why,
-fix and see sentences as one paragraph under the snippet (`prose.sig`): text
+fix, see and because rows as one paragraph under the snippet (`prose.sig`): text
 leaves ordered by the `diag` schema, then the discourse pass across sentences
-(`zg_refer[s, 1]`). The closing box adds the names several errors share
+(`zg_refer[s, 1]`). What the because row says is worked into the cause
+(`with_because`). The closing box adds the names several errors share
 (`related.sig`, `zh_links`). `sig explain CODE --about FILE:LINE` compiles the
 file with the internal option `-Z zork-about=LINE:CODE:FILE`, which prints only
 that report, ungrouped, followed by the other reports of its name.

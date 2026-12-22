@@ -34,7 +34,11 @@ read by the compiler for `@build[...]` stays in `../build.sig`. Every
   has it, and in the dev tree you point `SIGMA_LIBSIG` at a built
   `build/libsig/<arch>/libsig.manifest` (`sigc --build libsig_<arch>`).
 
+- `summary`: the closing paragraph of `sigc test -v` and `sigc build -v`.
+  `tests[...]` and `targets[...]` return the text; `show[text]` prints it under
+  the receipt, wrapped.
+
 Commands, parallel pools, pipes and output capture are in
 `std::process::{cmd, proc, chain}`.
 
-Tests: `tests/integration/libsig-unit/build_test.sig`.
+Tests: `tests/integration/libsig-unit/build_test.sig`, `build_summary_test.sig`.

@@ -21,10 +21,11 @@ zork-decl := "@zork" form "[" arguments "]" ";"
 | `idiom` | pattern, why, fix | names another language's spelling and the Sigma form |
 | `noun` | type, noun, gloss, optional plural | names a type in a sentence |
 | `frame` | verb phrase, then `param = role` | describes a function's arguments |
+| `schema` | name, then its parts | the order of a paragraph's messages |
 | `deprecated` | message, book section | a call to the next function warns W042 |
 | `misuse` | case, why, fix, try, book section | advice for a known misuse of the next function |
 
-`domain`, `code`, `explain`, `idiom`, and `noun` describe the module.
+`domain`, `code`, `explain`, `idiom`, `noun`, and `schema` describe the module.
 `deprecated`, `misuse`, and `frame` attach to the function declared next.
 
 ```sigma compile
@@ -58,6 +59,25 @@ export func place[s: Sprite, x: i64] return[i64] {
 A caller that passes a number to `place` gets a sentence built from the
 frame, the nouns, and the argument types. No one writes that sentence by
 hand.
+
+## Paragraph schemas
+
+`@zork schema[name, part, ...]` gives the order of a paragraph built from
+tagged messages. Each part is a string and names one kind of message.
+
+| Part | Takes |
+|---|---|
+| `"kind"`, `"kind?"` | the first message of the kind |
+| `"kind+"` | every message of the kind, joined into one sentence |
+
+- A part with no message is left out.
+- A message no part names goes at the end.
+- A later schema with the same name replaces the earlier one.
+- A schema with no parts, or a part that is not a string, is S103.
+
+```sigma compile
+@zork schema["release", "summary", "changes+", "advice?"];
+```
 
 ## Raising a diagnostic
 
@@ -121,6 +141,46 @@ func main[] return[i64] {
 ```text expect=1
 1 0
 ```
+
+## Sentences and paragraphs
+
+`std::zork::prose` writes English from structure. A `Paragraph` holds
+entities, clauses, and the relations between them. It chooses the articles,
+verb forms, and pronouns.
+
+```sigma run title="A paragraph from clauses"
+use[std::io];
+use[std::zork::prose];
+
+func main[] {
+    mut p  = prose::paragraph[];
+    expr x = p.entity["x", "", prose::IT];
+    expr d = p.clause[0, "declare"];
+    p.object[d, p.mention[x]];
+    p.passive[d];
+    p.tense[d, prose::PAST];
+    p.pp[d, "without", p.name["mut"]];
+    expr c = p.clause[p.mention[x], "change"];
+    p.modal[c, "can"];
+    p.negate[c];
+    p.write[p.so[p.leaf[d], p.leaf[c]]];
+    io::print[p.text[], "\n"];
+    p.deinit[];
+}
+```
+
+```text expect=0
+x was declared without mut, so it cannot change.
+```
+
+- `clause[subject, verb]` takes the verb's base form. Subject `0` means none:
+  for a passive or an imperative.
+- `leaf` makes a clause part of a plan. `join`, `seq`, `so`, `because`, `but`,
+  `when`, `although`, and `para` relate parts; `append` adds one part.
+- `list` makes a list of names; `include` adds one name.
+- `write` adds a sentence. `text[]` is the paragraph, `wrapped[...]` the same
+  in lines.
+- `schema[name, parts]` and `order[name, node]` sort parts tagged with `tag`.
 
 ## Errors from user code
 

@@ -28,6 +28,8 @@ assembles, and links. Each stage has a flag, and each stage can be stopped.
   `-C bounds-check=off`. The option is visible in the command line or in
   `SIGMA.toml`, never implicit.
 - `-g` emits debug information. `-Z` sets a compiler debugging option.
+- `-v` reports module cache hits and misses. For `sigc build` and `sigc test`
+  it adds a closing summary.
 - `sigc` links with `sigld`, the repository's linker, unless `SIGLD=none` is
   set for a bootstrap step.
 - A module interface (`.sigi`) is written for separate compilation. An
@@ -66,6 +68,8 @@ assembles, and links. Each stage has a flag, and each stage can be stopped.
 | `-g` | codegen | debug information |
 | `-C OPT` | all | a checking option |
 | `-Z OPT` | all | a compiler debugging option |
+| `-Z zork-prose` | reports | [explanations as a paragraph](diagnostics.md) |
+| `-v` | driver | module cache hits and misses, or a closing summary |
 | `--freestanding` | codegen | no hosted runtime assumptions |
 | `--runtime none` | link | omit the Sigma runtime |
 
