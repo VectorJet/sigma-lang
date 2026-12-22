@@ -1,7 +1,7 @@
 /*
  * zork/nlg/clause — clause specs: a sentence as structure, before it is words.
  *
- * This is the bottom layer of the paragraph engine (ZORK_PARAGRAPHS.md §3.4).
+ * This is the bottom layer of the paragraph engine (book 23.21.6).
  * A reporter, or a planner above it, describes a sentence as parts:
  *
  *   noun phrase   a name, a pronoun, or a coordination of noun phrases

@@ -1,6 +1,6 @@
 /*
  * std/zork/prose — Zork's paragraph engine as a library: write English
- * paragraphs from structure (ZORK_PARAGRAPHS.md, book 23.21).
+ * paragraphs from structure (book 23.21.6).
  *
  *   use[std::zork::prose];
  *

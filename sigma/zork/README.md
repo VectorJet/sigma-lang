@@ -77,7 +77,7 @@ The compiler links it today, and `sigld` will link it for link errors
     |-- tone.sig           the voice of the explanation (plain, plus easter eggs)
     |-- morph.sig          English inflection for regular words (SimpleNLG's rules)
     |-- grammar.sig        the grammar engine: fills a template from lexicon and context
-    |-- nlg/               the paragraph engine (ZORK_PARAGRAPHS.md), bottom layer first:
+    |-- nlg/               the paragraph engine (book 23.21.6), bottom layer first:
     |   |-- refer.sig      the discourse model: entities, mentions, when a pronoun is allowed
     |   |-- clause.sig     clause specs: noun phrases, clauses, sentences as records
     |   |-- realise.sig    specs as English: verb groups, agreement, pronouns, coordination

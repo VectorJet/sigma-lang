@@ -1,5 +1,5 @@
 /*
- * std/zork/schemas — the shapes of Zork's paragraphs (ZORK_PARAGRAPHS.md §3.2)
+ * std/zork/schemas — the shapes of Zork's paragraphs (book 23.21.1)
  *
  *   @zork schema[NAME, PART, PART, ...];
  *

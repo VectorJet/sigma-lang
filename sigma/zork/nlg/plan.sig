@@ -1,6 +1,6 @@
 /*
  * zork/nlg/plan — the paragraph plan: what is said in what order, and how
- * the parts relate (ZORK_PARAGRAPHS.md §3.2, §3.3 aggregation).
+ * the parts relate (aggregation; book 23.21.6).
  *
  * A plan is a tree. Leaves are clauses: a clause record (zork/nlg/clause), or
  * a clause already written as text (a filled template). Inner nodes are

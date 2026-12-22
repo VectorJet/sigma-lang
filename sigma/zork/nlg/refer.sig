@@ -1,6 +1,6 @@
 /*
  * zork/nlg/refer — the discourse model: who has been mentioned, and how to
- * refer to them next (ZORK_PARAGRAPHS.md §3.3, referring expressions).
+ * refer to them next (referring expressions; book 23.21.6).
  *
  * An entity is a thing the text talks about: a function, a parameter, a
  * binding, a person in a story. It has a name ("fill"), optionally a noun
