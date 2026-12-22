@@ -6,6 +6,7 @@
  * settles the ambiguity of `name[...]`, which may be a call or a type.
  */
 
+use[at_handle, parse_handle from sigma::compiler::features::effects::parse];
 use[tok_pos from sigma::compiler::infrastructure::lexer::scanner];
 use[
     F_CSTR,
@@ -86,6 +87,7 @@ use[
     KW_CLOSURE,
     KW_COMPTIME,
     KW_DEREF,
+    KW_EFFECT,
     KW_EXPR,
     KW_FALSE,
     KW_FUNC,
@@ -677,6 +679,10 @@ export func is_type_like[e: i64] return[i64] {
 export func parse_primary[] return[i64] {
     expr t = cur_tok[];
     expr k = as_tok[t].kind;
+    if[k == T_IDENT && peek_kind[1] == T_LBRACE && at_handle[] == 1] {
+        // handle { } with { }: only when `with {` follows the block (17.9.5)
+        return parse_handle[];
+    };
     if[k == T_IDENT && ext_find[t, 1] != 0] {
         // an expression extension (book 22.17): its generator's call
         return cstr_addr[parse_ext_use[ext_find[t, 1]]];
@@ -930,7 +936,7 @@ export func parse_primary[] return[i64] {
 // a bracket argument: a type when it looks like one, else an expression
 export func parse_type_or_expr[] return[i64] {
     expr k = cur_kind[];
-    if[k == T_STAR || k == KW_OWN || k == KW_FUNC || k == KW_ISOLATED] {
+    if[k == T_STAR || k == KW_OWN || k == KW_FUNC || k == KW_ISOLATED || k == KW_EFFECT] {
         return parse_type[1];
     };
     expr e = parse_expr[0];

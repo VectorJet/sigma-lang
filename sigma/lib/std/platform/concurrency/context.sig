@@ -29,7 +29,7 @@
 mode[functional];
 
 // unsafe: replaces the running stack; `to` must be a saved context not resumed since
-internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm x86_64 {
+internal isolated @unsafe effect[none] func ctx_swap[save: noescape rawptr, to: i64] = @asm x86_64 {
     push rbp
     push rbx
     push r12
@@ -47,7 +47,7 @@ internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm x
 };
 
 // unsafe: replaces the running stack; `to` must be a saved context not resumed since
-internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm aarch64 {
+internal isolated @unsafe effect[none] func ctx_swap[save: noescape rawptr, to: i64] = @asm aarch64 {
     sub sp, sp, #160
     stp x19, x20, [sp, #0]
     stp x21, x22, [sp, #16]
@@ -76,7 +76,7 @@ internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm a
 };
 
 // unsafe: replaces the running stack; `to` must be a saved context not resumed since
-internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm riscv64 {
+internal isolated @unsafe effect[none] func ctx_swap[save: noescape rawptr, to: i64] = @asm riscv64 {
     addi sp, sp, -208
     sd ra, 0(sp)
     sd s0, 8(sp)
@@ -134,7 +134,7 @@ internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm r
 };
 
 // unsafe: runs raw code on a caller-owned stack that must outlive the task
-internal isolated @unsafe func ctx_start[
+internal isolated @unsafe effect[none] func ctx_start[
     save: noescape rawptr,
     top: i64,
     code: rawptr,
@@ -164,7 +164,7 @@ internal isolated @unsafe func ctx_start[
 };
 
 // unsafe: runs raw code on a caller-owned stack that must outlive the task
-internal isolated @unsafe func ctx_start[
+internal isolated @unsafe effect[none] func ctx_start[
     save: noescape rawptr,
     top: i64,
     code: rawptr,
@@ -198,7 +198,7 @@ internal isolated @unsafe func ctx_start[
 };
 
 // unsafe: runs raw code on a caller-owned stack that must outlive the task
-internal isolated @unsafe func ctx_start[
+internal isolated @unsafe effect[none] func ctx_start[
     save: noescape rawptr,
     top: i64,
     code: rawptr,
@@ -251,19 +251,19 @@ internal isolated @unsafe func ctx_start[
 // call code(env) on the running stack, as sigil calls a closure (a tail jump:
 // the closure returns straight to ctx_call's caller)
 // unsafe: runs raw code; the caller vouches for its effects
-internal isolated @unsafe func ctx_call[code: rawptr, env: rawptr] = @asm x86_64 {
+internal isolated @unsafe effect[none] func ctx_call[code: rawptr, env: rawptr] = @asm x86_64 {
     mov rax, rsi
     jmp rdi
 };
 
 // unsafe: runs raw code; the caller vouches for its effects
-internal isolated @unsafe func ctx_call[code: rawptr, env: rawptr] = @asm aarch64 {
+internal isolated @unsafe effect[none] func ctx_call[code: rawptr, env: rawptr] = @asm aarch64 {
     mov x9, x1
     br x0
 };
 
 // unsafe: runs raw code; the caller vouches for its effects
-internal isolated @unsafe func ctx_call[code: rawptr, env: rawptr] = @asm riscv64 {
+internal isolated @unsafe effect[none] func ctx_call[code: rawptr, env: rawptr] = @asm riscv64 {
     mv t5, a1
     jr a0
 };
@@ -271,7 +271,7 @@ internal isolated @unsafe func ctx_call[code: rawptr, env: rawptr] = @asm riscv6
 // ---- arm32 (ARMv4T, ARM state: the GBA) ------------------------------------------------------------
 
 // unsafe: replaces the running stack; `to` must be a saved context not resumed since
-internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm arm32 {
+internal isolated @unsafe effect[none] func ctx_swap[save: noescape rawptr, to: i64] = @asm arm32 {
     push {r4, r5, r6, r7, r8, r9, r10, r11, lr}
     sub sp, sp, #4          // 40 bytes: the stack stays 8-byte aligned
     str sp, [r0]
@@ -281,7 +281,7 @@ internal isolated @unsafe func ctx_swap[save: noescape rawptr, to: i64] = @asm a
 };
 
 // unsafe: runs raw code on a caller-owned stack that must outlive the task
-internal isolated @unsafe func ctx_start[
+internal isolated @unsafe effect[none] func ctx_start[
     save: noescape rawptr,
     top: i64,
     code: rawptr,
@@ -313,7 +313,7 @@ internal isolated @unsafe func ctx_start[
 };
 
 // unsafe: runs raw code; the caller vouches for its effects
-internal isolated @unsafe func ctx_call[code: rawptr, env: rawptr] = @asm arm32 {
+internal isolated @unsafe effect[none] func ctx_call[code: rawptr, env: rawptr] = @asm arm32 {
     mov ip, r1
     bx r0
 };

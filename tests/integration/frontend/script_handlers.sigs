@@ -1,0 +1,12 @@
+// Handlers in a script.
+// expect-out: 10
+// expect-out: 11
+// expect-out: 99
+use[std::io];
+effect ask { op num[] return[i64]; abort op quit[] return[i64]; }
+effect[ask] func go[n: i64] return[i64] { if[n > 1] { return ask.quit[]; }; return ask.num[] + n; }
+mut c: i64 = 0;
+over[i = 0 to 2] {
+    expr v = handle { go[i] } with { ask.num[] => { resume 10; }, ask.quit[] => { 99 }, };
+    io::print[v, "\n"];
+};

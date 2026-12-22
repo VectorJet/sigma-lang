@@ -46,18 +46,18 @@ internal isolated @unsafe func start[low: i64, size: i64, code: rawptr, env: raw
 }
 
 // mark the program multi-threaded (before the first clone; never undone)
-isolated func mt_on[] = @sigil {
+isolated effect[none] func mt_on[] = @sigil {
     call void @__sigma_mt_on()
     ret void
 };
 
 // 1 when the program links the C library (the driver picks the runtime file)
-isolated func libc_threads[] return[i64] = @sigil {
+isolated effect[none] func libc_threads[] return[i64] = @sigil {
     %n = call i64 @__sigma_thread_libc()
     ret i64 %n
 };
 
-isolated func libc_start[low: i64, size: i64, code: i64, env: i64] return[i64] = @sigil {
+isolated effect[thread] func libc_start[low: i64, size: i64, code: i64, env: i64] return[i64] = @sigil {
     %l = arg low
     %z = arg size
     %c = arg code
@@ -68,20 +68,20 @@ isolated func libc_start[low: i64, size: i64, code: i64, env: i64] return[i64] =
     ret i64 %t
 };
 
-isolated func libc_join[low: i64] = @sigil {
+isolated effect[thread] func libc_join[low: i64] = @sigil {
     %l = arg low
     call void @__sigma_thread_libc_join(i64 %l)
     ret void
 };
 
 // bytes the runtime needs for a thread's thread-local area (0: none)
-isolated func tls_size[] return[i64] = @sigil {
+isolated effect[none] func tls_size[] return[i64] = @sigil {
     %n = call i64 @__sigma_tls_size()
     ret i64 %n
 };
 
 // fill the area at a; the new thread's thread pointer
-isolated func tls_place[a: i64] return[i64] = @sigil {
+isolated effect[none] func tls_place[a: i64] return[i64] = @sigil {
     %a = arg a
     %t = call i64 @__sigma_tls_place(i64 %a)
     ret i64 %t

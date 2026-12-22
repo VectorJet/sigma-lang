@@ -26,7 +26,9 @@ use[
     AK_TAKE,
     AK_TYPEAPP,
     AK_VARIANT,
+    F_CALLEE,
     F_COMPTIME,
+    F_EFFECT,
     F_FOREIGN,
     F_INTERNC,
     F_ISOLATED,
@@ -275,6 +277,7 @@ use[
     func_set_params,
     from sigma::compiler::features::functions::ast
 ];
+use[effect_declares, effect_uses_symbol from sigma::compiler::features::effects::infer];
 
 mut G_zork: i64          = 0;
 mut G_main: i64          = 0; // the main function symbol
@@ -680,6 +683,7 @@ export func check_apply[n: i64, want: i64] return[i64] {
     @unsafe {
         expr callee = apply_callee[n];
         expr args   = apply_args[n];
+        node_set_flags[callee, node_flags[callee] | F_CALLEE];
         if[node_kind[callee] == N_IDENT && (node_name_is[callee, "make_store"] == 1 || node_name_is[callee, "make_enum"] == 1) && !sym_some[lookup[node_a[callee], node_b[callee], gget_G_fn_mark[]]]] {
             // the old spelling (book 22.15.6, S111)
             old_make_name[callee];
@@ -949,6 +953,7 @@ export func check_apply[n: i64, want: i64] return[i64] {
                 return set_ty[n, ty_error[]];
             };
             node_set_e[callee, isym];
+            effect_uses_symbol[isym, callee];
             node_set_ty[callee, ty_h[as_sym[isym].ty]];
             if[node_kind[callee] == N_MEMBER] {
                 node_set_f[callee, AK_MODREF];
@@ -984,6 +989,7 @@ export func check_apply[n: i64, want: i64] return[i64] {
                     return set_ty[n, ty_error[]];
                 };
                 node_set_e[callee, eisym];
+                effect_uses_symbol[eisym, callee];
                 node_set_f[callee, AK_FUNCREF];
                 node_set_ty[callee, ty_h[as_sym[eisym].ty]];
                 check_call_args[n, ty_h[as_sym[eisym].ty], args, 0];
@@ -1336,6 +1342,9 @@ func check_function_in[fn: i64, owner: i64] {
         };
         expr mark = scope_mark[];
         gset_G_fn[fn];
+        if[(node_flags[fn] & F_EFFECT) != 0] {
+            effect_declares[];
+        };
         gset_G_fn_ret[node_ty[fn]];
         gset_G_fn_mark[mark];
         gset_G_loop[0];

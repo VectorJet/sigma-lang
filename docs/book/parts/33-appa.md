@@ -218,6 +218,16 @@ implementation.
 | S122 | A `no_recursion` or `bounded_stack` function calls itself or closes a call cycle (Section 17.9.3) |
 | S123 | A `constant_time` function branches, loops, matches, indexes, divides or does checked arithmetic on a secret (Section 17.9.3) |
 
+### A.3.11 Effect and handler codes (S125-S129)
+
+| Code | Description |
+|---|---|
+| S125 | A function does more than its `effect[...]` clause declares (Section 17.9.4) |
+| S126 | An effect with operations is used where no handler can be: it reaches `main`, or the use is a function value, a closure that may outlive the handler, or an operation that is not called (Section 17.9.5) |
+| S127 | A handler's arms do not fit its effect: an operation without an arm or with two, wrong parameters, a path without `resume`, a `return` out of the arm, or a captured value moved (Section 17.9.5) |
+| S128 | `resume` outside a handler's arm, in a closure inside one, or in a `defer` (Section 17.9.5) |
+| S129 | An effect whose handler may abort is used where an abort cannot pass: in a function that does not declare it, in a closure, or in a `defer` (Section 17.9.5) |
+
 ## A.4 Codegen codes (C)
 
 | Code | Description |
@@ -254,6 +264,8 @@ implementation.
 | C063 | Module member accessed with `.`; write `module::member` (fix-it) |
 | C064 | `::` after something that is not a module; use `.` (fix-it) |
 | C065 | A glob use whose source is a module, not an enum or error set |
+| C066 | Code of an imported module has an effect that its `with` does not grant (Section 18.5.8) |
+| C067 | An import without `with` in a module that declares `defaults[capabilities]`, or a `with` on an import of variants (Section 18.5.8) |
 | C080 | Unsupported sigIL op for the target architecture |
 | C081 | Register allocation failed (too many live temporaries) |
 | C082 | Frame size exceeds the architecture limit |

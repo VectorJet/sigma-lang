@@ -30,6 +30,7 @@ use[
 ];
 use[
     KW_CLOSURE,
+    KW_EFFECT,
     KW_EXPR,
     KW_FUNC,
     KW_INOUT,
@@ -59,7 +60,8 @@ use[
     from syntax
 ];
 use[cstr_at, fe_alloc, range_is from rt];
-use[node_set_a, node_set_b, node_set_c, node_set_flags, node_set_next from node];
+use[node_con_at, node_kind, node_set_a, node_set_b, node_set_c, node_set_flags, node_set_next from node];
+use[parse_effect_clause from sigma::compiler::features::effects::parse];
 use[as_tok, tok_txt from records];
 use[
     accept,
@@ -97,6 +99,7 @@ use[
     from sigma::compiler::features::expressions::ast
 ];
 use[typefunc_set_ret, typeunion_set_member from sigma::compiler::features::types::ast];
+use[zork_ref from sigma::zork::context];
 
 export func is_type_keyword[k: i64] return[i64] {
     if[k >= KW_INT && k <= KW_RAW] {
@@ -232,6 +235,14 @@ export func parse_type_atom[] return[i64] {
         unary_set_operator[n, k];
         unary_set_operand[n, parse_type_atom[]];
         return n;
+    };
+    if[k == KW_EFFECT && peek_kind[1] == T_LBRACK] {
+        // whoever makes a function value has its effects: a call through one
+        // adds none, so its type has nothing to say about them
+        zork_ref["17.9.4"];
+        parse_error["a function type has no effect[...]: it goes on the function itself"];
+        parse_effect_clause[];
+        return parse_type_atom[];
     };
     if[k == KW_FUNC] {
         return parse_func_type[];

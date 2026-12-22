@@ -1,5 +1,5 @@
 // Module defaults (book 18.11): under defaults[effects] undeclared
-// functions are pure; effect[state] / effect[io] spell the stateful level.
+// functions are pure; effect[...] says what a function may do instead.
 // expect-out: 9 2
 use[std::io];
 defaults[immutable, effects];
@@ -13,7 +13,7 @@ effect[state] func tick[] {
 effect[io] func show[x: i64, sep: str] {
     io::print[x, sep];
 }
-effect[io] func main[] {
+effect[io, state] func main[] {
     show[sq[3], " "];
     tick[];
     tick[];

@@ -24,8 +24,10 @@ use[std::platform::syscall::errno];
 
 // ---- page size ---------------------------------------------------------------------------------------
 
-// from the auxiliary vector (arm64 kernels may use 16 or 64 KiB pages), else 4096
-isolated func page_size_uncached[] return[i64] {
+// from the auxiliary vector (arm64 kernels may use 16 or 64 KiB pages), else
+// 4096. effect[none]: reading the vector may open /proc/self/auxv, but the
+// answer is a constant of the machine, not something a caller must grant
+isolated effect[none] func page_size_uncached[] return[i64] {
     @unsafe {
         expr p = auxv::get[consts::AT_PAGESZ];
         if[p > 0] {

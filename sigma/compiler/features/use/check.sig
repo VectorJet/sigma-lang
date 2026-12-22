@@ -17,8 +17,17 @@ use[node_a, node_b, node_flags, node_kind, node_next, node_src from node];
 use[as_sym, as_ty, as_variant, sym_h, sym_none, sym_some, symbol, ty_h from records];
 use[gget_G_fn_mark from sigma::compiler::core::hooks];
 use[union_find_named from sigma::compiler::infrastructure::types::unions];
-use[zork_fix, zork_note, zork_ref from sigma::zork::context];
-use[use_alias, use_is_export, use_item_alias, use_items, use_module, use_path from sigma::compiler::features::use::ast];
+use[zork_fix, zork_note, zork_ref, zork_what from sigma::zork::context];
+use[
+    use_alias,
+    use_grant,
+    use_is_export,
+    use_item_alias,
+    use_items,
+    use_module,
+    use_path,
+    from sigma::compiler::features::use::ast
+];
 use[ty_named from sigma::compiler::infrastructure::types::database];
 use[
     cur_module,
@@ -37,6 +46,7 @@ use[
 ];
 use[sema_module_count, sema_module_mode, sema_module_name from sigma::compiler::infrastructure::sema::modules];
 use[msg_name, sem_err from sigma::compiler::infrastructure::sema::report];
+use[effect_grant_use from sigma::compiler::features::effects::check];
 
 // bind a use's symbol: file level, or in the current block (book 18.5.7);
 // the existing symbol of that name it collides with, or none
@@ -55,6 +65,15 @@ export func sem_use_local[n: i64] {
         return;
     };
     if[use_module[n] == 0 && use_items[n] != 0 && node_next[use_path[n]] == 0] {
+        if[use_grant[n] != 0] {
+            zork_ref["18.5.8"];
+            zork_what["import"];
+            sem_err[
+                "C067",
+                n,
+                "This import brings in variants, which run no code: `with` goes on the import of a module",
+            ];
+        };
         sem_use_variants[n];
         return;
     };
@@ -75,6 +94,7 @@ export func sem_use[n: i64] {
         set exported = 1;
     };
     check_mode_import[n, node_src[n], target];
+    effect_grant_use[n];
     if[items == 0] {
         // the whole module under its last path component or the alias
         mut last: i64 = use_path[n];

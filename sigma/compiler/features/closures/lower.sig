@@ -62,6 +62,14 @@ use[
 ];
 use[closure_captures from sigma::compiler::features::closures::ast];
 use[apply_args from sigma::compiler::features::expressions::ast];
+use[closure_arm from sigma::compiler::features::effects::handle];
+use[
+    effect_env_size,
+    gen_arm_body,
+    gen_effect_env,
+    gen_effect_env_entry,
+    from sigma::compiler::features::effects::lower
+];
 
 mut G_env: i64 = 0 -% 1; // the env handle inside a closure body
 
@@ -97,10 +105,10 @@ export func closure_sym[n: i64] return[i64] {
 // outlive this frame when it only copies) filled with the captures, and
 // the { code, env } pair
 export func gen_closure_value[n: i64] return[i64] {
-    expr esz      = node_e[n];
+    expr esz      = effect_env_size[n];
     mut envp: i64 = 0;
     if[esz > 0] {
-        if[(node_flags[n] & F_STACKENV) != 0] {
+        if[((node_flags[n] & F_STACKENV) != 0 || closure_arm[n] != 0)] {
             // passed straight to a noescape parameter: an entry-block slot of
             // this frame (no heap block, nothing to free)
             set envp = tmp[];
@@ -133,6 +141,9 @@ export func gen_closure_value[n: i64] return[i64] {
                 istore[ct, gen_expr[src], union_typed_addr[fp, ct]];
             };
             set c = node_next[c];
+        };
+        if[esz != node_e[n]] {
+            gen_effect_env[n, envp];
         };
     } else {
         set envp = imm[ty_rawptr[], 0];
@@ -190,6 +201,7 @@ func gen_closure_fn_in[n: i64] {
     ln[];
     ev[G_env];
     e[" = copy ptr(void) %env\n"];
+    gen_effect_env_entry[n, G_env];
     set p = node_b[n];
     limit[p != 0] {
         expr ps = node_binding[p];
@@ -209,7 +221,9 @@ func gen_closure_fn_in[n: i64] {
         set p = node_next[p];
     };
     expr body = node_d[n];
-    if[body != 0] {
+    if[gen_arm_body[n]] {
+        // an abort op's arm: done
+    } elif[body != 0] {
         gen_stmts[node_a[body], 1];
     };
     if[gget_G_term[] == 0] {

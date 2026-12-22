@@ -8,6 +8,7 @@
  * here on the leading keyword; cursor and node helpers are the shared parser services.
  */
 
+use[abort_modifier, at_abort_op, effect_attach, effect_take from sigma::compiler::features::effects::parse];
 use[at_profile, parse_profile_clause, profile_attach from sigma::compiler::features::profiles::parse];
 use[tok_pos from sigma::compiler::infrastructure::lexer::scanner];
 use[
@@ -207,7 +208,12 @@ export func parse_member[] return[i64] {
         profile_attach[pc, pm];
         return pm;
     };
-    expr flags = parse_modifiers[];
+    mut flags: i64 = parse_modifiers[];
+    expr eff       = effect_take[];
+    if[at_abort_op[] == 1] {
+        // abort op name[...]: its handler may leave (book 17.9.5)
+        set flags = flags | abort_modifier[];
+    };
     expr k     = cur_kind[];
     mut n: i64 = 0;
     if[k == KW_OP] {
@@ -248,6 +254,7 @@ export func parse_member[] return[i64] {
         sync_stmt[];
         return 0;
     };
+    effect_attach[eff, n];
     if[n != 0] {
         node_set_flags[n, node_flags[n] | flags];
     };

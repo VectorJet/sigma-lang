@@ -11,6 +11,8 @@ Copied verbatim from `sigma/compiler/production/` at commit 50b3355
   `continue` (keyword 297 / node 81) and `guard` (keyword 298 / node 82).
   The 2026-11-21 bump lexes `@unsafe` as the `unsafe` keyword (220); the bare
   word still works here, so older sources build too.
+  The 2026-12-22 bump reads any names in `effect[...]` (book 17.9.4) and
+  ignores them: std's system calls declare their effects.
 - `tests/harness/examples.sig` (min-host, with tests/bootstrap/min-host-features.sig), run by `make test`, verifies that
   stage 0 parses, checks, lowers, and executes both statements, and preserves
   their S010/S088 diagnostics and compile-time behavior.

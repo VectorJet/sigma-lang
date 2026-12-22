@@ -163,6 +163,8 @@ use[
     N_FUNC,
     N_GUARD,
     N_HALT,
+    N_HANDLE,
+    N_HARM,
     N_IDENT,
     N_IF,
     N_INT,
@@ -178,6 +180,7 @@ use[
     N_PROGRAM,
     N_RANGE,
     N_RAWBLOCK,
+    N_RESUME,
     N_RETURN,
     N_SET,
     N_STORE,
@@ -266,6 +269,9 @@ func kind_of[n: i64] return[Kind] {
     if[k == N_TUPLE] { return Kind.Tuple; };
     if[k == N_RANGE] { return Kind.Range; };
     if[k == N_CLOSURE] { return Kind.Closure; };
+    if[k == N_HANDLE] { return Kind.Handle; };
+    if[k == N_HARM] { return Kind.HandlerArm; };
+    if[k == N_RESUME] { return Kind.Resume; };
     if[k == N_NAMEDARG] { return Kind.NamedArg; };
     if[k == N_WILD] { return Kind.Wildcard; };
     if[k == N_VARIANTPAT] { return Kind.VariantPattern; };
@@ -432,6 +438,21 @@ func slot_of[k: i64, r: Role] return[i64] {
         if[r == Role.Params] { return 2; };
         if[r == Role.Return] { return 3; };
         if[r == Role.Body] { return 4; };
+        return 0;
+    };
+    if[k == N_HANDLE] {
+        if[r == Role.Body] { return 1; };
+        if[r == Role.Arms] { return 2; };
+        return 0;
+    };
+    if[k == N_HARM] {
+        if[r == Role.Callee] { return 1; };
+        if[r == Role.Params] { return 2; };
+        if[r == Role.Body] { return 3; };
+        return 0;
+    };
+    if[k == N_RESUME] {
+        if[r == Role.Value] { return 1; };
         return 0;
     };
     if[k == N_VARIANTPAT] {

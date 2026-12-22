@@ -92,6 +92,7 @@ use[
     N_FUNC,
     N_GUARD,
     N_HALT,
+    N_HANDLE,
     N_IDENT,
     N_IF,
     N_LIMIT,
@@ -172,7 +173,7 @@ use[
     unary_operand,
     from sigma::compiler::features::expressions::ast
 ];
-use[func_body, func_params, param_name, param_name_len from sigma::compiler::features::functions::ast];
+use[func_body, func_params, func_ret, param_name, param_name_len from sigma::compiler::features::functions::ast];
 use[
     limit_body,
     limit_cond,
@@ -186,6 +187,19 @@ use[
 ];
 use[match_arms, match_scrutinee from sigma::compiler::features::match::ast];
 use[typeunion_member from sigma::compiler::features::types::ast];
+use[
+    handle_arms,
+    handle_body,
+    harm_block,
+    harm_closure,
+    harm_decl,
+    harm_params,
+    harm_result,
+    from sigma::compiler::features::effects::ast
+];
+use[block_result from sigma::compiler::features::controlflow::ast];
+use[F_ABORT, TY_VOID from defs];
+use[node_set_symbol, node_symbol from node];
 
 mut G_sf_tab: i64      = 0; // [binding, root, flags, scratch] entries for the current function
 mut G_sf_n: i64        = 0;
@@ -543,6 +557,9 @@ export func sf_prov[n: i64] return[i64] {
     if[k == N_CLOSURE] {
         return sf_closure_root[n];
     };
+    if[k == N_HANDLE] {
+        return sf_handle_prov[n];
+    };
     if[k == N_APPLY] {
         expr ak = node_f[n];
         if[ak == AK_SLICE] {
@@ -879,7 +896,7 @@ export func sf_place_kind[n: i64] return[i64] {
         if[s.kind == SK_GLOBAL] {
             return 1;
         };
-        if[(s.flags & SF_CAPTURE) != 0 && s.id == 0 -% 1] {
+        if[s.id == 0 -% 1] {
             return 2;
         };
         return 0;
@@ -1094,6 +1111,9 @@ export func sf_expr_own[n: i64] return[i64] {
             return 1;
         };
         return 0;
+    };
+    if[k == N_HANDLE] {
+        return sf_expr_own[block_result[handle_body[n]]];
     };
     if[k == N_TRY || k == N_AS || k == N_CATCH] {
         return sf_expr_own[node_a[n]];
@@ -1885,6 +1905,180 @@ export func sf_closure[n: i64] {
     };
 }
 
+// ── handlers (book 17.9.5) ──────────────────────────────────────────────
+
+// where a value rooted at r in an arm is rooted outside it: a capture
+// stands for the binding it captures
+func sf_outside[r: i64] return[i64] {
+    if[r != 0 && as_sym[r].id == 0 -% 1 && as_sym[r].decl != 0] {
+        return node_e[as_sym[r].decl];
+    };
+    return r;
+}
+
+func sf_handle_prov[n: i64] return[i64] {
+    expr r = sf_prov_as[block_result[handle_body[n]], node_ty[n]];
+    if[r != 0] {
+        return r;
+    };
+    mut h: i64 = handle_arms[n];
+    limit[h != 0] {
+        if[(node_flags[harm_decl[h]] & F_ABORT) != 0] {
+            expr a = node_symbol[h]; // sf_arm's finding
+            if[sym_some[a]] {
+                return sym_h[a];
+            };
+        };
+        set h = node_next[h];
+    };
+    return 0;
+}
+
+/*
+ * the arms run at any operation of the body, any number of times: what the
+ * body moved at any point is gone for them, and they cannot move or keep
+ * anything themselves. After an abort the body may have stopped anywhere.
+ */
+func sf_handle[n: i64] {
+    mut h: i64      = handle_arms[n];
+    mut leaves: i64 = 0;
+    limit[h != 0] {
+        if[(node_flags[harm_decl[h]] & F_ABORT) != 0] {
+            set leaves = 1;
+        };
+        set h = node_next[h];
+    };
+    expr pre = sf_mark[];
+    sf_node[handle_body[n]];
+    if[node_ty[n] != 0 && as_ty[node_ty[n]].kind != TY_VOID] {
+        sf_consume[block_result[handle_body[n]]];
+    };
+    @unsafe {
+        expr from_ = deref[bitcast[pre, rawptr], i64];
+        expr to_   = G_sf_ntrail;
+        set h      = handle_arms[n];
+        limit[h != 0] {
+            sf_arm[h, from_, to_];
+            set h = node_next[h];
+        };
+    };
+    if[leaves == 1] {
+        sf_after_loop[pre];
+    };
+}
+
+// was the binding of table entry i moved, or its root lost, between two
+// points of the trail? -> those flags
+func sf_lost[i: i64, from_: i64, to_: i64] return[i64] {
+    @unsafe {
+        mut f: i64 = deref[bitcast[G_sf_tab +% i *% 32 +% 16, rawptr], i64];
+        mut t: i64 = from_;
+        limit[t < to_][t +%= 1] {
+            if[deref[bitcast[G_sf_trail +% t *% 16, rawptr], i64] == i] {
+                set f = f | deref[bitcast[G_sf_trail +% t *% 16 +% 8, rawptr], i64];
+            };
+        };
+        return f & (SF_MOVED | SF_DEAD);
+    };
+}
+
+func sf_arm[h: i64, from_: i64, to_: i64] {
+    expr clo = harm_closure[h];
+    if[clo == 0] {
+        return;
+    };
+    expr pre   = sf_mark[];
+    expr first = G_sf_n;
+    mut c: i64 = closure_captures[clo];
+    limit[c != 0] {
+        expr cs = node_symbol[c];
+        expr os = node_binding[c];
+        if[sym_some[cs] && sym_some[os] && sf_is_frame_sym[os] == 1] {
+            // followed as a binding of this function while the arm is walked
+            set cs.flags = cs.flags & (0 -% 1 -% SF_CAPTURE);
+            sf_entry[os];
+            sf_entry[cs];
+            sf_put[cs, sf_root_of[os]];
+            sf_set_flag[cs, (sf_flags[os] & (SF_OWN | SF_UNINIT | SF_ASSIGNED)) | sf_lost[os.sf_idx, from_, to_]];
+        };
+        set c = node_next[c];
+    };
+    mut p: i64 = harm_params[h];
+    limit[p != 0] {
+        if[node_e[p] != 0] {
+            sf_entry[as_sym[node_e[p]]];
+        };
+        set p = node_next[p];
+    };
+    // `resume v` is a return of the operation's type
+    expr ret         = G_sf_ret;
+    expr own_        = G_sf_ret_own;
+    expr single      = G_sf_single;
+    expr nfrom       = G_sf_nfrom;
+    set G_sf_ret     = node_ty[harm_decl[h]];
+    set G_sf_ret_own = sf_type_own[func_ret[harm_decl[h]]];
+    set G_sf_single  = 0;
+    set G_sf_nfrom   = 0;
+    sf_node[harm_block[h]];
+    // the value an aborting arm gives leaves its frame
+    if[(node_flags[harm_decl[h]] & F_ABORT) != 0 && sf_bearing[harm_result[h]] == 1] {
+        expr v = block_result[harm_block[h]];
+        expr r = sf_prov_as[v, harm_result[h]];
+        node_set_symbol[h, as_sym[sf_outside[r]]];
+        if[r != 0 && as_sym[r].id != 0 -% 1 && as_sym[r].sf_gen == G_sf_gen && as_sym[r].sf_idx >= first] {
+            zork_symbol[cstr_at[as_sym[r].name], as_sym[r].len];
+            zork_what["handler arm"];
+            sem_err[
+                "S012",
+                v,
+                msg_name[
+                    "Scoped pointer escape: the value of this arm is rooted at '",
+                    as_sym[r].name,
+                    as_sym[r].len,
+                    "', which ends with the arm",
+                ],
+            ];
+        };
+    };
+    set G_sf_ret     = ret;
+    set G_sf_ret_own = own_;
+    set G_sf_single  = single;
+    set G_sf_nfrom   = nfrom;
+    set c            = closure_captures[clo];
+    limit[c != 0] {
+        expr cs      = node_symbol[c];
+        expr os      = node_binding[c];
+        set cs.flags = cs.flags | SF_CAPTURE;
+        if[sf_find[cs] != 0 && (sf_flags[cs] & SF_MOVED) != 0 && sf_lost[os.sf_idx, from_, to_] == 0] {
+            zork_ref["17.9.5"];
+            zork_what["handler arm"];
+            zork_symbol[cstr_at[cs.name], cs.len];
+            sem_err[
+                "S127",
+                h,
+                msg_name[
+                    "This arm moves '",
+                    cs.name,
+                    cs.len,
+                    "', but it runs once for every operation: only a value of its own can be moved",
+                ],
+            ];
+        };
+        set c = node_next[c];
+    };
+    sf_after_loop[pre];
+}
+
+func sf_root_of[s: ptr[symbol]] return[i64] {
+    @unsafe {
+        expr en = sf_find[s];
+        if[en == 0] {
+            return 0;
+        };
+        return deref[bitcast[en +% 8, rawptr], i64];
+    };
+}
+
 func sf_apply_io[n: i64] {
     if[G_sf_level == 1 || G_sf_level == 2] {
         sf_effect_err[n, "performs I/O"];
@@ -2071,6 +2265,10 @@ export func sf_node[n: i64] {
     };
     if[k == N_CLOSURE] {
         sf_closure[n];
+        return;
+    };
+    if[k == N_HANDLE] {
+        sf_handle[n];
         return;
     };
     if[k == N_EXPRSTMT || k == N_DEFER || k == N_ADDR || k == N_DEREF || k == N_AS || k == N_TRY || k == N_BLOCKEXPR] {

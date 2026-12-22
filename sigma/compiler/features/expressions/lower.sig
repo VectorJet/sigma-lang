@@ -92,6 +92,7 @@ use[
     N_CLOSURE,
     N_DEREF,
     N_FLOAT,
+    N_HANDLE,
     N_IDENT,
     N_IF,
     N_INT,
@@ -245,6 +246,7 @@ use[
     unary_operator,
     from sigma::compiler::features::expressions::ast
 ];
+use[gen_handle from sigma::compiler::features::effects::lower];
 
 export func ielem[t: i64, a: i64, idx: i64] return[i64] {
     expr d = tmp[];
@@ -578,6 +580,9 @@ export func gen_expr[n: i64] return[i64] {
     };
     if[k == N_TRY] {
         return gen_try[n];
+    };
+    if[k == N_HANDLE] {
+        return gen_handle[n];
     };
     if[k == N_CATCH] {
         return gen_catch[n];

@@ -61,7 +61,7 @@ use[
     from node
 ];
 use[as_sym, as_ty, sym_h, sym_some, symbol, ty_h from records];
-use[zork_reason, zork_symbol, zork_what from sigma::zork::context];
+use[zork_reason, zork_ref, zork_symbol, zork_what from sigma::zork::context];
 use[zork_error_count from sigma::zork::zork];
 use[
     ty_array,
@@ -122,6 +122,7 @@ use[
     from sigma::compiler::features::expressions::ast
 ];
 use[typefunc_ret, typeunion_member from sigma::compiler::features::types::ast];
+use[F_EFFECT from defs];
 
 export func list_append_ty[hp: i64, t: i64] {
     @unsafe {
@@ -255,6 +256,9 @@ func resolve_ident_type[n: i64] return[i64] {
         return ty_error[];
     };
     if[sym_some[s] && (s.kind == SK_STORE || s.kind == SK_IFACE)] {
+        if[s.kind == SK_IFACE && (node_flags[s.decl] & F_EFFECT) != 0] {
+            return effect_not_type[n, p, len];
+        };
         return ty_h[s.ty];
     };
     if[sym_some[s] && s.kind == SK_TYPE] {
@@ -263,6 +267,19 @@ func resolve_ident_type[n: i64] return[i64] {
     zork_symbol[cstr_at[p], len];
     zork_what["type"];
     sem_err["C051", n, msg_name["Unknown type '", p, len, "'"]];
+    return ty_error[];
+}
+
+// an effect has no values: its operations go to the handler in scope
+func effect_not_type[n: i64, p: i64, len: i64] return[i64] {
+    zork_ref["17.9.4"];
+    zork_symbol[cstr_at[p], len];
+    zork_what["effect"];
+    sem_err[
+        "C051",
+        n,
+        msg_name["'", p, len, "' is an effect, not a type: list it in effect[...], or perform its operations"],
+    ];
     return ty_error[];
 }
 
@@ -287,6 +304,9 @@ func resolve_member_type[n: i64] return[i64] {
         if[tm != 0 && (as_sym[tm].kind == SK_STORE || as_sym[tm].kind == SK_TYPE || as_sym[tm].kind == SK_IFACE)] {
             if[as_sym[tm].kind == SK_TYPE] {
                 return alias_type[as_sym[tm], n];
+            };
+            if[as_sym[tm].kind == SK_IFACE && (node_flags[as_sym[tm].decl] & F_EFFECT) != 0] {
+                return effect_not_type[n, node_b[n], node_c[n]];
             };
             return ty_h[as_sym[tm].ty];
         };

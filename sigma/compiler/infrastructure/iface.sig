@@ -101,6 +101,8 @@ use[result_infer_set from sigma::compiler::core::hooks];
 use[cat2, smap_get, smap_new, smap_put, vec_at, vec_len, vec_new, vec_push from util];
 use[store_members from sigma::compiler::features::declarations::ast];
 use[unary_operand from sigma::compiler::features::expressions::ast];
+use[effect_canon_to from sigma::compiler::features::effects::sets];
+use[effect_to_write from sigma::compiler::features::effects::infer];
 
 export func iface_toks[b: i64, toks: i64, i: i64, j: i64] {
     mut k: i64    = i;
@@ -269,6 +271,19 @@ export func iface_item[b: i64, it: i64, fns: i64] {
         mut f: i64 = fns;
         limit[f != 0] {
             expr fn = deref[bitcast[f, rawptr], i64];
+            if[node_toks[fn] == toks && node_toki[fn] >= k && node_toki[fn] < lim] {
+                expr ef = effect_to_write[fn];
+                if[ef != 0] {
+                    // its inferred effects (book 17.9.4), before the keyword
+                    iface_toks[b, toks, k, node_toki[fn]];
+                    buf_cstr[b, " effect[_:"];
+                    expr es = buf_new[64];
+                    effect_canon_to[es, ef];
+                    buf_mem[b, buf_data[es] +% 1, buf_len[es] -% 1];
+                    buf_cstr[b, "] "];
+                    set k = node_toki[fn];
+                };
+            };
             if[(node_kind[fn] == N_FUNC || node_kind[fn] == N_OPDECL) && node_e[fn] != 0 && node_toks[fn] == toks && iface_keeps_body[fn] == 0] {
                 body_range[fn, lim, r];
                 if[deref[bitcast[r, rawptr], i64] >= k] {

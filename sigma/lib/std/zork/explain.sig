@@ -1167,6 +1167,37 @@ mode[functional];
 @zork explain["S105", why, "The error is already leaving; onerror only adds context to it.", "onerror-leaves"];
 @zork explain["S105", fix, "To recover from the error, use catch where the call is made.", "onerror-leaves"];
 
+// ── effects, handlers and import grants (book 17.9.4, 17.9.5, 18.5.8) ──
+@zork explain[
+    "S125",
+    why,
+    "A declared effect set is a limit on everything the function calls, not only on its own body.",
+];
+@zork explain["S125", fix, "Add the effect to effect[...], or drop the call that brings it in."];
+@zork explain[
+    "S126",
+    why,
+    "An operation has no code of its own: it runs an arm of the handler that its callers pass down.",
+];
+@zork explain[
+    "S127",
+    why,
+    "The arms are the operations' code while the handler is in force, so they must fit them exactly.",
+];
+@zork explain["S128", why, "resume gives an operation its result, and only the arm running that operation can do so."];
+@zork explain[
+    "S129",
+    why,
+    "An abort ends every function up to the handler, and each must show that in its signature.",
+];
+@zork explain[
+    "C066",
+    why,
+    "An import that says `with` limits what the module may do here, through any depth of calls.",
+];
+@zork explain["C066", fix, "Add the effect to the import's `with`, or use something that does not need it."];
+@zork explain["C067", why, "In a module with defaults[capabilities], every import of a module states what it may do."];
+
 /*
  * ── frame defaults: any code ────────────────────────────────────────────
  * No prose of its own? The grammar engine falls back to these when a report

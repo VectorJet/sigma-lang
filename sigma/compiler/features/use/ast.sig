@@ -5,6 +5,8 @@
  * is a 64-byte record (defs.sig NODE_SIZE); a use fills these fields:
  *
  *   NA  path    the module path, an N_IDENT list (a, b, c for a::b::c)
+ *   NB  grant   the effects after `with` (type-path nodes; the word none alone
+ *               grants nothing), or 0 for an unrestricted import
  *   NC  alias   the `as` name (an N_IDENT), or 0
  *   ND  items   the imported names (an N_IDENT list) for `use[x, y from m]`, or 0;
  *               an item's NC stores its local alias (also an N_IDENT), or 0
@@ -28,6 +30,7 @@ use[
     node_f,
     node_flags,
     node_set_a,
+    node_set_b,
     node_set_c,
     node_set_d,
     node_set_e,
@@ -42,6 +45,14 @@ export func use_path[n: i64] return[i64] {
 
 export func use_set_path[n: i64, path: i64] {
     node_set_a[n, cstr_at[path]];
+}
+
+export func use_grant[n: i64] return[i64] {
+    return node_b[n];
+}
+
+export func use_set_grant[n: i64, l: i64] {
+    node_set_b[n, cstr_at[l]];
 }
 
 export func use_alias[n: i64] return[i64] {

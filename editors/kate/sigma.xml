@@ -13,7 +13,7 @@
     <list name="keyword">
       <item>if</item><item>elif</item><item>else</item><item>match</item>
       <item>limit</item><item>return</item><item>break</item><item>continue</item>
-      <item>guard</item><item>halt</item><item>over</item><item>use</item>
+      <item>guard</item><item>halt</item><item>resume</item><item>over</item><item>use</item>
       <item>until</item><item>in</item><item>to</item><item>where</item>
       <item>as</item>
     </list>

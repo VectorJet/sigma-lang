@@ -9,12 +9,13 @@
 
 // a use, with canonical paths and explicit bindings
 use[F_EXPORT, F_FOREIGN, SK_NS from defs];
-use[buf_cstr, buf_mem, cstr_addr from rt];
+use[buf_cstr, buf_data, buf_len, buf_mem, buf_new, cstr_addr from rt];
 use[node_a, node_b, node_c, node_d, node_e, node_flags, node_next, node_src from node];
 use[as_sym, sym_some from records];
-use[use_item_alias from sigma::compiler::features::use::ast];
+use[use_grant, use_item_alias from sigma::compiler::features::use::ast];
 use[global_find_mod from sigma::compiler::infrastructure::types::scope];
 use[sema_module_sym from sigma::compiler::infrastructure::sema::modules];
+use[effect_bits, effect_canon_to from sigma::compiler::features::effects::sets];
 use[iface_item, iface_path from sigma::compiler::infrastructure::iface];
 
 export func iface_use[b: i64, u: i64] {
@@ -44,6 +45,7 @@ export func iface_use[b: i64, u: i64] {
         iface_path[b, cstr_addr[sema_module_sym[target]]];
         buf_cstr[b, " as "];
         buf_mem[b, node_a[nm], node_b[nm]];
+        iface_grant[b, u];
         buf_cstr[b, "];\n"];
         return;
     };
@@ -64,6 +66,7 @@ export func iface_use[b: i64, u: i64] {
             iface_path[b, cstr_addr[sema_module_sym[s.aux]]];
             buf_cstr[b, " as "];
             buf_mem[b, node_a[bn], node_b[bn]];
+            iface_grant[b, u];
             buf_cstr[b, "];\n"];
         } elif[sym_some[s] && s.module != node_src[u]] {
             buf_cstr[b, ex];
@@ -73,8 +76,25 @@ export func iface_use[b: i64, u: i64] {
             iface_path[b, cstr_addr[sema_module_sym[s.module]]];
             buf_cstr[b, " as "];
             buf_mem[b, node_a[bn], node_b[bn]];
+            iface_grant[b, u];
             buf_cstr[b, "];\n"];
         };
         set it = node_next[it];
     };
+}
+
+// a use's `with`: it still holds for the bodies the interface carries, which
+// other modules compile. Written as an inferred set is, by canonical path.
+func iface_grant[b: i64, u: i64] {
+    if[use_grant[u] == 0] {
+        return;
+    };
+    expr es = buf_new[64];
+    effect_canon_to[es, effect_bits[use_grant[u], node_src[u]]];
+    if[buf_len[es] == 0] {
+        buf_cstr[b, " with none"];
+        return;
+    };
+    buf_cstr[b, " with _:"];
+    buf_mem[b, buf_data[es] +% 1, buf_len[es] -% 1];
 }

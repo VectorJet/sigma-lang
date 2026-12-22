@@ -96,6 +96,7 @@ use[
     N_DEREF,
     N_EXPRSTMT,
     N_GUARD,
+    N_HANDLE,
     N_IDENT,
     N_IF,
     N_LIMIT,
@@ -187,6 +188,7 @@ use[
     ct_val,
     from sigma::compiler::features::profiles::secret
 ];
+use[handle_arms, handle_body, harm_block from sigma::compiler::features::effects::ast];
 
 mut G_pf_fn: i64     = 0; // the function being checked
 mut G_pf_bits: i64   = 0; // its profile
@@ -562,6 +564,14 @@ func pf_node[n: i64] {
         };
     } elif[k == N_BINARY] {
         pf_binary[n];
+    } elif[k == N_HANDLE] {
+        // the arms' environments live in the frame (book 17.9.5)
+        pf_node[handle_body[n]];
+        mut h: i64 = handle_arms[n];
+        limit[h != 0] {
+            pf_node[harm_block[h]];
+            set h = node_next[h];
+        };
     } elif[k == N_CATCH] {
         pf_node[catch_operand[n]];
         pf_node[catch_handler[n]];

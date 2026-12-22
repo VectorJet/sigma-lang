@@ -13,6 +13,8 @@ readonly  unsafe    effect    errset    noescape  inout
 own       isolated
 ```
 
+`handle`, `with`, `resume` and `abort` (Section 17.9.5) are not reserved.
+
 ## B.2 Statements and control flow
 
 ```

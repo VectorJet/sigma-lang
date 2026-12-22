@@ -109,7 +109,7 @@ func main[] {
 | `addr`, `deref` | take an address, read or write through one |
 | `export`, `public`, `private` | visibility of a declaration |
 | `pure`, `readonly` | effect markers |
-| `effect` | name an effect a function may perform |
+| `effect` | declare an effect, or bound the effects of a function |
 | `unsafe` | require or grant the unsafe capability |
 | `noescape`, `inout`, `own` | parameter modes |
 | `isolated` | a closure with no shared captures |

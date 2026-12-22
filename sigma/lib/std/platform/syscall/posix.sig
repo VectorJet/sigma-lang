@@ -171,8 +171,11 @@ isolated func waitpid[pid: i64, status: i64, options: i64] return[i64] {
 // fork: clone(SIGCHLD) with the parent's stack and no thread flags; the
 // child gets 0. (On x86-64 the argument order is flags, stack, ptid, ctid,
 // tls; arm64 and rv64 swap the last two; all are zero here.)
-isolated func fork[] return[i64] {
-    return calls::sys_clone[SIGCHLD, 0, 0, 0, 0];
+isolated effect[proc] func fork[] return[i64] {
+    @unsafe {
+        // clone without thread flags makes a process, not a thread
+        return calls::sys_clone[SIGCHLD, 0, 0, 0, 0];
+    };
 }
 
 isolated func getpgrp[] return[i64] {

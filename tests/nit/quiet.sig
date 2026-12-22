@@ -67,6 +67,11 @@ func run[] {
     };
 }
 
+// unsafe: p must point at a readable word
+private @unsafe effect[none] func peek_quietly[p: rawptr] return[i64] {
+    return deref[bitcast[p, ptr[i64]]];
+}
+
 // unsafe: reads the address it is given
 private @unsafe func raw[p: i64] return[i64] {
     return p;

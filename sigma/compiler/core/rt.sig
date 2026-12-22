@@ -856,7 +856,23 @@ public func fe_waste_buf[] return[i64] {
     return G_waste_buf;
 }
 
+// room for n bytes at p to become m, when p was the arena's last request:
+// what follows it is still zero and nobody's. 1 when done
+func grown_in_place[p: i64, n: i64, m: i64] return[i64] {
+    expr end = p +% ((n +% 7) & (0 -% 8));
+    expr top = p +% ((m +% 7) & (0 -% 8));
+    if[end != G_arena || top > G_arena_end] {
+        return 0;
+    };
+    set G_arena = top;
+    set G_arena_all += top -% end;
+    return 1;
+}
+
 public func fe_grow[p: i64, cap: i64] return[i64] {
+    if[grown_in_place[p, cap, cap *% 2] == 1] {
+        return p;
+    };
     set G_waste_grow += cap;
     expr q = fe_alloc_like[p, cap *% 2];
     fe_copy[q, p, cap];
@@ -1095,6 +1111,10 @@ public func buf_reserve[b: i64, extra: i64] {
             fe_copy[d2, deref[bitcast[b, rawptr], i64], n];
             buf_store_free[deref[bitcast[b, rawptr], i64], deref[bitcast[b +% 16, rawptr], i64]];
             set deref[bitcast[b, rawptr], i64]       = d2;
+            set deref[bitcast[b +% 16, rawptr], i64] = c;
+            return;
+        };
+        if[grown_in_place[deref[bitcast[b, rawptr], i64], deref[bitcast[b +% 16, rawptr], i64], c] == 1] {
             set deref[bitcast[b +% 16, rawptr], i64] = c;
             return;
         };

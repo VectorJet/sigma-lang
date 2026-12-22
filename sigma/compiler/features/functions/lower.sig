@@ -20,6 +20,7 @@ use[
     AK_OPCALL,
     AK_OUT,
     AK_PANIC,
+    AK_PERFORM,
     AK_PRINT,
     AK_RTCALL,
     AK_SCAN,
@@ -175,6 +176,17 @@ use[ty_closure_any from sigma::compiler::features::closures::lower];
 use[bind_init from sigma::compiler::features::bindings::ast];
 use[apply_args, apply_callee, member_object from sigma::compiler::features::expressions::ast];
 use[func_name, func_name_len, func_params from sigma::compiler::features::functions::ast];
+use[
+    effect_params,
+    gen_abort_checks,
+    gen_effect_args,
+    gen_effect_entry,
+    gen_effect_params,
+    gen_perform,
+    gen_perform_check,
+    from sigma::compiler::features::effects::lower
+];
+use[effects_have_ops from sigma::compiler::features::effects::sets];
 
 mut G_curfn: i64     = 0; // the function being generated
 mut G_gret: i64      = 0; // return type of the current function
@@ -346,6 +358,9 @@ func gen_function_in[fn: i64, owner: i64] {
         buf_int[h, ps.id];
         set p = node_next[p];
     };
+    if[G_gmain == 0] {
+        gen_effect_params[h, fn, first];
+    };
     buf_cstr[h, ") {\n@entry:\n"];
     if[G_gmain == 1] {
         if[node_c[fn] == 0] {
@@ -383,6 +398,7 @@ func gen_function_in[fn: i64, owner: i64] {
         };
         set p = node_next[p];
     };
+    gen_effect_entry[fn];
     // globals whose initializers are not constants, and mixed-mode
     // top-level statements, run first in main
     if[G_gmain == 1] {
@@ -821,7 +837,10 @@ export func gen_call[n: i64] return[i64] {
         mut cdecl: i64    = 0; // a foreign callee's declaration
         mut indirect: i64 = 0 -% 1;
         mut clov: i64     = 0 -% 1;
-        if[node_kind[callee] == N_MEMBER && node_f[callee] == AK_OPCALL && node_kind[node_binding[callee].owner] == N_CONSTRAINT] {
+        mut evs: i64      = 0; // the handlers the callee is given (book 17.9.5)
+        if[node_kind[callee] == N_MEMBER && node_f[callee] == AK_PERFORM] {
+            set clov = gen_perform[callee];
+        } elif[node_kind[callee] == N_MEMBER && node_f[callee] == AK_OPCALL && node_kind[node_binding[callee].owner] == N_CONSTRAINT] {
             // iv.op[args] on an interface value { self, table } (book 17.13):
             // the op's address from its table slot, self as the instance
             expr os                             = node_binding[callee];
@@ -930,6 +949,9 @@ export func gen_call[n: i64] return[i64] {
             set cenv     = iload[ty_rawptr[], ifield[ty_closure_any[], clov, 1]];
             set indirect = cc;
         };
+        if[target != 0 && effects_have_ops[]] {
+            set evs = effect_params[node_binding[callee].decl];
+        };
         ln[];
         if[as_ty[rt].kind != TY_VOID] {
             set d = tmp[];
@@ -977,7 +999,15 @@ export func gen_call[n: i64] return[i64] {
             e[" "];
             ev[deref[bitcast[hs +% i *% 8, rawptr], i64]];
         };
+        if[evs != 0] {
+            gen_effect_args[evs, nh];
+        };
         e[")\n"];
+        if[evs != 0] {
+            gen_abort_checks[evs];
+        } elif[node_kind[callee] == N_MEMBER && node_f[callee] == AK_PERFORM] {
+            gen_perform_check[callee];
+        };
         // A call of a `noalias` function yields a fresh object: tag the result
         // with a group of its own (the handle is unique in the function) so the
         // optimizer can tell it from every other pointer (book 29.4.5).

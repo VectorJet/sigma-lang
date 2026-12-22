@@ -721,6 +721,13 @@ the compiler proving that the recursive call decreases toward it.
 function is S060, because the recursive argument is not a compile-time
 value. Iterate with `over` in a `@comptime` block instead (Chapter 22).
 
+**Effects and handlers (Sections 17.9.4, 17.9.5, 18.5.8).** Code after
+`resume`, resuming more than once, handlers evaluated at compile time, and
+handlers that reach across tasks or threads are not planned for V1: each
+needs a captured stack, which the design avoids. Grants for a whole
+dependency, in `SIGMA.toml`, belong with Haul. Enforcing a grant at run
+time is the operating system's part.
+
 ```cpp
 // wrapper.cpp
 extern "C" {

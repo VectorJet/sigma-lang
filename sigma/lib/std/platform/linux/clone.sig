@@ -23,7 +23,7 @@ const SETTLS: i64 = 524288;
 
 // clone onto `stack`; the child calls code(env) and exits, the parent gets the
 // new thread's id (or -errno)
-isolated func clone_start[
+isolated effect[thread] func clone_start[
     flags: i64,
     stack: noescape rawptr,
     tid: noescape rawptr,
@@ -50,7 +50,7 @@ isolated func clone_start[
 1:
 };
 
-isolated func clone_start[
+isolated effect[thread] func clone_start[
     flags: i64,
     stack: noescape rawptr,
     tid: noescape rawptr,
@@ -74,7 +74,7 @@ isolated func clone_start[
 1:
 };
 
-isolated func clone_start[
+isolated effect[thread] func clone_start[
     flags: i64,
     stack: noescape rawptr,
     tid: noescape rawptr,
@@ -101,7 +101,7 @@ isolated func clone_start[
 };
 
 // every other target (arm32 / GBA): no Linux threads
-isolated func clone_start[
+isolated effect[thread] func clone_start[
     flags: i64,
     stack: noescape rawptr,
     tid: noescape rawptr,

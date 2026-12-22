@@ -47,6 +47,8 @@ use[
     N_FOREIGN,
     N_FUNC,
     N_GUARD,
+    N_HANDLE,
+    N_HARM,
     N_IDENT,
     N_IF,
     N_LIMIT,
@@ -59,6 +61,7 @@ use[
     N_PROGRAM,
     N_RANGE,
     N_RAWBLOCK,
+    N_RESUME,
     N_RETURN,
     N_SET,
     N_STORE,
@@ -123,7 +126,7 @@ export func quote_child_mask[k: i64] return[i64] {
     if[k == N_BIND || k == N_STORE || k == N_FIELD || k == N_CONST || k == N_ATTR] {
         return 12;
     };
-    if[k == N_IF || k == N_BASE || k == N_CATCH || k == N_ARM] {
+    if[k == N_IF || k == N_BASE || k == N_CATCH || k == N_ARM || k == N_HARM] {
         return 7;
     };
     if[k == N_BINARY] {
@@ -138,7 +141,7 @@ export func quote_child_mask[k: i64] return[i64] {
     if[k == N_VARIANT || k == N_TYPEDEF || k == N_ERRSET || k == N_NAMEDARG || k == N_PARAM] {
         return 4;
     };
-    if[k == N_SET || k == N_ASSIGN || k == N_GUARD || k == N_APPLY || k == N_DEREF || k == N_AS] {
+    if[k == N_SET || k == N_ASSIGN || k == N_GUARD || k == N_APPLY || k == N_DEREF || k == N_AS || k == N_HANDLE] {
         return 3;
     };
     if[k == N_RANGE || k == N_MATCH || k == N_VARIANTPAT || k == N_WRT || k == N_TYPEFUNC] {
@@ -150,7 +153,7 @@ export func quote_child_mask[k: i64] return[i64] {
     if[k == N_COMPTIME || k == N_SYMEVAL || k == N_ASSERT || k == N_BLOCK] {
         return 1;
     };
-    if[k == N_RETURN || k == N_BLOCKEXPR || k == N_PROGRAM || k == N_DEFER] {
+    if[k == N_RETURN || k == N_RESUME || k == N_BLOCKEXPR || k == N_PROGRAM || k == N_DEFER] {
         return 1;
     };
     if[k == N_TRY || k == N_EXPRSTMT || k == N_MEMBER] {

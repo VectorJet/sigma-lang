@@ -84,55 +84,55 @@ private @unsafe func write_cstr[w: writer::writer, p: noescape rawptr] {
 }
 
 // the runtime's printers (the ones io::out calls)
-func out_i64[v: i64] = @sigil {
+effect[io] func out_i64[v: i64] = @sigil {
     %v = arg v
     call void @__sigma_out_i64(i64 %v)
     ret void
 };
 
-func out_u64[v: i64] = @sigil {
+effect[io] func out_u64[v: i64] = @sigil {
     %v = arg v
     call void @__sigma_out_u64(i64 %v)
     ret void
 };
 
-func out_f64[v: f64] = @sigil {
+effect[io] func out_f64[v: f64] = @sigil {
     %v = arg v
     call void @__sigma_out_f64(f64 %v)
     ret void
 };
 
-func out_bool[v: i64] = @sigil {
+effect[io] func out_bool[v: i64] = @sigil {
     %v = arg v
     call void @__sigma_out_bool(i64 %v)
     ret void
 };
 
-func out_char[v: i64] = @sigil {
+effect[io] func out_char[v: i64] = @sigil {
     %v = arg v
     call void @__sigma_out_char(i64 %v)
     ret void
 };
 
-func out_cstr[v: noescape rawptr] = @sigil {
+effect[io] func out_cstr[v: noescape rawptr] = @sigil {
     %v = arg v
     call void @__sigma_out_cstr(ptr(u8) %v)
     ret void
 };
 
-func out_str[p: noescape rawptr, n: i64] = @sigil {
+effect[io] func out_str[p: noescape rawptr, n: i64] = @sigil {
     %p = arg p
     %n = arg n
     call void @__sigma_out_str(ptr(u8) %p, i64 %n)
     ret void
 };
 
-func out_begin[] = @sigil {
+effect[io] func out_begin[] = @sigil {
     call void @__sigma_out_begin()
     ret void
 };
 
-func out_flush[] = @sigil {
+effect[io] func out_flush[] = @sigil {
     call void @__sigma_out_flush()
     ret void
 };

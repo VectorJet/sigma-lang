@@ -264,7 +264,9 @@ public const F_UNTIL: i64        = 2097152;      // over[i = a until b]: b exclu
 public const F_NOALIAS: i64      = 2097152;      // `noalias func` returning a pointer: each result is a fresh object, reached through no other pointer (book 29.4.5)
 public const F_PRED: i64         = 4194304;      // pred / predicate: a pure bool function usable as a refinement
 public const F_IFACE: i64        = 8388608;      // an interface (book 17.13): a constraint whose ops carry contracts
-public const F_EFFECT: i64       = 16777216;     // effect[state] / effect[io]: the stateful level, declared (book 18.11)
+public const F_EFFECT: i64       = 16777216;     // effect[...] on a function: its declared effect set; on N_CONSTRAINT: an effect declaration (book 17.9.4)
+public const F_CALLEE: i64       = 33554432;     // on an expression: what a call calls, so not a function used as a value (F_STACKENV is on closures only)
+public const F_ABORT: i64        = 2048;         // on N_OPDECL: `abort op` of an effect, whose handler may leave (book 17.9.5)
 public const F_STACKENV: i64     = 33554432;     // N_CLOSURE passed straight to a noescape parameter: its environment lives in the caller's frame (book 31.1.1)
 public const F_ZORK: i64         = 33554432;     // zork handler Name { op handle[...] } (book 23.9)
 public const F_NOCHECK: i64      = 67108864;     // an index proven in bounds: no runtime check (book 6.10, 27.5.1)
@@ -516,6 +518,7 @@ public const AK_VSTORE: i64   = 29; // volatile_store[p, v]
 public const AK_ZORK: i64     = 30; // @zork[...] in a comptime function: reported when evaluated (book 23.21)
 public const AK_DROP: i64     = 31; // drop[c] (book 31.1.1): free an owned closure's environment
 public const AK_CODE: i64     = 32; // a field or method of a code value (book 22.7), run at compile time
+public const AK_PERFORM: i64  = 34; // E.op[args]: an operation of an effect (book 17.9.5), NE = the op
 public const AK_CLOG: i64     = 33; // @compileLog[...] in a comptime function: printed when evaluated (book 22.10)
 
 // ── Fixed types ─────────────────────────────────────────────────────────

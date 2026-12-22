@@ -21,7 +21,7 @@ use[std::io::format];
 use[std::core::strings];
 use[std::process::env];
 
-func ioctl[fd: i64, req: i64, arg: noescape rawptr] return[i64] = @sigil {
+effect[io] func ioctl[fd: i64, req: i64, arg: noescape rawptr] return[i64] = @sigil {
     %fd = arg fd
     %rq = arg req
     %a = arg arg

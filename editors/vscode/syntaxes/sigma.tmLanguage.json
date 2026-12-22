@@ -239,7 +239,7 @@
       "patterns": [
         {
           "name": "keyword.control.sigma",
-          "match": "\\b(if|elif|else|match|limit|return|break|continue|guard|halt|over)\\b"
+          "match": "\\b(if|elif|else|match|limit|return|break|continue|guard|halt|resume|over)\\b"
         },
         {
           "name": "keyword.control.flow.sigma",

@@ -40,6 +40,8 @@ use[
     N_FUNC,
     N_GUARD,
     N_HALT,
+    N_HANDLE,
+    N_HARM,
     N_IDENT,
     N_IF,
     N_INFTY,
@@ -57,6 +59,7 @@ use[
     N_PROGRAM,
     N_RANGE,
     N_RAWBLOCK,
+    N_RESUME,
     N_RETURN,
     N_SET,
     N_STORE,
@@ -105,6 +108,15 @@ use[
 ];
 use[arm_body, arm_guard, arm_pattern, match_arms, match_scrutinee from sigma::compiler::features::match::ast];
 use[typefunc_ret from sigma::compiler::features::types::ast];
+use[
+    handle_arms,
+    handle_body,
+    harm_block,
+    harm_op,
+    harm_params,
+    resume_value,
+    from sigma::compiler::features::effects::ast
+];
 
 export func ast_kind_name[k: i64] return[cstr] {
     // AST tags are dense (1..82), so this exact-key match lowers to a
@@ -166,6 +178,9 @@ export func ast_kind_name[k: i64] return[cstr] {
         N_RANGE => cstr_addr["range"],
         N_TRY => cstr_addr["try"],
         N_CATCH => cstr_addr["catch"],
+        N_HANDLE => cstr_addr["handle"],
+        N_HARM => cstr_addr["handler-arm"],
+        N_RESUME => cstr_addr["resume"],
         N_ARRAYLIT => cstr_addr["array"],
         N_WILD => cstr_addr["_"],
         N_ATNAME => cstr_addr["at"],
@@ -395,6 +410,16 @@ export func ast_dump_node[b: i64, n: i64, depth: i64] {
             ast_dump_list[b, node_a[n], depth +% 1];
             ast_dump_node[b, typefunc_ret[n], depth +% 1];
         },
+        N_HANDLE => {
+            ast_dump_node[b, handle_body[n], depth +% 1];
+            ast_dump_list[b, handle_arms[n], depth +% 1];
+        },
+        N_HARM => {
+            ast_dump_node[b, harm_op[n], depth +% 1];
+            ast_dump_list[b, harm_params[n], depth +% 1];
+            ast_dump_node[b, harm_block[n], depth +% 1];
+        },
+        N_RESUME => { ast_dump_node[b, resume_value[n], depth +% 1]; },
         N_CLOSURE => {
             ast_dump_list[b, closure_captures[n], depth +% 1];
             ast_dump_list[b, closure_params[n], depth +% 1];

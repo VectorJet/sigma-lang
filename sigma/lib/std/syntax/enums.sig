@@ -71,6 +71,9 @@ store[enum] Kind {
     VariantPattern;
     TypeExpr;
     Other;
+    Handle;
+    HandlerArm;
+    Resume;
 }
 
 // what a child is to its parent

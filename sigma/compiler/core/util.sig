@@ -104,6 +104,12 @@ export func vec_at[v: i64, i: i64] return[i64] {
     };
 }
 
+export func vec_put[v: i64, i: i64, x: i64] {
+    @unsafe {
+        set deref[bitcast[bitcast[v, ptr[vec_header]].items +% i *% 8, ptr[i64]]] = x;
+    };
+}
+
 // remove entry i, moving the last entry into its place
 export func vec_swap_remove[v: i64, i: i64] {
     @unsafe {

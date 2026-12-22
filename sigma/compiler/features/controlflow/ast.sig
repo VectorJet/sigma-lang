@@ -8,7 +8,9 @@
  */
 
 use[cstr_at from rt];
-use[node_a, node_b, node_c, node_set_a, node_set_b, node_set_c from node];
+use[node_a, node_b, node_c, node_flags, node_kind, node_next, node_set_a, node_set_b, node_set_c from node];
+use[N_EXPRSTMT from syntax];
+use[F_NOSEMI from defs];
 
 // N_BLOCK: a statements
 export func block_statements[n: i64] return[i64] {
@@ -73,4 +75,23 @@ export func return_value[n: i64] return[i64] {
 
 export func return_set_value[n: i64, v: i64] {
     node_set_a[n, cstr_at[v]];
+}
+
+// the expression a value block ends in (the last statement, without ';'),
+// or 0
+export func block_result[b: i64] return[i64] {
+    if[b == 0] {
+        return 0;
+    };
+    mut st: i64 = node_a[b];
+    if[st == 0] {
+        return 0;
+    };
+    limit[node_next[st] != 0] {
+        set st = node_next[st];
+    };
+    if[node_kind[st] == N_EXPRSTMT && (node_flags[st] & F_NOSEMI) != 0] {
+        return node_a[st];
+    };
+    return 0;
 }

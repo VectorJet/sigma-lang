@@ -80,7 +80,7 @@ contexts:
       captures:
         1: storage.modifier.sigma
         2: constant.other.caps.sigma
-    - match: '\b(if|elif|else|match|limit|return|break|continue|guard|halt|over)\b'
+    - match: '\b(if|elif|else|match|limit|return|break|continue|guard|halt|resume|over)\b'
       scope: keyword.control.sigma
     - match: '\b(use|as|from|until|in|to|where)\b'
       scope: keyword.control.flow.sigma

@@ -696,7 +696,7 @@
 					<key>name</key>
 					<string>keyword.control.sigma</string>
 					<key>match</key>
-					<string>\b(if|elif|else|match|limit|return|break|continue|guard|halt|over)\b</string>
+					<string>\b(if|elif|else|match|limit|return|break|continue|guard|halt|resume|over)\b</string>
 				</dict>
 				<dict>
 					<key>name</key>

@@ -32,7 +32,7 @@ use[std::sync::atomic];
 use[std::sync::mutex];
 
 // the runtime word holding the shared general allocator's address, or 0
-isolated func heap_cell[] return[i64] = @sigil {
+isolated effect[none] func heap_cell[] return[i64] = @sigil {
     %p = call ptr(i64) @__sigma_heap_cell()
     %a = bitcast ptr(i64) %p to i64
     ret i64 %a
@@ -46,7 +46,7 @@ const LARGE_ALIGN: i64 = 65536;
 const LOCK_OFF: i64 = 4032;
 
 // 1 once the program has started a second thread (the runtime's flag)
-isolated func multithreaded[] return[i64] = @sigil {
+isolated effect[none] func multithreaded[] return[i64] = @sigil {
     %n = call i64 @__sigma_mt()
     ret i64 %n
 };

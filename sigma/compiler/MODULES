@@ -45,6 +45,7 @@ infrastructure/lexer/idents
 infrastructure/lexer/numbers
 infrastructure/lexer/quoted
 infrastructure/lexer/rawblock
+features/effects/ast
 features/effects/parse
 features/profiles/parse
 features/comptime/parse
@@ -127,6 +128,10 @@ features/match/check
 features/loops/check
 features/controlflow/check
 features/bindings/check
+features/effects/sets
+features/effects/infer
+features/effects/check
+features/effects/handle
 features/closures/check
 features/functions/check
 features/declarations/layout
@@ -154,6 +159,7 @@ features/simd/lower
 features/io/lower
 features/expressions/lower
 features/defer/lower
+features/effects/lower
 features/errors/lower
 features/match/lower
 features/loops/lower

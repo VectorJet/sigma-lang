@@ -22,7 +22,7 @@
 use[SDF_SIGNED, SDT_INT from kinds];
 use[buf_byte, buf_cstr_copy, buf_int, buf_new, cstr_addr, cstr_at, cstr_len, fe_alloc from rt];
 
-const SD_SIZE: i64 = 64;
+const SD_SIZE: i64 = 72;
 
 export func sd_new[kind: i64] return[i64] {
     @unsafe {
@@ -107,6 +107,15 @@ export func sd_next[r: i64] return[i64] {
 
 export func sd_set_next[r: i64, v: i64] {
     @unsafe { set deref[bitcast[r +% 56, rawptr], i64] = v; };
+}
+
+// what a function's effect[...] clause says ("io, m::config"), or null
+export func sd_effects[r: i64] return[cstr] {
+    @unsafe { return cstr_at[deref[bitcast[r +% 64, rawptr], i64]]; };
+}
+
+export func sd_set_effects[r: i64, s_text: cstr] {
+    @unsafe { set deref[bitcast[r +% 64, rawptr], i64] = cstr_addr[s_text]; };
 }
 
 // the number of records in the list starting at r

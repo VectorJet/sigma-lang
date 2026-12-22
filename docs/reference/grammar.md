@@ -28,7 +28,12 @@ attribute   = "#[" ident [ "(" ... ")" ] "]" ;
 ## Items
 
 ```text
-use         = "use" "[" ( path | ident "from" path ) "]" ";" ;
+use         = "use" "[" ( path | ident "from" path ) [ "with" effects ] "]" ";" ;
+effect      = "effect" ident ( "=" "[" effects "]" ";" | "{" { [ "abort" ] op-decl } "}" ) ;
+effects     = path { "," path } ;
+handle      = "handle" block "with" "{" { arm } "}" ;
+arm         = path "." ident "[" [ ident { "," ident } ] "]" "=>" block "," ;
+resume      = "resume" [ expr ] ";" ;
 mode        = "mode" "[" ident "]" ";" ;
 const       = "const" ident [ ":" type ] "=" expr ";" ;
 global      = ( "expr" | "mut" ) ident [ ":" type ] [ "=" expr ] ";" ;
@@ -49,12 +54,13 @@ mode        = "noescape" | "inout" | "own" ;
 body        = block | "=" "@asm" target block | "=" "@sigil" block ;
 pred        = ( "pred" | "predicate" ) ident "[" param "]" "=" expr ";" ;
 foreign     = "foreign" '"C"' "{" { func-decl } "}" ;
+op-decl     = "op" ident "[" [ param { "," param } ] "]" [ "return" "[" type "]" ] ";" ;
 func-decl   = "func" ident "[" [ param { "," param } ] "]"
               [ "return" "[" type "]" ] ";" ;
 internc     = "internc" "{" C-source "}" ;
 computime-func = "@comptime" func ;
 modifier    = "pure" | "readonly" | "isolated" | "export" | "private"
-            | "public" | "unsafe" | "effect" "[" ident "]" ;
+            | "public" | "unsafe" | "effect" "[" effects "]" ;
 ```
 
 ## Types

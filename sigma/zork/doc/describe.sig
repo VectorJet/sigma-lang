@@ -65,7 +65,7 @@ use[node_a, node_b, node_c, node_con, node_d, node_f, node_flags, node_kind, nod
 use[sd_explain from sigma::zork::sigdecl::explain];
 use[sd_from_item from sigma::zork::sigdecl::build];
 use[sd_print from sigma::zork::sigdecl::print];
-use[sd_a, sd_b, sd_c, sd_flags, sd_kind, sd_name, sd_name_len, sd_next from sigma::zork::sigdecl::model];
+use[sd_a, sd_b, sd_c, sd_effects, sd_flags, sd_kind, sd_name, sd_name_len, sd_next from sigma::zork::sigdecl::model];
 use[
     SDF_COMPTIME,
     SDF_FOREIGN,
@@ -110,6 +110,7 @@ use[
     zp_text,
     from sigma::zork::nlg::plan
 ];
+use[buf_cstr_copy from rt];
 
 const CL_PASSIVE: i64 = 2;
 const R_AND: i64      = 11;
@@ -324,6 +325,17 @@ func being[front_text: cstr, verb_text: cstr] return[i64] {
     return c;
 }
 
+func effects_only[does: cstr] return[cstr] {
+    if[range_is[cstr_addr[does], cstr_len[does], "none"] == 1] {
+        return "no effects, and neither may what it calls";
+    };
+    expr b = buf_new[64];
+    buf_cstr[b, "no effects but "];
+    buf_cstr[b, does];
+    buf_cstr[b, ", counting what it calls"];
+    return cstr_at[buf_cstr_copy[b]];
+}
+
 // the effect messages: purity level, unsafe, foreign, comptime
 func effect_messages[r: i64] {
     expr f = sd_flags[r];
@@ -346,6 +358,14 @@ func effect_messages[r: i64] {
         comp[c, "only memory reachable from its parameters and captures, and immutable globals"];
         zx_message["effects", zp_clause[c]];
         see["purity"];
+    };
+    expr does = sd_effects[r];
+    if[does != null] {
+        expr c = zx_said["have"];
+        zc_modal[c, cstr_addr["may"], cstr_len["may"]];
+        comp[c, effects_only[does]];
+        zx_message["effects", zp_clause[c]];
+        see["effect-sets"];
     };
     if[(f & SDF_UNSAFE) != 0] {
         expr c = zx_said["be"];

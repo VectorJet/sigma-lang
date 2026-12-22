@@ -12,6 +12,10 @@ use[
     from sigma::compiler::driver::driver
 ];
 use[
+    effect_iface_value,
+    from sigma::compiler::features::effects::infer
+];
+use[
     path_dir,
     proj_cwd,
     from sigma::compiler::driver::toml
@@ -310,6 +314,7 @@ use[
     scc_of,
     use_candidates,
     use_classify_header,
+    use_import_graph,
     use_libdirs,
     use_mod_count,
     use_mod_is_header,
@@ -483,6 +488,7 @@ use[
     hook_deduce_return,
     hook_drv_ctx_query_int,
     hook_drv_ctx_query_link,
+    hook_effect_iface_value,
     hook_enum_backing_type,
     hook_enum_scalar_type,
     hook_eval_const,
@@ -690,6 +696,7 @@ use[
     hook_unsafe_block_used,
     hook_use_candidates,
     hook_use_classify_header,
+    hook_use_import_graph,
     hook_use_libdirs,
     hook_use_mod_count,
     hook_use_mod_is_header,
@@ -919,6 +926,8 @@ export func hooks_init[] {
     hook_resolve_type[resolve_type];
     hook_result_infer_set[result_infer_set];
     hook_scc_of[scc_of];
+    hook_use_import_graph[use_import_graph];
+    hook_effect_iface_value[effect_iface_value];
     hook_sem_collect[sem_collect];
     hook_sem_resolve[sem_resolve];
     hook_sema_ensure_checked[sema_ensure_checked];

@@ -674,6 +674,62 @@ see profiles
 see effects
 end
 
+concept effect-sets
+alias effect set
+alias effect sets
+alias effect
+alias declared effects
+book 17.9.4
+title Effect sets
+text A level says how much a function may do. An effect set says what: every function has one, the set of effects it or anything it calls has. The compiler infers it; nothing needs to be written.
+code use[std::io];
+code 
+code func log[s: str] { io::print[s]; }              // io
+code func total[a: i64, b: i64] return[i64] { return a + b; }   // nothing
+code func report[a: i64, b: i64] { log["sum "]; io::print[total[a, b]]; }  // io, through log
+text These effects are words the compiler knows:
+row Effect | A function has it when it
+row `state` | reads or writes a mutable global
+row `io` | reads or writes a stream or device
+row `fs`, `net`, `proc` | reaches files, the network, other processes; each includes `io`
+row `env`, `time`, `random`, `thread` | reads the environment or a clock, takes entropy, starts or stops threads
+row `alloc` | takes memory from the heap or the system
+row `ffi` | calls a foreign function that declares nothing
+row `raw` | runs an `@asm` or `@sigil` body that leaves the function (a call, a system call) and declares nothing
+text The words are attached to code, not to module names: the standard library declares them on its system calls, and inference carries them up. A module may declare effects of its own, as members that import and export like any other:
+see handlers
+see import-grants
+see purity
+end
+
+concept handlers
+alias handler
+alias handle
+alias resume
+alias abort op
+alias effect handlers
+book 17.9.5
+title Effects with operations, and handlers
+text An effect may declare operations. A function performs one by calling it; what it does is decided by a handler further up, which need not be in the same function or module.
+code use[std::io];
+code 
+code effect config {
+code     op get[key: i64] return[i64];
+code     abort op missing[key: i64] return[i64];
+code }
+code 
+code effect[config] func port[key: i64] return[i64] {
+code     if[key > 9] { return config.missing[key]; };
+code     return config.get[key] + 8000;
+code }
+code 
+code func main[] {
+code     expr p = handle { port[4] } with {
+text `handle { body } with { arms }` runs the body. An operation performed in it, at any depth of calls, runs the arm of the innermost handler that covers its effect. An arm is outside its own handler: the same operation performed in the arm goes to the next one out. The arms cover every operation of each effect they name (S127), take the operation's parameters by name, and read and write the locals around the `handle` directly.
+see effect-sets
+see import-grants
+end
+
 concept profiles
 alias profile
 alias resource profiles
@@ -774,6 +830,7 @@ sub 18.5.4 Full module imports
 sub 18.5.5 Qualified versus unqualified access
 sub 18.5.6 C headers are modules
 sub 18.5.7 Block-scoped `use`
+sub 18.5.8 Capability imports: `with`
 see modules
 end
 
@@ -787,9 +844,29 @@ text A path that names a directory rather than a file names a directory package:
 see modules
 end
 
+concept import-grants
+alias import grant
+alias capabilities
+alias capability imports
+alias with none
+book 18.5.8
+title Capability imports: `with`
+text An import may say what the module is allowed to do on the importer's behalf, as a list of effects (Section 17.9.4) after `with`, which comes last:
+code use[std::encoding::json with alloc];
+code use[fetch from client with net, alloc];
+code use[checksum from mathx as sum with none];
+text A use of a function, operation or constant of that module must stay within the grant, or it is C066. The check looks through every call, in any module, and a note says how the effect is reached:
+text - `with none` grants nothing: the module may only compute.
+text - `fs`, `net` and `proc` include `io`, and an effect declared as a marker includes what it lists.
+text - `state` needs no grant. A module's globals are its own.
+text - Code the importer passes in, a callback or a store behind an interface, has the importer's effects, not the module's.
+text - The grant belongs to the module that declares the code. It covers an operation called on a value whose type comes from the module, however the value was obtained. A module that was not imported here is covered by the grants of the imports that lead to it.
+see effect-sets
+see effects
+end
+
 concept effects
 alias defaults
-alias effect
 alias module defaults
 book 18.11
 title Module defaults (`defaults[...]`)
@@ -798,6 +875,7 @@ code defaults[immutable];
 text - `immutable`: bindings are immutable unless declared otherwise. `expr x = 10;` is fixed for its scope; `mut x = 10;` requests a mutable binding. Function parameters are always immutable.
 text - `effects`: functions must declare their effect level (Section 17.9.1). Undeclared functions default to `pure` rather than stateful, and any state change or I/O requires an explicit effect annotation:
 see purity
+see import-grants
 end
 
 concept interfaces

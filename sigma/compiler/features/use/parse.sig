@@ -5,6 +5,7 @@
  *   use[a::b as alias]                 renamed namespace
  *   use[a::{b, c::{d, e as name}}]      nested module path group
  *   use[item as local, other from a::b] selected names with independent aliases
+ *   use[client with net, alloc]        the effects granted to it (book 18.5.8)
  *   use[c::stdio]  use "x.h"           a C header, imported like a module
  *
  * Produces an N_USE node (features/use/ast.sig). The parser dispatches here
@@ -31,7 +32,7 @@ use[
     from defs
 ];
 use[F_LOCAL_USE from defs];
-use[KW_AS, N_IDENT, N_USE, W_FROM from syntax];
+use[KW_AS, N_IDENT, N_USE, W_FROM, W_WITH from syntax];
 use[buf_byte, buf_cstr_copy, buf_len, buf_new, byte_at, cstr_at, fe_alloc, fe_cstr_of, range_is from rt];
 use[node_clone, node_flags, node_next, node_set_flags, node_set_next from node];
 use[as_tok, tok_txt from records];
@@ -59,6 +60,7 @@ use[
     use_mark_header,
     use_path,
     use_set_alias,
+    use_set_grant,
     use_set_header,
     use_set_item_alias,
     use_set_items,
@@ -66,6 +68,7 @@ use[
     use_set_path,
     from sigma::compiler::features::use::ast
 ];
+use[effect_name_list from sigma::compiler::features::effects::parse];
 use[ident_set_name, ident_set_name_len from sigma::compiler::features::expressions::ast];
 
 /*
@@ -270,6 +273,7 @@ export func parse_use[] return[i64] {
                 parse_error["alias each module inside a path group instead of aliasing the group"];
                 expect_ident["a module alias"];
             };
+            parse_use_grant[expanded];
             expect[T_RBRACK, "']'"];
             accept[T_SEMI];
             return expanded;
@@ -327,9 +331,28 @@ export func parse_use[] return[i64] {
             };
         };
         use_set_path[n, list_first[path]];
+        parse_use_grant[n];
         expect[T_RBRACK, "']'"];
         accept[T_SEMI];
         return n;
+    };
+}
+
+// with a, m::b / with none: the effects the imported module may have (book
+// 18.5.8), on every use of a path group
+func parse_use_grant[first: i64] {
+    if[at_id[W_WITH] == 0] {
+        return;
+    };
+    advance[];
+    expr names = effect_name_list[];
+    if[names == 0] {
+        parse_error["'with' lists the effects granted to the import, or none"];
+    };
+    mut u: i64 = first;
+    limit[u != 0] {
+        use_set_grant[u, names];
+        set u = node_next[u];
     };
 }
 

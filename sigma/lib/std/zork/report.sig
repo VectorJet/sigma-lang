@@ -169,13 +169,13 @@ isolated func from_error_isolated[E][e: E] return[Report] {
 }
 
 // is there a zork handler (book 23.9)? It receives boundary errors too
-isolated func has_handler[] return[bool] = @sigil {
+isolated effect[none] func has_handler[] return[bool] = @sigil {
     %h = call i64 @__sigma_zork_has_handler()
     %b = cne i64 %h, 0
     ret bool %b
 };
 
-isolated func dispatch_raw[p: i64, n: i64] = @sigil {
+isolated effect[io] func dispatch_raw[p: i64, n: i64] = @sigil {
     %p = arg p
     %n = arg n
     %d = bitcast i64 %p to ptr(u8)
@@ -191,18 +191,18 @@ isolated func dispatch[msg: str] {
 }
 
 // the return trace (book 23.5.1): the runtime's frames, origin first
-isolated func trace_count[] return[i64] = @sigil {
+isolated effect[none] func trace_count[] return[i64] = @sigil {
     %n = call i64 @__sigma_trace_count()
     ret i64 %n
 };
 
-isolated func trace_path[i: i64] return[i64] = @sigil {
+isolated effect[none] func trace_path[i: i64] return[i64] = @sigil {
     %i = arg i
     %p = call i64 @__sigma_trace_path(i64 %i)
     ret i64 %p
 };
 
-isolated func trace_pos[i: i64] return[i64] = @sigil {
+isolated effect[none] func trace_pos[i: i64] return[i64] = @sigil {
     %i = arg i
     %p = call i64 @__sigma_trace_pos(i64 %i)
     ret i64 %p
@@ -210,7 +210,7 @@ isolated func trace_pos[i: i64] return[i64] = @sigil {
 
 // rows an onerror body adds to the error leaving it (book 23.7.3); the
 // boundary report prints them. The text is copied (152 bytes at most).
-isolated func ctx_add_raw[kind: i64, p: i64, n: i64] = @sigil {
+isolated effect[none] func ctx_add_raw[kind: i64, p: i64, n: i64] = @sigil {
     %k = arg kind
     %p = arg p
     %n = arg n
@@ -235,7 +235,7 @@ isolated func fix[text: str] { ctx_add[2, text]; }
 // rows for the error a library is about to return (book 23.7.3): call them
 // right before `return Err[...]`, so a boundary report says what failed,
 // not only which variant (std::process: the command and its exit code)
-isolated func attach_raw[kind: i64, p: i64, n: i64] = @sigil {
+isolated effect[none] func attach_raw[kind: i64, p: i64, n: i64] = @sigil {
     %k = arg kind
     %p = arg p
     %n = arg n
@@ -270,12 +270,12 @@ isolated func attach_why[text: str] { attach[1, text]; }
 // ... a `= fix:` row
 isolated func attach_fix[text: str] { attach[2, text]; }
 
-isolated func ctx_count[] return[i64] = @sigil {
+isolated effect[none] func ctx_count[] return[i64] = @sigil {
     %n = call i64 @__sigma_ctx_count()
     ret i64 %n
 };
 
-isolated func ctx_field[i: i64, f: i64] return[i64] = @sigil {
+isolated effect[none] func ctx_field[i: i64, f: i64] return[i64] = @sigil {
     %i = arg i
     %f = arg f
     %v = call i64 @__sigma_ctx_field(i64 %i, i64 %f)

@@ -150,6 +150,11 @@ mode[functional];
 @zork code["S121", error, "A 'no_panic' function holds a trap path: 'panic', a runtime-checked contract, checked arithmetic, a possibly-zero divisor, an unproven index, a slice, or 'as' on a union (Section 17.9.3)", "17.14"];
 @zork code["S122", error, "A 'no_recursion' or 'bounded_stack' function calls itself or closes a call cycle (Section 17.9.3)", "17.9.3,17.14"];
 @zork code["S123", error, "A 'constant_time' function branches, loops, matches, indexes, divides or does checked arithmetic on a secret (Section 17.9.3)", "17.9.3,17.14"];
+@zork code["S125", error, "A function does more than its 'effect[...]' clause declares (Section 17.9.4)", "17.9.4,17.14"];
+@zork code["S126", error, "An effect with operations is used where no handler can be: it reaches 'main', or the use is a function value, a closure that may outlive the handler, or an operation that is not called (Section 17.9.5)", "17.9.5,17.14"];
+@zork code["S127", error, "A handler's arms do not fit its effect: an operation without an arm or with two, wrong parameters, a path without 'resume', a 'return' out of the arm, or a captured value moved (Section 17.9.5)", "17.9.5,17.14"];
+@zork code["S128", error, "'resume' outside a handler's arm, in a closure inside one, or in a 'defer' (Section 17.9.5)", "17.9.5,17.14"];
+@zork code["S129", error, "An effect whose handler may abort is used where an abort cannot pass: in a function that does not declare it, in a closure, or in a 'defer' (Section 17.9.5)", "17.9.5,17.14"];
 
 // ── C (codegen) ──
 @zork code["C016", error, "Internal: null statement in a function body", ""];
@@ -187,6 +192,8 @@ mode[functional];
 @zork code["C063", error, "Module member accessed with '.'; write 'module::member' (fix-it)", "18.5.1,18.13,19.5"];
 @zork code["C064", error, "'::' after something that is not a module; use '.' (fix-it)", "18.5.1,18.13,19.5"];
 @zork code["C065", error, "A glob use whose source is a module, not an enum or error set", "18.5.7"];
+@zork code["C066", error, "Code of an imported module has an effect that its 'with' does not grant (Section 18.5.8)", "18.5.8,18.13"];
+@zork code["C067", error, "An import without 'with' in a module that declares 'defaults[capabilities]', or a 'with' on an import of variants (Section 18.5.8)", "18.5.8,18.13"];
 @zork code["C080", error, "Unsupported sigIL op for the target architecture", "30.15"];
 @zork code["C081", error, "Register allocation failed (too many live temporaries)", "30.15"];
 @zork code["C082", error, "Frame size exceeds the architecture limit", "30.15"];

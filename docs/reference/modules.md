@@ -119,6 +119,7 @@ have no `main` and start at a timeline.
 | `use[a, b from m]` | `a` and `b` | unqualified |
 | `use[println from std::io as say]` | `say` | unqualified |
 | `use[std::io as io2]` | the head `io2` | `io2::print` |
+| `use[json with alloc]` | the head `json`, limited to `alloc` | `json::parse` |
 | `export use[...]` | the imported name, re-exported | through this module |
 
 - A selective import injects one name. A conflict with an existing name in
@@ -129,6 +130,26 @@ have no `main` and start at a timeline.
   is C063 with a fix-it to `::`.
 - An alias must be a plain identifier and must not collide with another
   namespace binding.
+
+## Capability imports
+
+`with` after an import lists the effects ([Effects](effects.md#effect-sets))
+the module may have on this module's behalf.
+
+```sigma
+use[std::io with io];
+
+func main[] { io::print["ok\n"]; }
+```
+
+- Using code of the module that does more is C066, however deep the call that
+  does it. The error shows the chain of calls.
+- `with none` grants nothing. `state` needs no grant: a module's globals are
+  its own. What the importer passes in is not charged to the module.
+- An import without `with` is unrestricted. After `defaults[capabilities];`
+  it is C067.
+- The check is about source code and costs nothing at run time. It is not a
+  sandbox for a module that uses `@unsafe` to deceive it.
 
 ## Cycles and libraries
 

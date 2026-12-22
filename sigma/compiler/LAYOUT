@@ -329,8 +329,32 @@ parse_program parse_set_testmode parse_test_glue at_tok_text buf_tok skip_test_o
 ast_sub_find parse_ast_items
 
 [features/effects/parse]
-## features/effects/parse — `defaults` blocks and the effects a function declares.
-parse_defaults undeclared_effect apply_defaults
+## features/effects/parse — effect declarations, effect[...] clauses, handlers, and `defaults`.
+effect_name_list effect_names small_number parse_effect_clause effect_modifier effect_take effect_attach at_effect_decl parse_effect_decl at_abort_op abort_modifier at_handle parse_handle effect_op_path parse_harm at_resume parse_resume parse_defaults undeclared_effect apply_defaults
+
+[features/effects/ast]
+## features/effects/ast — the nodes of effects and handlers.
+effect_is_decl effect_includes effect_set_includes effect_clause effect_entries effect_entry_shape effect_entry_set_shape handle_body handle_set_body handle_arms handle_set_arms harm_op harm_set_op harm_params harm_set_params harm_block harm_set_block resume_value resume_set_value harm_closure harm_set_closure harm_decl harm_set_decl harm_result harm_set_result
+
+[features/effects/sets]
+## features/effects/sets — effect sets as bits, and the names they are written with.
+effects_reset effect_word effect_word_name effect_decl_bit effect_bit_decl effect_decl_named effect_namespace effect_is_inferred_mark effect_bits effect_path_to effect_decl_canonical far_operations effect_shape effect_unknown effect_cover effect_bit_has_ops effect_op_bits effect_abort_bits effect_can_abort effect_names_to effect_canon_to path_colons effect_set_text
+
+[features/effects/infer]
+## features/effects/infer — which effects each function has: uses collected, then solved.
+as_effect_record word_at word_put record_slot record_key record_grow effect_record_of record_now effect_handled effect_set_handled effect_defer_handled effect_set_defer_handled deferred_push edge_push effect_performs effect_called edge_called effect_is_call effect_use_pos effect_declares vouched_here effect_note effect_uses effect_uses_symbol effect_uses_store effect_iface_value effect_closure word_byte raw_word_leaves raw_reaches_out effect_of_decl effect_of_use effect_to_write effects_solve solve_masked effect_records effects_begin
+
+[features/effects/check]
+## features/effects/check — declared sets, import grants, and where handlers must be.
+effect_grants_reset module_strict effect_grant_use module_reaches slot_at slot_put grant_of decl_name_to chain_to chain_back note_chain check_declared check_grants use_with handler_err check_handlers check_vouched effect_declared effect_io_builtin check_io_builtins effects_check
+
+[features/effects/handle]
+## features/effects/handle — typing `handle`, its arms and `resume`.
+as_arm closure_arm effect_of_arm arm_local arm_capture check_handler_arm arm_err check_resume check_arm_return arm_decl check_handle check_last check_complete handles_op
+
+[features/effects/lower]
+## features/effects/lower — handlers in sigIL: records in the frame, hidden parameters, aborts.
+as_ev ev_push ev_of op_count sorted_effects name_before effect_params gen_effect_params gen_effect_entry env_base arm_leaves effect_env_size gen_effect_env gen_effect_env_entry gen_arm_body gen_empty_return gen_perform gen_effect_args gen_abort_checks gen_perform_check gen_abort_check entry_block_words gen_handle
 
 
 [features/profiles/parse]

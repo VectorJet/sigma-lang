@@ -22,12 +22,12 @@ use[std::platform::syscall::posix];
 const AUXV_BYTES: i64 = 1024;
 
 // argc and argv as the runtime recorded them (0 before main)
-isolated func argc_rt[] return[i64] = @sigil {
+isolated effect[env] func argc_rt[] return[i64] = @sigil {
     %r = call i64 @__sigma_argc()
     ret i64 %r
 };
 
-isolated func argv_ptr[] return[rawptr] = @sigil {
+isolated effect[env] func argv_ptr[] return[rawptr] = @sigil {
     %p = call ptr(ptr(u8)) @__sigma_argv()
     %q = bitcast ptr(ptr(u8)) %p to ptr(void)
     ret ptr(void) %q

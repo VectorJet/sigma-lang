@@ -77,6 +77,7 @@ use[
     from rt
 ];
 use[as_ty, as_variant from records];
+use[effect_iface_value from sigma::compiler::core::hooks];
 use[meta_member from sigma::compiler::meta::types::family];
 use[
     infer_set_add,
@@ -753,6 +754,7 @@ export func assignable_plain[src: i64, dst: i64] return[i64] {
             // ptr[S] becomes an interface value when S is store[Iface] (book 17.13)
             expr pe = as_ty[src].a;
             if[as_ty[pe].kind == TY_STORE && store_iface_of[as_ty[pe].c] == as_ty[dst].c] {
+                effect_iface_value[as_ty[pe].c];
                 return 1;
             };
             return 0;

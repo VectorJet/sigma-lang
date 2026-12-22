@@ -12,7 +12,7 @@ rules:
     - constant: "\\b[A-Z][A-Z0-9_]+\\b"
     - preproc: "@[A-Za-z_][A-Za-z0-9_]*"
     - preproc: "^#!.*"
-    - statement: "\\b(if|elif|else|match|limit|return|break|continue|guard|halt|over|use|until|in|to|where|as|from|step|reverse)\\b"
+    - statement: "\\b(if|elif|else|match|limit|return|break|continue|guard|halt|resume|over|use|until|in|to|where|as|from|step|reverse)\\b"
     - statement: "\\b(caps|constraint|defaults|defer|derive|env|errdefer|interface|internc|inv|invariant|link|on|onerror|packed|post|pre|pred|predicate|section|should_fail|skip|swap|syntax|take|targets|test|timeline|timeout|wrt|zork|sizeof)\\b"
     - type.keyword: "\\b(func|op|store|union|errset|type|effect|closure|complex|matrix|tensor|foreign|expr|mut|set|const)\\b"
     - type.keyword: "\\b(export|public|private|internal|pure|readonly|isolated|noescape|inout|own|unsafe|comptime|mode)\\b"

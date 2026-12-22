@@ -1078,6 +1078,13 @@ func w[n: i64] {
         wl[first[n, syntax::Role.Elems]];
     } elif[k == syntax::Kind.Closure] {
         w[kid[n, syntax::Role.Body]];
+    } elif[k == syntax::Kind.Handle] {
+        w[kid[n, syntax::Role.Body]];
+        wl[first[n, syntax::Role.Arms]];
+    } elif[k == syntax::Kind.HandlerArm] {
+        w[kid[n, syntax::Role.Body]];
+    } elif[k == syntax::Kind.Resume] {
+        w[kid[n, syntax::Role.Value]];
     } elif[k == syntax::Kind.Bind || k == syntax::Kind.Const] {
         if[k == syntax::Kind.Bind] {
             visit_copy[n, value_of[n]];
@@ -1321,11 +1328,25 @@ func stale_rationales[] {
     };
 }
 
+// q past an effect[...] clause that starts there, and the space after it
+func past_effect[q: i64] return[i64] {
+    if[q +% 7 > G_le || mem_eq[q, 7, "effect[", 7] == 0] {
+        return q;
+    };
+    mut r: i64 = q;
+    limit[r < G_le && byte_of[r] != 93][r +%= 1] {};
+    if[r +% 1 < G_le && byte_of[r +% 1] == 32] {
+        return r +% 2;
+    };
+    return q;
+}
+
 // the line in [G_ls, G_le) has the word private before its first [
 func private_text[] return[i64] {
     mut q: i64 = G_ls;
     limit[q +% 8 <= G_le && byte_of[q] != 91][q +%= 1] {
-        if[mem_eq[q, 8, "private ", 8] == 1 && (q == G_ls || byte_of[q -% 1] == 32)] {
+        set q = past_effect[q];
+        if[q +% 8 <= G_le && mem_eq[q, 8, "private ", 8] == 1 && (q == G_ls || byte_of[q -% 1] == 32)] {
             return 1;
         };
     };
@@ -1354,8 +1375,9 @@ func unsafe_decl_text[] return[i64] {
                 break;
             } elif[mem_eq[q, 8, "@unsafe ", 8] == 1 && (q == G_ls || byte_of[q -% 1] == 32)] {
                 mut r: i64 = q +% 8;
+                set r      = past_effect[r];
                 if[r +% 8 <= G_le && mem_eq[r, 8, "noalias ", 8] == 1] {
-                    set r +%= 8;
+                    set r = past_effect[r +% 8];
                 };
                 if[(r +% 5 <= G_le && mem_eq[r, 5, "func ", 5] == 1) || (r +% 3 <= G_le && mem_eq[r, 3, "op ", 3] == 1)] {
                     return 1;
@@ -2123,6 +2145,14 @@ func collect_kids[n: i64] {
         collect_list[first[n, syntax::Role.Elems]];
     } elif[k == syntax::Kind.Closure] {
         collect[kid[n, syntax::Role.Body]];
+    } elif[k == syntax::Kind.Handle] {
+        collect[kid[n, syntax::Role.Body]];
+        collect_list[first[n, syntax::Role.Arms]];
+    } elif[k == syntax::Kind.HandlerArm] {
+        collect[kid[n, syntax::Role.Callee]];
+        collect[kid[n, syntax::Role.Body]];
+    } elif[k == syntax::Kind.Resume] {
+        collect[kid[n, syntax::Role.Value]];
     } elif[k == syntax::Kind.Bind || k == syntax::Kind.Const] {
         collect[value_of[n]];
     } elif[is_sole_kind[n]] {

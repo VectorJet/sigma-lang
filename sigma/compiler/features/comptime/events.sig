@@ -48,6 +48,7 @@ use[
 use[zork_source_iface from sigma::zork::sources];
 use[zork_ref from sigma::zork::context];
 use[list_append from sigma::compiler::infrastructure::parser::cursor];
+use[listeners_parsed from sigma::compiler::infrastructure::parser::program];
 use[use_module from sigma::compiler::features::use::ast];
 use[ty_array, ty_code from sigma::compiler::infrastructure::types::database];
 use[cur_module, set_cur_module from sigma::compiler::infrastructure::types::scope];
@@ -322,7 +323,7 @@ func ev_last_item[prog: i64] return[i64] {
 export func ev_listeners_for[m: i64] return[i64] {
     expr v    = vec_new[];
     expr prog = sema_module_prog[m];
-    if[prog == 0] {
+    if[prog == 0 || !listeners_parsed[]] {
         return v;
     };
     mut it: i64 = node_a[prog];
@@ -380,7 +381,7 @@ func ev_cell[l: i64, owner: i64] return[cstr] {
 // does the module use u imports export a listener (so the import is used
 // through it, book 22.16)?
 export func ev_module_listens[u: i64] return[i64] {
-    if[use_module[u] == 0 || gget_G_modprog[] == 0] {
+    if[use_module[u] == 0 || gget_G_modprog[] == 0 || !listeners_parsed[]] {
         return 0;
     };
     expr dp = sema_module_prog[(use_module[u] -% 1)];

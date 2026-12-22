@@ -16,7 +16,7 @@ syn region  sigmaBlockComment start='/\*' end='\*/' contains=sigmaBlockComment,s
 " Identifiers and words -----------------------------------------------------
 syn match sigmaIdentifier '\<[a-z_][A-Za-z0-9_]*\>'
 
-syn match sigmaKeyword '\<\%(if\|elif\|else\|match\|limit\|return\|break\|continue\|guard\|halt\|over\)\>'
+syn match sigmaKeyword '\<\%(if\|elif\|else\|match\|limit\|return\|break\|continue\|guard\|halt\|resume\|over\)\>'
 syn match sigmaKeyword '\<\%(use\|until\|in\|to\|where\)\>'
 syn match sigmaStorage '\<\%(func\|op\|store\|union\|errset\|type\|effect\|closure\|complex\|matrix\|tensor\|foreign\|expr\|mut\|set\|const\)\>'
 syn match sigmaModifier '\<\%(export\|public\|private\|pure\|readonly\|isolated\|noescape\|inout\|own\|unsafe\|comptime\|mode\)\>'

@@ -19,13 +19,13 @@ mode[functional];
 
 use[std::core::strings];
 
-func argc_raw[] return[i64] = @sigil {
+effect[env] func argc_raw[] return[i64] = @sigil {
     %r = call i64 @__sigma_argc()
     ret i64 %r
 };
 
 // the address of argv[0]'s slot (an array of char*, ending in NULL), 0 before main
-func argv_raw[] return[i64] = @sigil {
+effect[env] func argv_raw[] return[i64] = @sigil {
     %p = call ptr(ptr(u8)) @__sigma_argv()
     %i = bitcast ptr(ptr(u8)) %p to i64
     ret i64 %i

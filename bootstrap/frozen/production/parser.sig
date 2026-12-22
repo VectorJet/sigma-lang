@@ -311,14 +311,12 @@ declare func[parse_modifiers()] return[int] {
         } elif[k == KW_COMPTIME && peek_kind[1] == KW_FUNC] {
             op set[f] = f | F_COMPTIME;
         } elif[k == KW_EFFECT && peek_kind[1] == T_LBRACK] {
-            // effect[state] / effect[io]: the stateful level (book 18.11)
+            // effect[a, m::b]: a declared effect set (book 17.9.4), checked by
+            // stage 1; here it only means the function is not pure
             eval advance[];
             eval advance[];
-            expr[ew] = cur_tok[];
-            if[qword[ew] == T_IDENT && (range_is[qword[ew + 8], qword[ew + 16], "state"] == 1 || range_is[qword[ew + 8], qword[ew + 16], "io"] == 1)] {
+            limit[][cur_kind[] == T_IDENT || cur_kind[] == T_DCOLON || cur_kind[] == T_COMMA][] {
                 eval advance[];
-            } else {
-                eval parse_error["effect[...] takes state or io (book 18.11)"];
             };
             eval expect[T_RBRACK, "']'"];
             return f | F_EFFECT | parse_modifiers[];

@@ -165,7 +165,7 @@ func classify[p: i64, n: i64] return[i64] {
     set G_dname = 0;
     set G_dnlen = 0;
     limit {
-        expr e = word_end[p, n, i];
+        mut e: i64 = word_end[p, n, i];
         if[e == i] {
             return 0;
         };
@@ -173,10 +173,16 @@ func classify[p: i64, n: i64] return[i64] {
             set i = skip_ws[p, n, e];
             continue;
         };
+        if[is_word[p, i, e, cstr_addr["effect"]] == 1 && ib1[p +% skip_ws[p, n, e]] == '[' as i64] {
+            // effect[io] func f: past the clause
+            limit[e < n && ib1[p +% e] != ']' as i64][e +%= 1] {};
+            set i = skip_ws[p, n, e +% 1];
+            continue;
+        };
         if[is_word[p, i, e, cstr_addr["use"]] == 1 || is_word[p, i, e, cstr_addr["caps"]] == 1 || is_word[p, i, e, cstr_addr["defaults"]] == 1 || is_word[p, i, e, cstr_addr["foreign"]] == 1 || is_word[p, i, e, cstr_addr["#"]] == 1 || is_word[p, i, e, cstr_addr["@decl"]] == 1] {
             return 0 -% 1;
         };
-        if[is_word[p, i, e, cstr_addr["func"]] == 1 || is_word[p, i, e, cstr_addr["store"]] == 1 || is_word[p, i, e, cstr_addr["const"]] == 1 || is_word[p, i, e, cstr_addr["type"]] == 1 || is_word[p, i, e, cstr_addr["errset"]] == 1 || is_word[p, i, e, cstr_addr["union"]] == 1 || is_word[p, i, e, cstr_addr["interface"]] == 1 || is_word[p, i, e, cstr_addr["syntax"]] == 1] {
+        if[is_word[p, i, e, cstr_addr["func"]] == 1 || is_word[p, i, e, cstr_addr["store"]] == 1 || is_word[p, i, e, cstr_addr["const"]] == 1 || is_word[p, i, e, cstr_addr["type"]] == 1 || is_word[p, i, e, cstr_addr["errset"]] == 1 || is_word[p, i, e, cstr_addr["union"]] == 1 || is_word[p, i, e, cstr_addr["interface"]] == 1 || is_word[p, i, e, cstr_addr["effect"]] == 1 || is_word[p, i, e, cstr_addr["syntax"]] == 1] {
             expr a      = skip_ws[p, n, e];
             expr b      = word_end[p, n, a];
             set G_dname = p +% a;
@@ -195,7 +201,7 @@ func is_expr_input[p: i64, n: i64] return[i64] {
     if[i >= n || ib1[p +% i] == 123 || ib1[p +% i] == 64] {
         return 0;
     };
-    expr kws = cstr_addr["expr mut set op if limit over match guard return halt break continue defer errdefer onerror"];
+    expr kws = cstr_addr["expr mut set op if limit over match guard return resume halt break continue defer errdefer onerror"];
     // the first word against each keyword of the list
     mut k: i64 = 0;
     expr kn    = cstr_len[cstr_at[kws]];

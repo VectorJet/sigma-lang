@@ -88,7 +88,10 @@ public const KW_PURE: i64     = 218;
 public const KW_READONLY: i64 = 219;
 public const KW_EFFECT: i64   = 221;
 
-public const N_DEFAULTS: i64 = 76; // defaults[immutable, effects]; (book 18.11): flags 1 immutable, 2 effects
+public const N_DEFAULTS: i64 = 76; // defaults[immutable, effects, capabilities]; (book 18.11): flags 1 immutable, 2 effects, 4 capabilities
+public const N_HANDLE: i64   = 84; // handle { } with { }: a body block  b arms (N_HARM)
+public const N_HARM: i64     = 85; // a handler arm: a the op's path  b parameters  c block
+public const N_RESUME: i64   = 86; // resume v;: a value, or 0
 
 // ── errors (features/errors) ──
 public const N_TRY: i64   = 59; // a operand (expr?)
@@ -275,4 +278,8 @@ public const W_WHERE: i64       = 46;
 public const W_WRT: i64         = 47;
 public const W_X: i64           = 48;
 public const W_ZORK: i64        = 49;
-public const W_LAST: i64        = 49;
+public const W_ABORT: i64       = 50;
+public const W_HANDLE: i64      = 51;
+public const W_RESUME: i64      = 52;
+public const W_WITH: i64        = 53;
+public const W_LAST: i64        = 53;

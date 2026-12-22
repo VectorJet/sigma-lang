@@ -2808,6 +2808,35 @@ public func hook_scc_of[f: func[i64, i64] return[i64]] {
     set H_scc_of = f;
 }
 
+func unset_use_import_graph[] return[i64] {
+    hook_unset["use_import_graph"];
+    return 0;
+}
+
+mut H_use_import_graph: func[] return[i64] = unset_use_import_graph;
+
+public func use_import_graph[] return[i64] {
+    return H_use_import_graph[];
+}
+
+public func hook_use_import_graph[f: func[] return[i64]] {
+    set H_use_import_graph = f;
+}
+
+func unset_effect_iface_value[sd: i64] {
+    hook_unset["effect_iface_value"];
+}
+
+mut H_effect_iface_value: func[i64] return[void] = unset_effect_iface_value;
+
+public func effect_iface_value[sd: i64] {
+    H_effect_iface_value[sd];
+}
+
+public func hook_effect_iface_value[f: func[i64] return[void]] {
+    set H_effect_iface_value = f;
+}
+
 func unset_use_candidates[u: i64, ppath: i64] return[i64] {
     hook_unset["use_candidates"];
     return 0;

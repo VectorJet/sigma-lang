@@ -29,7 +29,7 @@
 
 (defconst sigma--keywords
   '("if" "elif" "else" "match" "limit" "return" "break" "continue"
-    "guard" "halt" "over" "use" "until" "in" "to" "where")
+    "guard" "halt" "resume" "over" "use" "until" "in" "to" "where")
   "Control-flow and import keywords of Sigma.")
 
 (defconst sigma--storage

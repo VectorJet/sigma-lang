@@ -1196,6 +1196,8 @@ exact, never truncated to a ceiling.
   - `func[i32, i64] return[bool]` takes two arguments and returns `bool`.
 - Equality: structural; two function types are equal when their parameter
   types and return type are structurally equal.
+- A function type has no effect set: the code that makes the value has the
+  function's effects (Section 17.9.4).
 
 Function types are specified in full in Chapter 13.
 
@@ -6992,8 +6994,10 @@ can see those locals; writes to parameters, globals, or memory reached
 through pointers are what the level forbids. Unannotated
 functions are stateful by default; the compiler may still *infer* internal
 purity facts about them (for folding, parallel scheduling, and caching),
-but inferred facts never cross a module boundary — only annotations do,
-because only annotations are a promise other modules may rely on.
+but an inferred fact is never a promise: no level, contract or
+compile-time evaluation in another module may rely on one. The inferred
+effect set of Section 17.9.4 does travel in the interface, for the checks
+that ask what a module does and not what it promises.
 
 ### 17.9.2 What purity enables
 
@@ -7107,6 +7111,154 @@ output: a check the optimizer would later remove still counts, so a
 promise what the source does; they do not constrain the instructions a
 target picks for a constant-time operation (multiplication on cores whose
 multiplier exits early, for example).
+
+### 17.9.4 Effect sets
+
+A level says how much a function may do. An **effect set** says what: every
+function has one, the set of effects it or anything it calls has. The
+compiler infers it; nothing needs to be written.
+
+```sigma
+use[std::io];
+
+func log[s: str] { io::print[s]; }              // io
+func total[a: i64, b: i64] return[i64] { return a + b; }   // nothing
+func report[a: i64, b: i64] { log["sum "]; io::print[total[a, b]]; }  // io, through log
+```
+
+These effects are words the compiler knows:
+
+| Effect | A function has it when it |
+|---|---|
+| `state` | reads or writes a mutable global |
+| `io` | reads or writes a stream or device |
+| `fs`, `net`, `proc` | reaches files, the network, other processes; each includes `io` |
+| `env`, `time`, `random`, `thread` | reads the environment or a clock, takes entropy, starts or stops threads |
+| `alloc` | takes memory from the heap or the system |
+| `ffi` | calls a foreign function that declares nothing |
+| `raw` | runs an `@asm` or `@sigil` body that leaves the function (a call, a system call) and declares nothing |
+
+The words are attached to code, not to module names: the standard library
+declares them on its system calls, and inference carries them up. A module
+may declare effects of its own, as members that import and export like any
+other:
+
+```sigma
+export effect audit = [io, fs];     // a marker: granting audit grants io and fs
+```
+
+**Declared sets.** `effect[...]` before a function is an upper bound, and it
+is checked in the body: doing more is S125, which names the call that does
+it. `effect[none]` promises nothing at all. Callers then see the declared
+set, whatever the body does today.
+
+```sigma
+effect[state] func tick[] { ... }           // S125 if it also prints
+effect[io, state] func tick_and_log[] { ... }
+```
+
+A marker is an effect of its own: a function that uses `audit` is not
+covered by `effect[io]`.
+
+**Values.** An effect belongs to whoever makes a function value, not to
+whoever calls it: naming a function as a value, writing a closure, or
+passing a store as an interface has that code's effects there. A call
+through a value therefore adds nothing, and a function that takes a
+callback is not charged for what its caller handed it. A function type
+carries no effect set.
+
+**Vouching.** A function whose body the compiler cannot see through states
+its effects itself: `effect[...]` on an `@asm`, `@sigil` or foreign
+function is believed. Inside an `@unsafe { }` block a function's own
+`effect[...]` is believed too, as its `@profile` is (Section 17.9.3), so a
+call that is known to be harmless need not show:
+
+```sigma
+effect[none] func page_size[] return[i64] {
+    @unsafe { return cached_or_ask_kernel[]; }
+}
+```
+
+Effect sets are facts about source code. A function pointer forged with
+`bitcast`, or memory a raw body jumps into, is outside them, as it is
+outside every check the unsafe boundary turns off (Section 5.15).
+
+### 17.9.5 Effects with operations, and handlers
+
+An effect may declare **operations**. A function performs one by calling
+it; what it does is decided by a **handler** further up, which need not be
+in the same function or module.
+
+```sigma
+use[std::io];
+
+effect config {
+    op get[key: i64] return[i64];
+    abort op missing[key: i64] return[i64];
+}
+
+effect[config] func port[key: i64] return[i64] {
+    if[key > 9] { return config.missing[key]; };
+    return config.get[key] + 8000;
+}
+
+func main[] {
+    expr p = handle { port[4] } with {
+        config.get[key]     => { resume key * 10; },
+        config.missing[key] => { 0 },
+    };
+    io::print[p, "\n"];     // 8040
+}
+```
+
+`handle { body } with { arms }` runs the body. An operation performed in
+it, at any depth of calls, runs the arm of the innermost handler that
+covers its effect. An arm is outside its own handler: the same operation
+performed in the arm goes to the next one out. The arms cover every
+operation of each effect they name (S127), take the operation's parameters
+by name, and read and write the locals around the `handle` directly.
+
+**`resume v;` ends the arm** and gives `v` to the code that performed the
+operation, which continues. It runs once: nothing follows it, and it cannot
+be stored, repeated, or used in a closure or a `defer` (S128). An arm of a
+plain `op` resumes on every path.
+
+**An arm of an `abort op` may end without it.** Its last expression is then
+the value of the whole `handle`, and the body stops where it was. Each
+function on the way out ends as on an error exit: its `defer` and
+`errdefer` statements run, innermost first (Section 23.7). `onerror` does
+not run, since there is no error value, and neither do postconditions,
+since the function does not return.
+
+An abort is never a surprise to a reader. A function that uses an effect
+with an `abort op` lists the effect in its `effect[...]` (S129), so its
+signature says that a call may not come back. Effects without one are
+inferred like any other. An abort cannot leave through a closure, whose
+caller has no such signature, nor through a `defer`; handle the effect
+inside them.
+
+**Where a handler reaches.** An effect with operations must be handled
+before `main` (S126). The functions between are given the handler by their
+callers, so such a function is called by name: it cannot be a function
+value, a thread's entry, or an interface operation. A closure passed
+directly to a `noescape` parameter may use the handlers around it; one that
+could outlive them may not. An effect is not a type, and has no values.
+
+**Ownership.** An arm may run at every operation of the body and any number
+of times. It cannot move a value it captured (S127), a value the body moved
+is gone for it (S017), and a pointer to the arm's own locals cannot leave
+it (S012). After a `handle` that can abort, what the body moved is moved.
+
+**Cost.** Handlers use no heap, no stack switching and no global lookup. A
+handler is a record in the frame of its `handle`: a code and an environment
+address for each operation. Its address is passed to the functions that use
+the effect, as one more argument each, and an operation is one indirect
+call. After a call that may abort, one test. Code that uses no operations
+is compiled as if the feature did not exist.
+
+`handle`, `with`, `resume` and `abort` are not reserved: they are ordinary
+names everywhere else. A handler cannot be evaluated at compile time
+(P031).
 
 ## 17.10 Contract expressions
 
@@ -7284,6 +7436,11 @@ annotated assumptions entirely — visibly, in source.
 | S121 | A `no_panic` function holds a trap path: `panic`, a runtime-checked contract, checked arithmetic, a possibly-zero divisor, an unproven index, a slice, or `as` on a union (Section 17.9.3) |
 | S122 | A `no_recursion` or `bounded_stack` function calls itself or closes a call cycle (Section 17.9.3) |
 | S123 | A `constant_time` function branches, loops, matches, indexes, divides or does checked arithmetic on a secret (Section 17.9.3) |
+| S125 | A function does more than its `effect[...]` clause declares (Section 17.9.4) |
+| S126 | An effect with operations is used where no handler can be: it reaches `main`, or the use is a function value, a closure that may outlive the handler, or an operation that is not called (Section 17.9.5) |
+| S127 | A handler's arms do not fit its effect: an operation without an arm or with two, wrong parameters, a path without `resume`, a `return` out of the arm, or a captured value moved (Section 17.9.5) |
+| S128 | `resume` outside a handler's arm, in a closure inside one, or in a `defer` (Section 17.9.5) |
+| S129 | An effect whose handler may abort is used where an abort cannot pass: in a function that does not declare it, in a closure, or in a `defer` (Section 17.9.5) |
 | W031 | Runtime contract check inserted (informational, `-Z report-checks`) |
 | W032 | Contract disabled by `@unsafe contract_off` |
 
@@ -7664,6 +7821,49 @@ source does not have is C020. A source that is neither a module nor an
 enum or error set is D039. When a module and an enum share the source's
 name, the module is meant.
 
+### 18.5.8 Capability imports: `with`
+
+An import may say what the module is allowed to do on the importer's
+behalf, as a list of effects (Section 17.9.4) after `with`, which comes
+last:
+
+```sigma
+use[std::encoding::json with alloc];
+use[fetch from client with net, alloc];
+use[checksum from mathx as sum with none];
+```
+
+A use of a function, operation or constant of that module must stay within
+the grant, or it is C066. The check looks through every call, in any
+module, and a note says how the effect is reached:
+
+```text
+error[C066]: 'parse' has fs, which the import of std::encoding::json does not grant
+```
+
+- `with none` grants nothing: the module may only compute.
+- `fs`, `net` and `proc` include `io`, and an effect declared as a marker
+  includes what it lists.
+- `state` needs no grant. A module's globals are its own.
+- Code the importer passes in, a callback or a store behind an interface,
+  has the importer's effects, not the module's.
+- The grant belongs to the module that declares the code. It covers an
+  operation called on a value whose type comes from the module, however the
+  value was obtained. A module that was not imported here is covered by the
+  grants of the imports that lead to it.
+- In a `use[a::{b, c} with io]` group the grant applies to each entry. A C
+  header has the effect `ffi`. An import of an enum's variants runs no code
+  and takes no `with`.
+
+An import without `with` is not restricted, and grants are a choice each
+module makes for itself. `defaults[capabilities];` makes them mandatory in a
+module: an import without one is C067.
+
+A grant is a statement about source code, checked when it is compiled. It
+costs nothing at run time, and it is not a sandbox: it does not contain a
+module that lies about an `@asm` body or forges a function pointer in an
+`@unsafe` block. Search for those two when auditing one.
+
 ## 18.6 Namespace depth and canonicalization
 
 The compiler resolves a path by splitting on `::`. Each component refers
@@ -7844,11 +8044,17 @@ effect[state] func counter_tick[] { ... }
 effect[io] func log_line[msg: slice[u8]] { ... }
 ```
 
-`effect[state]` and `effect[io]` both spell the stateful level. The other
-levels are written as themselves: `pure`, `readonly`, `isolated`
-(Section 5.13), and `@unsafe`.
+An `effect[...]` clause makes the function stateful and bounds what it does
+(Section 17.9.4). The levels are written as themselves: `pure`, `readonly`,
+`isolated` (Section 5.13), and `@unsafe`.
 
-The two compose: `defaults[immutable, effects];`. Violations are ordinary
+```sigma
+defaults[capabilities];
+```
+
+- `capabilities`: every `use` states what it grants (Section 18.5.8).
+
+They compose: `defaults[immutable, effects];`. Violations are ordinary
 semantic errors — mutation of an immutable binding is S009, and an effect
 violation is the purity enforcement of Section 17.9. Defaults apply only
 to the module that declares them; neighboring modules keep systems-mode
@@ -7880,7 +8086,7 @@ holds:
 | Its `use` declarations, with canonical paths and explicit bindings | Resolving the names in its declarations and in the bodies below |
 | Every top-level declaration, private ones still marked `private` | Type checking calls and constructions; privacy is still enforced (C040) |
 | Store declarations: fields with their types and visibility, constants, invariants, op signatures | The importer computes the same layout from them, for `sizeof`, field access and by-value passing |
-| Signatures with their effect levels, contracts and hook clauses | Purity checking (Section 17.9), contract modes, and the execution graph the root assembles (Section 18.3) |
+| Signatures with their effect levels, effect sets, contracts and hook clauses | Purity checking (Section 17.9), contract modes, and the execution graph the root assembles (Section 18.3) |
 | `const` declarations, a computed value written as its literal | Importers do not re-run the evaluation that produced it (Section 21.3) |
 | `export use` entries pointing at the final declaration | Re-exports resolve in one step (Section 20.5) |
 | The bodies of generic declarations, of `pure` and `@comptime` functions, and of functions whose signature their body decides (`T!_`, `return[num]`) | Monomorphization (Section 16.2), compile-time evaluation across modules, and completing those signatures |
@@ -7889,6 +8095,13 @@ Everything else is left out: other function and op bodies (the object
 file has their code), top-level statements and the timeline (they run
 only as part of their own module), and declarations generated at compile
 time (the importer generates them again from the generator it can see).
+
+An inferred effect set that is not empty is written as `effect[_: ...]`,
+each effect by its canonical path (`effect[_: io, client::config 5]`); the
+number after an effect with operations is twice their count, plus 1 when
+one of them is an `abort op`, which is all that a module passing the effect
+on needs to know. The `_` marks the set as inferred: importers use it for
+grants and for passing handlers, never as a promise.
 
 A selective import is written into the interface as the declaration it
 resolved to, `use[clamp from mods::util as clamp]` even when the source
@@ -7924,7 +8137,8 @@ the C files those include are not tracked.
 
 Because importers key on interface hashes, rebuilding stops as soon as an
 interface comes out unchanged. A comment or a function-body change in `b`
-recompiles `b` alone. A change to `b`'s declarations recompiles `b` and
+recompiles `b` alone, unless the new body changes the function's inferred
+effect set, which is part of the interface. A change to `b`'s declarations recompiles `b` and
 the modules that import it, and goes further only if their own interfaces
 change in turn.
 
@@ -8047,6 +8261,8 @@ object.
 | C048 | More than one `timeline` in a program |
 | C063 | Module member accessed with `.` (write `module::member`) |
 | C064 | `::` after something that is not a module (use `.`) |
+| C066 | Code of an imported module has an effect that its `with` does not grant (Section 18.5.8) |
+| C067 | An import without `with` in a module that declares `defaults[capabilities]`, or a `with` on an import of variants (Section 18.5.8) |
 | D049 | Initialization cycle: two modules that import each other both initialize at run time |
 | S051 | `main` defined in a functional module |
 
@@ -17420,6 +17636,16 @@ implementation.
 | S122 | A `no_recursion` or `bounded_stack` function calls itself or closes a call cycle (Section 17.9.3) |
 | S123 | A `constant_time` function branches, loops, matches, indexes, divides or does checked arithmetic on a secret (Section 17.9.3) |
 
+### A.3.11 Effect and handler codes (S125-S129)
+
+| Code | Description |
+|---|---|
+| S125 | A function does more than its `effect[...]` clause declares (Section 17.9.4) |
+| S126 | An effect with operations is used where no handler can be: it reaches `main`, or the use is a function value, a closure that may outlive the handler, or an operation that is not called (Section 17.9.5) |
+| S127 | A handler's arms do not fit its effect: an operation without an arm or with two, wrong parameters, a path without `resume`, a `return` out of the arm, or a captured value moved (Section 17.9.5) |
+| S128 | `resume` outside a handler's arm, in a closure inside one, or in a `defer` (Section 17.9.5) |
+| S129 | An effect whose handler may abort is used where an abort cannot pass: in a function that does not declare it, in a closure, or in a `defer` (Section 17.9.5) |
+
 ## A.4 Codegen codes (C)
 
 | Code | Description |
@@ -17456,6 +17682,8 @@ implementation.
 | C063 | Module member accessed with `.`; write `module::member` (fix-it) |
 | C064 | `::` after something that is not a module; use `.` (fix-it) |
 | C065 | A glob use whose source is a module, not an enum or error set |
+| C066 | Code of an imported module has an effect that its `with` does not grant (Section 18.5.8) |
+| C067 | An import without `with` in a module that declares `defaults[capabilities]`, or a `with` on an import of variants (Section 18.5.8) |
 | C080 | Unsupported sigIL op for the target architecture |
 | C081 | Register allocation failed (too many live temporaries) |
 | C082 | Frame size exceeds the architecture limit |
@@ -17676,6 +17904,8 @@ type      foreign   export    public    private   pure
 readonly  unsafe    effect    errset    noescape  inout
 own       isolated
 ```
+
+`handle`, `with`, `resume` and `abort` (Section 17.9.5) are not reserved.
 
 ## B.2 Statements and control flow
 
@@ -18633,6 +18863,13 @@ the compiler proving that the recursive call decreases toward it.
 `@comptime` block is S006, and a recursive call inside a `@comptime`
 function is S060, because the recursive argument is not a compile-time
 value. Iterate with `over` in a `@comptime` block instead (Chapter 22).
+
+**Effects and handlers (Sections 17.9.4, 17.9.5, 18.5.8).** Code after
+`resume`, resuming more than once, handlers evaluated at compile time, and
+handlers that reach across tasks or threads are not planned for V1: each
+needs a captured stack, which the design avoids. Grants for a whole
+dependency, in `SIGMA.toml`, belong with Haul. Enforcing a grant at run
+time is the operating system's part.
 
 ```cpp
 // wrapper.cpp

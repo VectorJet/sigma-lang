@@ -48,13 +48,16 @@ refinements;17.5;refinement,refinement types;contracts
 store-invariants;17.6;inv,invariant,invariants,store invariant;contracts,stores
 loop-invariants;17.8;loop invariant;contracts
 purity;17.9.1;pure,readonly,isolated,purity levels,effect class;profiles,effects
+effect-sets;17.9.4;effect set,effect sets,effect,declared effects;handlers,import-grants,purity
+handlers;17.9.5;handler,handle,resume,abort op,effect handlers;effect-sets,import-grants
 profiles;17.9.3;profile,resource profiles,no_alloc,no_panic,no_recursion,bounded_stack,constant_time;purity
 modules;18.1;module;use,visibility
 modes;18.2;mode,execution modes,execution mode,functional,classic;modules
 timelines;18.3;timeline,execution hooks,hooks;modes
 use;18.5;imports,import;modules
 packages;18.6.1;directory packages,directory package,package;modules
-effects;18.11;defaults,effect,module defaults;purity
+import-grants;18.5.8;import grant,capabilities,capability imports,with none;effect-sets,effects
+effects;18.11;defaults,module defaults;purity,import-grants
 interfaces;18.12;.sigi,separate compilation,module interfaces;modules
 scope;19.1;scopes,name lookup,shadowing;use
 visibility;20.1;public,private,internal;export

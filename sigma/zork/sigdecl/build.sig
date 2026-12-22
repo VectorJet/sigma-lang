@@ -99,7 +99,7 @@ use[
     SD_STORE,
     from kinds
 ];
-use[byte_of, cstr_at, range_is, str_of from rt];
+use[buf_cstr, buf_cstr_copy, buf_len, buf_mem, buf_new, byte_of, cstr_at, range_is, str_of from rt];
 use[node_a, node_b, node_c, node_d, node_f, node_flags, node_kind, node_next from node];
 use[sym_some from records];
 use[
@@ -115,6 +115,9 @@ use[
     from sigma::zork::sigdecl::model
 ];
 use[lookup from sigma::compiler::infrastructure::types::scope];
+use[effect_clause, effect_entries from sigma::compiler::features::effects::ast];
+use[member_name, member_name_len from sigma::compiler::features::expressions::ast];
+use[sd_set_effects from sigma::zork::sigdecl::model];
 
 // is s a primitive type name?
 func is_prim_name[s: str] return[i64] {
@@ -356,6 +359,32 @@ func sd_flags_of[n: i64] return[i64] {
     return r;
 }
 
+// the entries of an effect clause as written, joined with commas
+func effects_said[clause: i64] return[cstr] {
+    if[clause == 0] {
+        return null;
+    };
+    expr b     = buf_new[32];
+    mut e: i64 = effect_entries[clause];
+    limit[e != 0][e = node_next[e]] {
+        if[buf_len[b] > 0] {
+            buf_cstr[b, ", "];
+        };
+        effect_path[b, e];
+    };
+    return cstr_at[buf_cstr_copy[b]];
+}
+
+func effect_path[b: i64, e: i64] {
+    if[node_kind[e] == N_MEMBER] {
+        effect_path[b, node_a[e]];
+        buf_cstr[b, "::"];
+        buf_mem[b, member_name[e], member_name_len[e]];
+    } elif[node_kind[e] == N_IDENT] {
+        buf_mem[b, node_a[e], node_b[e]];
+    };
+}
+
 // a named declaration record of kind k for node n (name in a, b)
 func sd_named[k: i64, n: i64] return[i64] {
     expr r = sd_new[k];
@@ -469,6 +498,7 @@ export func sd_from_item[n: i64] return[i64] {
     };
     if[k == N_FUNC || k == N_OPDECL] {
         set r = sd_named[SD_FUNC, n];
+        sd_set_effects[r, effects_said[effect_clause[n]]];
         sd_set_b[r, sd_params[node_c[n]]];
         sd_set_a[r, sd_from_type[node_d[n]]];
         mut f: i64 = sd_flags_of[n];

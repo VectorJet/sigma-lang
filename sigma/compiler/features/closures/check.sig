@@ -44,8 +44,10 @@ use[ty_align, ty_closure, ty_cons, ty_error, ty_size, ty_void from sigma::compil
 use[local_find, scope_mark, scope_reset from sigma::compiler::infrastructure::types::scope];
 use[
     check_block_stmts,
+    gget_G_defer,
     gget_G_fn_ret,
     gget_G_loop,
+    gset_G_defer,
     gset_G_fn_ret,
     gset_G_loop,
     from sigma::compiler::infrastructure::sema::statements
@@ -68,6 +70,9 @@ use[new_local from sigma::compiler::features::bindings::check];
 use[gget_G_fn, gset_G_fn from sigma::compiler::features::functions::check];
 use[closure_body, closure_captures, closure_params, closure_ret from sigma::compiler::features::closures::ast];
 use[apply_args, apply_callee, ident_name, ident_name_len from sigma::compiler::features::expressions::ast];
+use[harm_decl from sigma::compiler::features::effects::ast];
+use[check_handler_arm, closure_arm from sigma::compiler::features::effects::handle];
+use[effect_closure, effect_handled, effect_set_handled from sigma::compiler::features::effects::infer];
 
 mut G_closure_list: i64 = 0; // TY_LIST of checked closure nodes (codegen lifts them)
 mut G_nclo: i64         = 0;
@@ -153,14 +158,20 @@ export func check_closure[n: i64] return[i64] {
         node_set_e[n, off]; // environment size
         // the signature
         mut rt: i64 = ty_void[];
-        if[closure_ret[n] != 0] {
+        expr arm    = closure_arm[n];
+        if[arm != 0] {
+            // a handler's arm has its operation's signature (book 17.9.5)
+            set rt = node_ty[harm_decl[arm]];
+        } elif[closure_ret[n] != 0] {
             set rt = resolve_type[closure_ret[n]];
         };
         expr ph    = fe_alloc[8];
         mut p: i64 = closure_params[n];
         limit[p != 0] {
             mut pt: i64 = ty_error[];
-            if[node_c[p] != 0] {
+            if[arm != 0] {
+                set pt = node_ty[p];
+            } elif[node_c[p] != 0] {
                 set pt = resolve_type[node_c[p]];
             };
             node_set_ty[p, pt];
@@ -179,6 +190,11 @@ export func check_closure[n: i64] return[i64] {
             // a closure inside the unsafe boundary is inside it too (book 5.15)
             node_set_flags[n, node_flags[n] | F_UNSAFE];
         };
+        // the handlers and defers around it are not the closure's own
+        expr save_handled = effect_handled[];
+        expr save_defer   = gget_G_defer[];
+        effect_set_handled[0];
+        gset_G_defer[0];
         gset_G_fn[n];
         gset_G_fn_ret[rt];
         gset_G_fn_mark[mark];
@@ -213,7 +229,9 @@ export func check_closure[n: i64] return[i64] {
         expr body     = closure_body[n];
         expr save_iso = gget_G_isolated[];
         gset_G_isolated[iso];
-        if[body != 0] {
+        if[arm != 0] {
+            check_handler_arm[n];
+        } elif[body != 0] {
             check_block_stmts[node_a[body], 1];
             if[as_ty[rt].kind != TY_VOID && as_ty[rt].kind != TY_ERROR && block_terminates[body] == 0] {
                 sem_err["S057", n, "This closure can reach its end without returning a value"];
@@ -229,7 +247,10 @@ export func check_closure[n: i64] return[i64] {
         gset_G_fn_mark[save_mark];
         gset_G_loop[save_loop];
         gset_G_nslot[save_nslot];
+        effect_set_handled[save_handled];
+        gset_G_defer[save_defer];
         set G_closure_list = ty_cons[n, G_closure_list];
+        effect_closure[n];
         return set_ty[n, cty];
     };
 }

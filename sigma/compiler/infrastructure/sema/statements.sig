@@ -49,6 +49,7 @@ use[
     N_OVER,
     N_PARAM,
     N_RAWBLOCK,
+    N_RESUME,
     N_RETURN,
     N_SET,
     N_STR,
@@ -128,6 +129,18 @@ use[
     over_to,
     from sigma::compiler::features::loops::ast
 ];
+use[effect_defer_handled, effect_set_defer_handled from sigma::compiler::features::effects::infer];
+use[check_arm_return, check_resume from sigma::compiler::features::effects::handle];
+
+mut G_defer: i64 = 0; // nesting depth of the defers being checked
+
+export func gget_G_defer[] return[i64] {
+    return G_defer;
+}
+
+export func gset_G_defer[v: i64] {
+    set G_defer = v;
+}
 
 mut G_unsafe_depth: i64 = 0; // nesting depth of @unsafe { } blocks being checked
 mut G_unsafe_block: i64 = 0; // the innermost of them
@@ -187,6 +200,9 @@ export func check_stmt[s: i64] {
 
 // return; / return v; against the function's return type
 func check_return[s: i64] {
+    if[check_arm_return[s]] {
+        return;
+    };
     if[G_fn_ret == 0] {
         // module-level code (a top-level initializer's block or match arm):
         // there is no function to return from, and no return type to check
@@ -451,6 +467,7 @@ func check_stmt_in[s: i64] {
                 sem_err["S010", s, "continue used outside a loop"];
             };
         },
+        N_RESUME => { check_resume[s]; },
         N_GUARD => { check_guard_stmt[s]; },
         N_HALT => {},
         N_IF => { check_if_stmt[s]; },
@@ -463,12 +480,17 @@ func check_stmt_in[s: i64] {
         N_ATTR => {},
         N_OPAQUE => {},
         N_DEFER => {
+            set G_defer += 1;
+            expr handled = effect_defer_handled[];
+            effect_set_defer_handled[0];
             if[node_c[s] != 0] {
                 check_onerror[s];
             } else {
                 // defer / errdefer (book 23.7): the statement runs at scope exit
                 check_stmt[defer_stmt[s]];
             };
+            effect_set_defer_handled[handled];
+            set G_defer -= 1;
         },
         N_ASSERT => { check_cond[assert_refinement[s]]; },
         N_COMPTIME => {

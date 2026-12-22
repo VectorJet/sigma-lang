@@ -8,6 +8,7 @@
  */
 
 use[
+    F_EFFECT,
     F_IFACE,
     F_MUT,
     F_PROFILE_DECL,
@@ -143,6 +144,7 @@ use[
 ];
 use[ast_int_text, int_text_len from sigma::compiler::features::expressions::ast];
 use[func_generics, func_name, func_name_len from sigma::compiler::features::functions::ast];
+use[effect_declared from sigma::compiler::features::effects::check];
 
 // a public member of another module (book 18.5): an entry of its export
 // table, which may be a re-exported namespace (lib::console::print)
@@ -233,11 +235,14 @@ export func sem_collect[n: i64] {
         // type or a value, an interface is a type (book 17.13): a member
         // of its module, so it imports and exports like a store
         gset_G_constraints[ty_cons[n, gget_G_constraints[]]];
-        if[(node_flags[n] & F_IFACE) == 0] {
+        if[(node_flags[n] & (F_IFACE | F_EFFECT)) == 0] {
             return;
         };
         set s    = sym_new[SK_IFACE, store_name[n], store_name_len[n], 0, n];
         set s.ty = as_ty[ty_iface[n, store_name[n], store_name_len[n]]];
+        if[(node_flags[n] & F_EFFECT) != 0] {
+            effect_declared[n];
+        };
         node_set_ty[n, ty_h[s.ty]];
     } elif[k == N_BIND] {
         set s = sym_new[SK_GLOBAL, bind_name[n], bind_name_len[n], 0, n];
@@ -325,7 +330,7 @@ export func sem_resolve[n: i64] {
             };
             set m = node_next[m];
         };
-    } elif[k == N_CONSTRAINT && (node_flags[n] & F_IFACE) != 0] {
+    } elif[k == N_CONSTRAINT && (node_flags[n] & (F_IFACE | F_EFFECT)) != 0] {
         // an interface's ops: called through an interface value (book 17.13)
         mut m: i64 = store_members[n];
         limit[m != 0] {

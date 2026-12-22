@@ -11,7 +11,15 @@ use[zork_error_count from sigma::zork::zork];
 use[mode_name, mode_name_len from sigma::compiler::features::use::ast];
 use[sem_use from sigma::compiler::features::use::check];
 use[cur_module, set_cur_module from sigma::compiler::infrastructure::types::scope];
-use[gget_G_fn_ret, gget_G_loop, gset_G_fn_ret, gset_G_loop from sigma::compiler::infrastructure::sema::statements];
+use[
+    gget_G_defer,
+    gget_G_fn_ret,
+    gget_G_loop,
+    gset_G_defer,
+    gset_G_fn_ret,
+    gset_G_loop,
+    from sigma::compiler::infrastructure::sema::statements
+];
 use[
     gget_G_modext,
     gget_G_modmode,
@@ -59,6 +67,8 @@ use[sem_collect, sem_resolve from sigma::compiler::features::declarations::resol
 use[profile_check_cycles from sigma::compiler::features::profiles::check];
 use[cte_run_pending from sigma::compiler::core::hooks];
 use[func_body, func_params from sigma::compiler::features::functions::ast];
+use[effect_handled, effect_set_handled, effects_begin from sigma::compiler::features::effects::infer];
+use[effect_grants_reset, effects_check from sigma::compiler::features::effects::check];
 
 mut G_in_post: i64 = 0; // checking a postcondition: old[...] is allowed
 mut G_modprog: i64 = 0; // MAX_MODS N_PROGRAM nodes
@@ -219,6 +229,8 @@ export func sema_set_module_mode[mm: i64] {
 
 export func sema_run[prog: i64] return[i64] {
     set G_prog = prog;
+    effects_begin[];
+    effect_grants_reset[];
     if[gget_G_nmod[] == 0] {
         sema_add_module[prog, "main"];
     };
@@ -262,6 +274,10 @@ export func sema_run[prog: i64] return[i64] {
         cte_run_pending[];
     };
     check_main[];
+    if[zork_error_count[] == 0] {
+        // effect sets (book 17.9.4): every body and instance is checked
+        effects_check[];
+    };
     if[zork_error_count[] > 0] {
         return 1;
     };
@@ -312,6 +328,10 @@ export func sema_ensure_checked[fn: i64] {
     expr s_nslot = G_nslot;
     expr s_post  = G_in_post;
     expr s_mod   = cur_module[];
+    expr s_hand  = effect_handled[];
+    expr s_defer = gget_G_defer[];
+    effect_set_handled[0];
+    gset_G_defer[0];
     set_cur_module[node_src[fn]];
     mut owner: i64 = 0;
     if[fs.owner != 0] {
@@ -323,6 +343,8 @@ export func sema_ensure_checked[fn: i64] {
     gset_G_fn_ret[s_ret];
     gset_G_fn_mark[s_mark];
     gset_G_loop[s_loop];
+    effect_set_handled[s_hand];
+    gset_G_defer[s_defer];
     set G_nslot   = s_nslot;
     set G_in_post = s_post;
 }

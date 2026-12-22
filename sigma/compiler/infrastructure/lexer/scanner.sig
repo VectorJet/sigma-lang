@@ -102,6 +102,7 @@ use[
     KW_OP,
     KW_PURE,
     KW_UNSAFE,
+    W_ABORT,
     W_ADDRESS,
     W_BASE,
     W_BENCH,
@@ -116,6 +117,7 @@ use[
     W_EVAL,
     W_FROM,
     W_FUNC,
+    W_HANDLE,
     W_INTERFACE,
     W_INTERNC,
     W_INV,
@@ -131,6 +133,7 @@ use[
     W_PRE,
     W_PRED,
     W_PREDICATE,
+    W_RESUME,
     W_REVERSE,
     W_SECTION,
     W_SHOULD_FAIL,
@@ -149,6 +152,7 @@ use[
     W_VOID,
     W_W,
     W_WHERE,
+    W_WITH,
     W_WRT,
     W_X,
     W_ZORK,
@@ -388,6 +392,10 @@ export func lex_init[] {
     lex_word_put["wrt", 3, W_WRT];
     lex_word_put["x", 1, W_X];
     lex_word_put["zork", 4, W_ZORK];
+    lex_word_put["abort", 5, W_ABORT];
+    lex_word_put["handle", 6, W_HANDLE];
+    lex_word_put["resume", 6, W_RESUME];
+    lex_word_put["with", 4, W_WITH];
 }
 
 // the 31-bit hash of bytes [p, p + n): the one lex_token computes as it reads

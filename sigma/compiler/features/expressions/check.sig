@@ -17,6 +17,7 @@ use[
     AK_LEN,
     AK_MODREF,
     AK_OPCALL,
+    AK_PERFORM,
     AK_SLICE,
     AK_TAG,
     AK_VARIANT,
@@ -130,6 +131,7 @@ use[
     N_FIELD,
     N_FLOAT,
     N_FUNC,
+    N_HANDLE,
     N_IDENT,
     N_IF,
     N_INT,
@@ -353,6 +355,11 @@ use[
     unary_operator,
     from sigma::compiler::features::expressions::ast
 ];
+use[EF_IO from sigma::compiler::features::effects::sets];
+use[effect_note, effect_performs, effect_uses_symbol from sigma::compiler::features::effects::infer];
+use[effect_is_decl from sigma::compiler::features::effects::ast];
+use[arm_local, check_handle from sigma::compiler::features::effects::handle];
+use[effect_io_builtin from sigma::compiler::features::effects::check];
 
 mut G_isolated: i64 = 0; // checking the body of an isolated closure
 mut G_fn_mark: i64  = 0; // scope mark at its entry
@@ -726,6 +733,9 @@ export func check_expr[n: i64, want: i64] return[i64] {
     if[k == N_TRY] {
         return check_try[n];
     };
+    if[k == N_HANDLE] {
+        return check_handle[n, want];
+    };
     if[k == N_CATCH] {
         return check_catch[n, want];
     };
@@ -913,7 +923,14 @@ func check_use_variant[n: i64, s: ptr[symbol]] return[i64] {
 
 export func check_ident[n: i64] return[i64] {
     @unsafe {
-        expr s = lookup[ident_name[n], ident_name_len[n], gget_G_fn_mark[]];
+        mut s: ptr[symbol] = lookup[ident_name[n], ident_name_len[n], gget_G_fn_mark[]];
+        if[!sym_some[s] || (s.kind != SK_LOCAL && s.kind != SK_PARAM)] {
+            // a handler's arm sees the locals around it (book 17.9.5)
+            expr as_ = arm_local[ident_name[n], ident_name_len[n]];
+            if[sym_some[as_]] {
+                set s = as_;
+            };
+        };
         if[sym_some[s] && s.kind == SK_VARIANT] {
             return check_use_variant[n, s];
         };
@@ -1040,6 +1057,7 @@ export func check_ident[n: i64] return[i64] {
             ];
             return set_ty[n, ty_error[]];
         };
+        effect_uses_symbol[sym_h[s], n];
         if[ty_h[s.ty] == 0 && sk == SK_FUNC && s.decl != 0 && node_kind[s.decl] == N_FUNC] {
             // used before its declaration was resolved (a CTE dimension)
             set s.ty = as_ty[func_signature[s.decl, 0]];
@@ -1109,6 +1127,7 @@ export func check_member[n: i64] return[i64] {
             // io.out / io.print / io.in / io.scan: typed I/O the compiler
             // lowers per argument type (book 25.5.2)
             node_set_f[n, io_builtin[name, nlen]];
+            effect_io_builtin[n, cur_module[], nsym.aux];
             return set_ty[n, ty_named[TN_NS]];
         };
         expr mm = module_member[node_e[obj], name, nlen, n];
@@ -1120,6 +1139,7 @@ export func check_member[n: i64] return[i64] {
             return set_ty[n, ty_named[TN_NS]];
         };
         node_set_f[n, AK_MODREF];
+        effect_uses_symbol[mm, n];
         if[as_sym[mm].kind == SK_STORE || as_sym[mm].kind == SK_TYPE] {
             return set_ty[n, ty_named[TN_TYPE]];
         };
@@ -1151,6 +1171,7 @@ export func check_member[n: i64] return[i64] {
     if[as_ty[ot].kind == TY_NS && node_name_is[obj, "io"] == 1] {
         if[io_builtin[name, nlen] != 0] {
             node_set_f[n, io_builtin[name, nlen]];
+            effect_note[EF_IO, n];
             return set_ty[n, ty_named[TN_NS]];
         };
         zork_reason["unresolved-io"];
@@ -1188,6 +1209,7 @@ export func check_member[n: i64] return[i64] {
             };
             if[as_sym[m].kind == SK_OP] {
                 node_set_f[n, AK_FUNCREF];
+                effect_uses_symbol[m, n];
                 return set_ty[n, ty_h[as_sym[m].ty]];
             };
         };
@@ -1222,6 +1244,12 @@ export func check_member[n: i64] return[i64] {
             return set_ty[n, ty_error[]];
         };
         node_set_e[n, im];
+        if[effect_is_decl[as_ty[ot].c]] {
+            // E.op[...]: performed by the innermost handler (book 17.9.5)
+            node_set_f[n, AK_PERFORM];
+            effect_performs[as_ty[ot].c, n];
+            return set_ty[n, ty_h[as_sym[im].ty]];
+        };
         node_set_f[n, AK_OPCALL];
         return set_ty[n, ty_h[as_sym[im].ty]];
     };
@@ -1245,6 +1273,7 @@ export func check_member[n: i64] return[i64] {
         if[as_sym[m].kind == SK_OP] {
             check_store_member_public[m, n, name, nlen, "Store operation '"];
             node_set_f[n, AK_OPCALL];
+            effect_uses_symbol[m, n];
             return set_ty[n, ty_h[as_sym[m].ty]];
         };
         if[as_sym[m].kind == SK_CONST] {

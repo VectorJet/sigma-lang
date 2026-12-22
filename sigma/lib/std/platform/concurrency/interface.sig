@@ -101,7 +101,7 @@ isolated func heap_block[size: i64] return[i64] {
     };
 }
 
-isolated func heap_alloc[size: i64] return[rawptr] = @sigil {
+isolated effect[alloc] func heap_alloc[size: i64] return[rawptr] = @sigil {
     %n = arg size
     %p = call ptr(void) @__sigma_alloc(i64 %n)
     ret ptr(void) %p
@@ -253,14 +253,14 @@ isolated @unsafe func entry_call[e: entry] {
 // bytes of the runtime's per-thread error state (Zork's trace, onerror
 // rows, caller site) a stackful task keeps a copy of; 0 when the runtime
 // keeps none
-isolated func zork_state_size[] return[i64] = @sigil {
+isolated effect[none] func zork_state_size[] return[i64] = @sigil {
     %n = call i64 @__sigma_zork_state_size()
     ret i64 %n
 };
 
 // exchange the calling thread's live error state with the area at a
 // unsafe: a must be zork_state_size[] writable bytes
-isolated @unsafe func zork_state_swap[a: rawptr] = @sigil {
+isolated @unsafe effect[none] func zork_state_swap[a: rawptr] = @sigil {
     %p = arg a
     call void @__sigma_zork_state_swap(ptr(u8) %p)
     ret void
@@ -270,7 +270,7 @@ isolated @unsafe func zork_state_swap[a: rawptr] = @sigil {
 // null is ignored. A closure's environment belongs to the closure value: free
 // it only when no copy of that value can run again.
 // unsafe: frees memory the caller vouches nothing still uses
-isolated @unsafe func env_free[env: rawptr] = @sigil {
+isolated @unsafe effect[alloc] func env_free[env: rawptr] = @sigil {
     %p = arg env
     call void @__sigma_free(ptr(void) %p)
     ret void

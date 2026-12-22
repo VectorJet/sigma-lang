@@ -13,7 +13,6 @@ use[
 use[
     F_COMPTIME,
     F_CONTRACT_OFF,
-    F_EFFECT,
     F_ERR,
     F_EXPORT,
     F_IFACE,
@@ -173,7 +172,18 @@ use[
 ];
 use[as_tok, tok_txt from records];
 use[zork_fix, zork_reason, zork_ref, zork_try, zork_why from sigma::zork::context];
-use[apply_defaults, parse_defaults from sigma::compiler::features::effects::parse];
+use[
+    apply_defaults,
+    at_effect_decl,
+    at_resume,
+    effect_attach,
+    effect_modifier,
+    effect_take,
+    parse_defaults,
+    parse_effect_decl,
+    parse_resume,
+    from sigma::compiler::features::effects::parse
+];
 use[ext_find, ext_import, ext_reset, parse_ext_use, parse_syntax_decl from sigma::compiler::features::comptime::parse];
 use[
     accept,
@@ -259,6 +269,8 @@ use[
     program_set_local_uses,
     from sigma::compiler::features::declarations::ast
 ];
+use[effect_clause from sigma::compiler::features::effects::ast];
+use[node_clone from node];
 
 mut G_last_err: i64   = 0 -% 1; // token index of the last error (avoids cascades)
 mut G_frag: i64       = 0;
@@ -361,10 +373,10 @@ export func parse_modifiers[] return[i64] {
             set f = f | F_ISOLATED;
         } elif[k == KW_UNSAFE] {
             set f = f | F_UNSAFE;
-        } elif[k == T_IDENT && range_is[tok_txt[cur_tok[]], as_tok[cur_tok[]].len, "internal"] == 1 && (peek_kind[1] == KW_FUNC || peek_kind[1] == KW_OP || peek_kind[1] == KW_UNSAFE || peek_kind[1] == KW_ISOLATED || peek_kind[1] == KW_PURE || peek_kind[1] == KW_READONLY || peek_kind[1] == KW_STORE || peek_kind[1] == KW_MUT)] {
+        } elif[k == T_IDENT && range_is[tok_txt[cur_tok[]], as_tok[cur_tok[]].len, "internal"] == 1 && (peek_kind[1] == KW_FUNC || peek_kind[1] == KW_OP || peek_kind[1] == KW_UNSAFE || peek_kind[1] == KW_ISOLATED || peek_kind[1] == KW_EFFECT || peek_kind[1] == KW_PURE || peek_kind[1] == KW_READONLY || peek_kind[1] == KW_STORE || peek_kind[1] == KW_MUT)] {
             // internal: visible inside the declaring package only (book 18.7)
             set f = f | F_INTERNAL;
-        } elif[k == T_IDENT && range_is[tok_txt[cur_tok[]], as_tok[cur_tok[]].len, "noalias"] == 1 && (peek_kind[1] == KW_FUNC || peek_kind[1] == KW_OP || peek_kind[1] == KW_UNSAFE || peek_kind[1] == KW_ISOLATED || peek_kind[1] == KW_PURE || peek_kind[1] == KW_EXPORT || peek_kind[1] == KW_PUBLIC || peek_kind[1] == KW_PRIVATE)] {
+        } elif[k == T_IDENT && range_is[tok_txt[cur_tok[]], as_tok[cur_tok[]].len, "noalias"] == 1 && (peek_kind[1] == KW_FUNC || peek_kind[1] == KW_OP || peek_kind[1] == KW_UNSAFE || peek_kind[1] == KW_ISOLATED || peek_kind[1] == KW_EFFECT || peek_kind[1] == KW_PURE || peek_kind[1] == KW_EXPORT || peek_kind[1] == KW_PUBLIC || peek_kind[1] == KW_PRIVATE)] {
             // noalias: the function's pointer result is a fresh object
             set f = f | F_NOALIAS;
         } elif[k == T_IDENT && (f & F_UNSAFE) != 0 && range_is[tok_txt[cur_tok[]], as_tok[cur_tok[]].len, "contract_off"] == 1] {
@@ -375,18 +387,8 @@ export func parse_modifiers[] return[i64] {
         } elif[k == KW_COMPTIME && peek_kind[1] == KW_FUNC] {
             set f = f | F_COMPTIME;
         } elif[k == KW_EFFECT && peek_kind[1] == T_LBRACK] {
-            // effect[state] / effect[io]: the stateful level (book 18.11)
-            advance[];
-            advance[];
-            expr ew = cur_tok[];
-            if[as_tok[ew].kind == T_IDENT && (range_is[tok_txt[ew], as_tok[ew].len, "state"] == 1 || range_is[tok_txt[ew], as_tok[ew].len, "io"] == 1)] {
-                advance[];
-            } else {
-                zork_ref["18.11"];
-                parse_error["effect[...] takes state or io"];
-            };
-            expect[T_RBRACK, "']'"];
-            return f | F_EFFECT | parse_modifiers[];
+            // effect[net, m::config]: the declared effect set (book 17.9.4)
+            return f | effect_modifier[] | parse_modifiers[];
         } else {
             return f;
         };
@@ -624,6 +626,7 @@ export func parse_item[] return[i64] {
             return 0;
         };
         expr flags = parse_modifiers[];
+        expr eff   = effect_take[];
         expr k     = cur_kind[];
         mut n: i64 = 0;
         if[flags != 0 && is_contract_word[] == 1] {
@@ -633,6 +636,9 @@ export func parse_item[] return[i64] {
         };
         if[k == KW_FUNC] {
             set n = parse_func[N_FUNC];
+        } elif[at_effect_decl[] == 1] {
+            // effect NAME = [...]; / effect NAME { ... } (book 17.9.4)
+            set n = parse_effect_decl[];
         } elif[k == KW_OP && G_frag == 0 && (peek_kind[1] != T_IDENT || peek_kind[2] == T_LBRACK)] {
             set n = parse_func[N_OPDECL];
         } elif[G_frag == 0 && (k == KW_OP || k == KW_SET || k == KW_IF || k == KW_LIMIT || k == KW_OVER || k == KW_MATCH || (k == T_IDENT && (peek_kind[1] == T_DCOLON || peek_kind[1] == T_DOT || (peek_kind[1] == T_LBRACK && item_word[] == 0))))] {
@@ -727,6 +733,7 @@ export func parse_item[] return[i64] {
             sync_stmt[];
             return 0;
         };
+        effect_attach[eff, n];
         mut expanded: i64 = n;
         limit[expanded != 0] {
             node_set_flags[expanded, node_flags[expanded] | flags];
@@ -826,6 +833,10 @@ export func parse_stmt[] return[i64] {
             expr b = parse_block[];
             accept[T_SEMI];
             return b;
+        };
+        if[k == T_IDENT && at_resume[] == 1] {
+            // resume v; in a handler's arm (book 17.9.5)
+            return parse_resume[];
         };
         if[k == KW_UNSAFE && peek_kind[1] == T_LBRACE] {
             // @unsafe { ... }: a lexically scoped unsafe boundary (book 5.15)
@@ -977,7 +988,7 @@ export func parse_stmt[] return[i64] {
             return n;
         };
         // store[p, i, v] (book 2.2.3a) is a call statement, not a store declaration
-        if[k == KW_FUNC || (k == KW_STORE && peek_kind[1] != T_LBRACK) || k == KW_USE || k == KW_TYPE || k == KW_ERRSET || k == KW_FOREIGN || k == KW_PUBLIC || k == KW_PRIVATE || k == KW_EXPORT || k == KW_PURE || k == KW_ISOLATED || k == T_HASH || ((at_id[W_CONSTRAINT] == 1 || at_id[W_INTERFACE] == 1) && peek_kind[1] == T_IDENT) || (at_id[W_TIMELINE] == 1 && peek_kind[1] == T_LBRACE) || (at_id[W_MODE] == 1 && peek_kind[1] == T_LBRACK && G_frag == 1)] {
+        if[k == KW_FUNC || (k == KW_STORE && peek_kind[1] != T_LBRACK) || k == KW_USE || k == KW_TYPE || k == KW_ERRSET || k == KW_FOREIGN || k == KW_PUBLIC || k == KW_PRIVATE || k == KW_EXPORT || k == KW_PURE || k == KW_ISOLATED || k == KW_EFFECT || k == T_HASH || ((at_id[W_CONSTRAINT] == 1 || at_id[W_INTERFACE] == 1) && peek_kind[1] == T_IDENT) || (at_id[W_TIMELINE] == 1 && peek_kind[1] == T_LBRACE) || (at_id[W_MODE] == 1 && peek_kind[1] == T_LBRACK && G_frag == 1)] {
             // a nested declaration (fragments, local helpers)
             return parse_item[];
         };
@@ -1051,6 +1062,12 @@ export func reparse_decl[d: i64] return[i64] {
             set n = parse_func[deref[bitcast[d, rawptr], i64]];
         };
         node_set_flags[n, node_flags[d]];
+        if[node_kind[d] != N_STORE && effect_clause[d] != 0] {
+            // written before the keyword, where the copy does not start
+            expr c = node_clone[effect_clause[d]];
+            node_set_next[c, 0];
+            effect_attach[c, n];
+        };
         return n;
     };
 }
@@ -1310,6 +1327,14 @@ export func peek_is_word[i: i64, w_text: cstr] return[i64] {
     return range_is[tok_txt[t], as_tok[t].len, w_text];
 }
 
+mut G_listeners: bool = false; // some module read so far has a `comptime on[...]`
+
+// can any module have an event listener? Most programs have none, and asking
+// every module about every module it uses is then wasted
+export func listeners_parsed[] return[bool] {
+    return G_listeners;
+}
+
 /*
  * comptime on[event] G; (book 22.16): run generator G for each event of
  * this module and of the modules that use it. An N_ATTR named "on"
@@ -1321,6 +1346,7 @@ export func parse_listener[] return[i64] {
     expr on = advance[];
     expr n  = node_text[N_ATTR, on];
     node_set_flags[n, F_COMPTIME];
+    set G_listeners = true;
     advance[];
     if[cur_kind[] == T_RBRACK || cur_kind[] == T_EOF] {
         parse_error["comptime on[...] names an event: store, func or done"];

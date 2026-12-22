@@ -54,6 +54,7 @@ use[
     N_FUNC,
     N_GUARD,
     N_HALT,
+    N_HANDLE,
     N_IDENT,
     N_IF,
     N_INT,
@@ -403,6 +404,9 @@ func fix_return_in[s: i64, wrap: i64] {
         fix_return_in_opt[node_f[s], wrap];
     } elif[k == N_EXPRSTMT || k == N_BLOCKEXPR] {
         // match / if / a block written as a statement
+        fix_return_in_opt[node_a[s], wrap];
+    } elif[k == N_HANDLE] {
+        // its body only: an arm has no return
         fix_return_in_opt[node_a[s], wrap];
     } elif[k == N_MATCH] {
         mut arm: i64 = node_b[s];

@@ -654,7 +654,11 @@ func decl_text[p: i64] return[i64] {
     mut e: i64 = 0;
     limit[byte_of[p +% e] != 0 && byte_of[p +% e] != 32 && byte_of[p +% e] != 91][e +%= 1] {};
     expr w = p;
-    return (range_is[w, e, "func"] == 1 || range_is[w, e, "pure"] == 1 || range_is[w, e, "readonly"] == 1
+    return (range_is[
+        w,
+        e,
+        "func",
+    ] == 1 || range_is[w, e, "pure"] == 1 || range_is[w, e, "readonly"] == 1 || range_is[w, e, "effect"] == 1
         || range_is[w, e, "isolated"] == 1 || range_is[w, e, "export"] == 1 || range_is[w, e, "public"] == 1
         || range_is[w, e, "private"] == 1 || range_is[w, e, "store"] == 1 || range_is[w, e, "errset"] == 1
         || range_is[w, e, "pre"] == 1 || range_is[w, e, "post"] == 1 || range_is[w, e, "@profile"] == 1
