@@ -15,14 +15,19 @@
  *   - a single block of at most InlMax instructions with no calls: copied
  *     in place of the call, the result copied to the call's destination;
  *   - up to InlBlk blocks (jmp / jnz / switch / ret / hlt, nothing jumping
- *     back to the entry), at most InlHot instructions (copies aside) outside the blocks that
- *     end in hlt. A block other than the entry may call (a guarded refill
- *     or slow path); its call and arguments count toward InlHot. Those cold blocks (a checked operation's panic: arguments,
- *     a call to the panic routine, hlt) may call. The caller's block is split
- *     at the call: the part before jumps to the copied entry, every copied
- *     ret jumps to the part after, whose phi (or a copy, for one ret) takes
- *     the result. Nearly every Sigma accessor has such a panic branch from
- *     checked arithmetic, so this is the common shape.
+ *     back to the entry), at most InlHot instructions (copies aside) outside
+ *     the blocks that end in hlt. A block other than the entry may call (a
+ *     guarded refill or slow path); its call and arguments count toward
+ *     InlHot. The cold blocks (a checked operation's panic: arguments, a call
+ *     to the panic routine, hlt) may call. The caller's block is split at the
+ *     call: the part before jumps to the copied entry, every copied ret jumps
+ *     to the part after, whose phi (or a copy, for one ret) takes the result.
+ *     Nearly every Sigma accessor has such a panic branch from checked
+ *     arithmetic, so this is the common shape.
+ *
+ * A call in a loop is worth more: a body with at most InlRefs calls in the
+ * file may cost up to InlLoop there, and the caller may grow further for it
+ * (budget1), but not inside a big body that this rule already brought in.
  *
  * The functions stay emitted as well: other files call them.
  */
@@ -49,6 +54,14 @@ enum {
 	 * limits above are kept too, and go into a call only when the call's
 	 * constant arguments fold them down to those limits (spec_cost) */
 	InlSpec = 4,
+	/* a call in a loop: the callee's constants and its reads of what the
+	 * loop does not write move out of the loop, and more turns of it fit in
+	 * the machine's window (a map lookup misses the cache each time), so a
+	 * larger body pays (LLVM's threshold is about this many everywhere).
+	 * The calls such a body brings are looked at too, InlNest deep */
+	InlLoop = 60,
+	InlRefs = 6, /* ... of a function with at most this many references */
+	InlNest = 2,
 	InlGrow = 48,
 	InlCeil = 4000,
 	/* -O1: another module's body (--avail) goes in only when it is no
@@ -62,8 +75,14 @@ enum {
 	 * static helpers in C (sigcc) were calls before: sigil built by sigcc
 	 * ran 68% more instructions than built by gcc, which inlines them
 	 */
+	/* an aggregate parameter or result is copied a word at a time, so
+	 * sroa() can split the copy and drop what is not used */
+	AggMax = 64,
 	OnceBlk = 256,
 	OnceHot = 1000,
+	/* a body that only computes, kept to be run over constants (consteval.c) */
+	EvalHot = 400,
+	EvalBlk = 128,
 };
 
 typedef struct IPhi IPhi;
@@ -87,6 +106,7 @@ struct IBlk {
 	int s1, s2;        /* successor indices, -1 for none */
 	int *sw;           /* Jswitch: table target indices (s1 the default) */
 	uint nsw;
+	int cold;          /* hlt or an error return: not counted */
 };
 
 typedef struct Inl Inl;
@@ -103,14 +123,19 @@ struct Inl {
 	short jmp;         /* Jretw .. Jretd, or Jret0 */
 	Ref ret;
 	uint cost;         /* instructions it adds (copies, cold blocks aside) */
+	int loops;         /* has a loop: never tiny, loopvec() may copy it wide */
+	int evalonly;      /* over all limits: kept for consteval() alone */
 	int big;           /* over the limits: only for constant arguments */
 	int fp;            /* one block with fp arithmetic and no calls */
 	int once;          /* a private function with one reference: no limits
 	                    * but OnceBlk/OnceHot, calls allowed, no budget */
 	int blit;          /* retc of memory not its own: the copy copies it */
+	int reads;         /* outside the hlt blocks it changes no memory: its
+	                    * aggregate parameters are read in place */
 	int avail;         /* another module's (--avail) */
 	int pure;          /* outside the hlt blocks no store, volatile or blit:
 	                    * running it again is harmless (outlined cold path) */
+	int ymm;           /* it holds 32-byte vectors, so its caller will */
 	Fn *tvfn;          /* the body as a function, for SIGIL_VALIDATE */
 	Inl *next;
 };
@@ -130,9 +155,12 @@ int inl_noinline; /* the function being compiled was declared noinline */
  * (inl_flush), and only if some reference is left: a helper every call of
  * which was inlined is gone from the object */
 typedef struct Priv Priv;
-struct Priv { char *name; char *s, *e; int refs, deferred; };
+struct Priv { char *name; char *s, *e; int refs, deferred; uint len, next; };
+static uint rhash(char *, uint);
 static Priv *priv;
 static uint npriv;
+static uint *privhead; /* their hash table (Priv.next chains), nprivhead long */
+static uint nprivhead;
 static void priv_count(uint);
 
 static Priv *
@@ -140,8 +168,10 @@ priv_find(char *nm, uint l)
 {
 	uint k;
 
-	for (k = 0; k < npriv; k++)
-		if (strlen(priv[k].name) == l && memcmp(priv[k].name, nm, l) == 0)
+	if (!npriv)
+		return 0;
+	for (k = privhead[rhash(nm, l) & (nprivhead - 1)]; k != -1u; k = priv[k].next)
+		if (priv[k].len == l && memcmp(priv[k].name, nm, l) == 0)
 			return &priv[k];
 	return 0;
 }
@@ -229,6 +259,35 @@ movable(Ins *i)
 	return 1;
 }
 
+/* a call that records where an error started or passed (runtime/sigma_rt):
+ * its block is the error path of a T!E function, as cold as a panic's, and
+ * the call stays a call */
+static int
+tracecall(Fn *fn, Ins *i)
+{
+	Con *c;
+
+	if (i->op != Ocall || rtype(i->arg[0]) != RCon)
+		return 0;
+	c = &fn->con[i->arg[0].val];
+	return c->type == CAddr && strncmp(str(c->sym.id), "__sigma_trace_", 14) == 0;
+}
+
+static int
+coldblk(Fn *fn, Blk *b)
+{
+	Ins *i;
+
+	if (b->jmp.type == Jhlt)
+		return 1;
+	if (skip("inltrace"))
+		return 0;
+	for (i = b->ins; i < &b->ins[b->nins]; i++)
+		if (tracecall(fn, i))
+			return 1;
+	return 0;
+}
+
 /* in a cold (hlt) block a call with plain arguments is fine too */
 static int
 coldok(Ins *i)
@@ -262,6 +321,17 @@ insok(Ins *i, int cold, int entry)
 	return refok(i->arg[0]) && refok(i->arg[1]) && refok(i->to);
 }
 
+/* a parameter the copy can bind: a scalar, or an aggregate by value (a
+ * pointer to the callee's own copy) of at most AggMax bytes */
+static int
+parok(Ins *i)
+{
+	if (i->op == Opar)
+		return 1;
+	return i->op == Oparc && !skip("inlparc") && rtype(i->arg[0]) == RType
+	&& typ[i->arg[0].val].size > 0 && typ[i->arg[0].val].size <= AggMax;
+}
+
 static void
 keep(Fn *fn, Inl *in)
 {
@@ -278,9 +348,10 @@ keep(Fn *fn, Inl *in)
 	in->con = emalloc((fn->ncon + 1) * sizeof(Con));
 	memcpy(in->con, fn->con, fn->ncon * sizeof(Con));
 	in->avail = fn->pmode == PM_Avail;
+	in->ymm = fn->ymm;
 	in->next = inls;
 	inls = in;
-	if (fn->pmode != PM_Avail && xbuf && !in->once) {
+	if (fn->pmode != PM_Avail && xbuf && !in->once && !in->evalonly) {
 		xkept = realloc(xkept, (nxkept + 1) * sizeof *xkept);
 		if (!xkept)
 			die("out of memory");
@@ -318,6 +389,26 @@ retc_ok(Ins *ins, uint n, Ref r)
 }
 
 /* a body of several blocks: kept when it has the multi-block shape */
+/* fn takes scalars and returns one, and touches no memory on the way */
+static int
+computes(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+
+	for (b = fn->start; b; b = b->link) {
+		if (b->jmp.type == Jhlt)
+			continue;
+		if (isret(b->jmp.type) && (b->jmp.type < Jretw || b->jmp.type > Jretd))
+			return 0;
+		for (i = b->ins; i < &b->ins[b->nins]; i++)
+			if (i->op != Onop && i->op != Ocopy && i->op != Opar && i->op != Oarg
+			&& i->op != Ocall && !optab[i->op].canfold)
+				return 0;
+	}
+	return 1;
+}
+
 static void
 capture_multi(Fn *fn)
 {
@@ -325,13 +416,14 @@ capture_multi(Fn *fn)
 	Ins *i;
 	Phi *p;
 	uint nb, k, np, hot, n, maxb;
-	int ret, any, blit, pure, once, calls;
+	int ret, any, blit, pure, once, calls, cold, evalonly;
+	uint ncold;
 	Inl *in;
 	IBlk *ib;
 	IPhi **pp, *ip;
 
 	once = once_ok(fn);
-	maxb = once ? OnceBlk : InlBlk * 2;
+	maxb = once ? OnceBlk : skip("consteval") ? InlBlk * 2 : EvalBlk;
 	calls = 0;
 	nb = 0;
 	for (b = fn->start; b; b = b->link) {
@@ -344,8 +436,11 @@ capture_multi(Fn *fn)
 	any = 0;
 	hot = 0;
 	np = 0;
+	ncold = 0;
 	for (k = 0; k < nb; k++) {
 		b = bl[k];
+		cold = coldblk(fn, b);
+		ncold += cold && b->jmp.type != Jhlt;
 		if (b->s1 == fn->start || b->s2 == fn->start)
 			return;
 		for (n = 0; n < b->nsw; n++)
@@ -367,7 +462,7 @@ capture_multi(Fn *fn)
 		if (k == 0) {
 			if (b->phi)
 				return;
-			for (; i < &b->ins[b->nins] && i->op == Opar; i++)
+			for (; i < &b->ins[b->nins] && parok(i); i++)
 				np++;
 		}
 		for (; i < &b->ins[b->nins]; i++) {
@@ -378,9 +473,9 @@ capture_multi(Fn *fn)
 			if (!insok(i, b->jmp.type == Jhlt || once || k != 0
 			|| !skip("inlcall"), k == 0))
 				return;
-			if (b->jmp.type != Jhlt && i->op != Onop && i->op != Ocopy)
+			if (!cold && i->op != Onop && i->op != Ocopy)
 				hot++;
-			if (b->jmp.type != Jhlt && i->op == Ocall)
+			if (!cold && i->op == Ocall)
 				calls = 1;
 		}
 		for (p = b->phi; p; p = p->link)
@@ -388,11 +483,14 @@ capture_multi(Fn *fn)
 				if (!refok(p->arg[n]))
 					return;
 	}
-	if (!any || hot > (once ? OnceHot : InlHot * InlSpec))
+	if (!any)
+		return;
+	evalonly = !once && (hot > InlHot * InlSpec || nb > InlBlk * 2);
+	if (evalonly ? hot > EvalHot || !computes(fn) || skip("consteval") : hot > OnceHot)
 		return;
 	/* within the plain limits and with no hot call it is an ordinary
 	 * body (its constant-argument specialisation applies) */
-	if (once && !calls && hot <= InlHot * InlSpec && nb <= InlBlk * 2)
+	if (once && !calls && hot <= InlHot * (skip("oncemid") ? InlSpec : 1) && nb - ncold <= InlBlk)
 		once = 0;
 	pure = 1;
 	for (k = 0; k < nb; k++)
@@ -410,9 +508,11 @@ capture_multi(Fn *fn)
 	in = emalloc(sizeof *in);
 	memset(in, 0, sizeof *in);
 	in->cost = hot + 2 * blit;
-	in->big = !once && (hot > InlHot || nb > InlBlk);
+	in->evalonly = evalonly;
+	in->big = !once && (hot > InlHot || nb - ncold > InlBlk);
 	in->once = once;
 	in->blit = blit;
+	in->reads = pure;
 	/* a once body's cold blocks are copied too: the function goes */
 	in->pure = !once && pure && ret != Jretc;
 	in->npar = np;
@@ -427,7 +527,11 @@ capture_multi(Fn *fn)
 		memcpy(ib->ins, b->ins, b->nins * sizeof(Ins));
 		ib->jmp = b->jmp.type;
 		ib->jarg = b->jmp.arg;
+		ib->cold = coldblk(fn, b);
 		ib->s1 = b->s1 ? (int)b->s1->visit : -1;
+		if ((b->s1 && b->s1->visit <= b->visit)
+		|| (b->s2 && b->s2->visit <= b->visit))
+			in->loops = 1;
 		ib->s2 = b->s2 ? (int)b->s2->visit : -1;
 		ib->nsw = b->nsw;
 		ib->sw = 0;
@@ -464,7 +568,7 @@ inl_capture(Fn *fn)
 	Blk *b;
 	Ins *i;
 	uint np, nb;
-	int blit, once, calls, fp;
+	int blit, once, calls, fp, reads;
 	Inl *in;
 
 	if (getenv("SIGIL_INLDBG") && strcmp(getenv("SIGIL_INLDBG"), fn->name) == 0)
@@ -491,8 +595,9 @@ inl_capture(Fn *fn)
 	blit = b->jmp.type == Jretc && !retc_ok(b->ins, b->nins, b->jmp.arg);
 	once = once_ok(fn);
 	calls = 0;
+	reads = 1;
 	np = 0;
-	for (i = b->ins; i < &b->ins[b->nins] && i->op == Opar; i++)
+	for (i = b->ins; i < &b->ins[b->nins] && parok(i); i++)
 		np++;
 	nb = 0;
 	fp = 0;
@@ -506,13 +611,15 @@ inl_capture(Fn *fn)
 			nb++;
 		if (i->op == Ocall)
 			calls = 1;
+		if (isstore(i->op) || isvstore(i->op) || i->op == Ocall)
+			reads = 0;
 	}
 	if (nb > (once ? OnceHot : InlMax * InlSpec))
 		return;
 	/* a small body with calls goes in as it is (no specialisation) */
 	if (calls && !once && nb > InlMax)
 		return;
-	if (once && !calls && nb <= InlMax * InlSpec)
+	if (once && !calls && nb <= InlMax * (skip("oncemid") ? InlSpec : 1))
 		once = 0;
 	in = emalloc(sizeof *in);
 	memset(in, 0, sizeof *in);
@@ -522,6 +629,7 @@ inl_capture(Fn *fn)
 	in->big = !once && nb > InlMax;
 	in->once = once;
 	in->blit = blit;
+	in->reads = reads;
 	in->nins = b->nins;
 	in->ins = emalloc((b->nins + 1) * sizeof(Ins));
 	memcpy(in->ins, b->ins, b->nins * sizeof(Ins));
@@ -539,6 +647,8 @@ inl_find(Fn *fn, Ref callee)
 		return 0;
 	c = &fn->con[callee.val];
 	if (c->type != CAddr || c->bits.i != 0)
+		return 0;
+	if (strncmp(str(c->sym.id), "__sigma_trace_", 14) == 0 && !skip("inltrace"))
 		return 0;
 	if (c->sym.id < nbyid)
 		return byid[c->sym.id];
@@ -655,7 +765,11 @@ fits(Inl *in, Ins *a, Ins *call, Ins *par)
 	uint k;
 
 	for (k = 0; k < in->npar; k++)
-		if (a[k].op != Oarg || a[k].cls != par[k].cls)
+		if (par[k].op == Oparc) {
+			if (a[k].op != Oargc || rtype(a[k].arg[0]) != RType
+			|| typ[a[k].arg[0].val].size != typ[par[k].arg[0].val].size)
+				return 0;
+		} else if (a[k].op != Oarg || a[k].cls != par[k].cls)
 			return 0;
 	/* an aggregate result is typed at the call (arg[1]), a scalar is not */
 	if ((in->jmp == Jretc) != !req(call->arg[1], R))
@@ -669,17 +783,141 @@ fits(Inl *in, Ins *a, Ins *call, Ins *par)
 	return 1;
 }
 
+static void
+addslot(Ins t)
+{
+	slots = realloc(slots, (nslot + 1) * sizeof(Ins));
+	if (!slots)
+		die("out of memory");
+	slots[nslot++] = t;
+}
+
+/* a slot in the caller's entry for a value of type ty */
+static Ref
+aggslot(Fn *fn, Typ *ty, struct SigilType *st)
+{
+	Ins t;
+	Ref r;
+	int al;
+
+	al = ty->align - 2;
+	if (al < 0)
+		al = 0;
+	if (al > 2)
+		al = 2;
+	r = newtmp("inl", Kl, fn);
+	fn->tmp[r.val].sigil_ty = st;
+	memset(&t, 0, sizeof t);
+	t.op = Oalloc + al;
+	t.cls = Kl;
+	t.to = r;
+	t.arg[0] = getcon(ty->size, fn);
+	t.sigil_ty = st;
+	addslot(t);
+	return r;
+}
+
+/* copy the value of type ty at src to dst, appended to nv[0 .. nn): up to
+ * AggMax bytes by loads and stores no wider than its alignment (sroa()
+ * splits those into the fields), more by a blit */
+static void
+aggcopy(Fn *fn, Typ *ty, Ref src, Ref dst, Ins **pnv, uint *pnn)
+{
+	Ins t;
+	Ref v, s, d;
+	uint64_t off, w;
+	int op, st, k, kp;
+
+	/* an address: an aggregate parameter is a w where pointers are 32 bits */
+	kp = T.ptrsz == 4 ? Kw : Kl;
+	if (ty->size > AggMax) {
+		vgrow(pnv, *pnn + 2);
+		memset(&t, 0, sizeof t);
+		t.op = Oblit0;
+		t.arg[0] = src;
+		t.arg[1] = dst;
+		(*pnv)[(*pnn)++] = t;
+		memset(&t, 0, sizeof t);
+		t.op = Oblit1;
+		t.arg[0] = INT(ty->size);
+		(*pnv)[(*pnn)++] = t;
+		return;
+	}
+	for (off = 0; off < ty->size; off += w) {
+		w = ty->align >= 3 ? 8 : (uint64_t)1 << ty->align;
+		while (off + w > ty->size)
+			w /= 2;
+		op = w == 1 ? Oloadub : w == 2 ? Oloaduh : Oload;
+		st = w == 1 ? Ostoreb : w == 2 ? Ostoreh : w == 4 ? Ostorew : Ostorel;
+		k = w == 8 ? Kl : Kw;
+		s = src;
+		d = dst;
+		vgrow(pnv, *pnn + 4);
+		if (off) {
+			s = newtmp("inl", kp, fn);
+			d = newtmp("inl", kp, fn);
+			memset(&t, 0, sizeof t);
+			t.op = Oadd;
+			t.cls = kp;
+			t.to = s;
+			t.arg[0] = src;
+			t.arg[1] = getcon(off, fn);
+			(*pnv)[(*pnn)++] = t;
+			t.to = d;
+			t.arg[0] = dst;
+			(*pnv)[(*pnn)++] = t;
+		}
+		v = newtmp("inl", k, fn);
+		memset(&t, 0, sizeof t);
+		t.op = op;
+		t.anyalias = 1;
+		t.cls = k;
+		t.to = v;
+		t.arg[0] = s;
+		(*pnv)[(*pnn)++] = t;
+		memset(&t, 0, sizeof t);
+		t.op = st;
+		t.anyalias = 1;
+		t.arg[0] = v;
+		t.arg[1] = d;
+		(*pnv)[(*pnn)++] = t;
+	}
+}
+
+/* the aggregate parameters: each gets the callee's own copy, a slot of the
+ * caller filled just before the body. A body that changes no memory reads
+ * the argument in place */
+static void
+bindagg(Fn *fn, Inl *in, Ref *map, Ins *a, Ins *par, Ins **pnv, uint *pnn)
+{
+	uint k;
+	Ref s;
+
+	for (k = 0; k < in->npar; k++) {
+		if (par[k].op != Oparc || rtype(par[k].to) != RTmp)
+			continue;
+		if (in->reads) {
+			map[par[k].to.val] = a[k].arg[1];
+			continue;
+		}
+		s = aggslot(fn, &typ[par[k].arg[0].val], par[k].sigil_ty);
+		map[par[k].to.val] = s;
+		aggcopy(fn, &typ[par[k].arg[0].val], a[k].arg[1], s, pnv, pnn);
+	}
+}
+
 static Ref *
-newmap(Inl *in, Ins *a, Ins *par)
+newmap(Fn *fn, Inl *in, Ins *a, Ins *par)
 {
 	Ref *map;
 	uint k;
 
+	fn->ymm |= in->ymm;
 	map = emalloc(in->ntmp * sizeof(Ref));
 	for (k = 0; k < (uint)in->ntmp; k++)
 		map[k] = R;
 	for (k = 0; k < in->npar; k++)
-		if (rtype(par[k].to) == RTmp)
+		if (rtype(par[k].to) == RTmp && par[k].op != Oparc)
 			map[par[k].to.val] = a[k].arg[0];
 	return map;
 }
@@ -696,55 +934,35 @@ copyins(Fn *fn, Inl *in, Ref *map, Ins *i, Ins **pnv, uint *pnn)
 	t.arg[0] = remap(in, map, i->arg[0], fn);
 	t.arg[1] = remap(in, map, i->arg[1], fn);
 	if (isalloc(t.op)) {
-		slots = realloc(slots, (nslot + 1) * sizeof(Ins));
-		if (!slots)
-			die("out of memory");
-		slots[nslot++] = t;
+		addslot(t);
 		return;
+	}
+	/* one more call of a function of this file; a once body is moved, and
+	 * its calls with it */
+	if (t.op == Ocall && !in->once && rtype(t.arg[0]) == RCon
+	&& fn->con[t.arg[0].val].type == CAddr) {
+		char *name = str(fn->con[t.arg[0].val].sym.id);
+		Priv *pv = priv_find(name, strlen(name));
+
+		if (pv)
+			pv->refs++;
 	}
 	vgrow(pnv, ++*pnn);
 	(*pnv)[*pnn - 1] = t;
 }
 
 /* the call's result dst is a copy of the aggregate at src: a fresh slot
- * (in the caller's entry), a blit into it, dst its address; appended to
+ * (in the caller's entry), a copy into it, dst its address; appended to
  * nv[0 .. nn) */
 static void
 retcopy(Fn *fn, Ins *call, Ref src, Ref dst, Ins **pnv, uint *pnn)
 {
-	Typ *ty;
 	Ref slot;
 	Ins t;
-	int al;
 
-	ty = &typ[call->arg[1].val];
-	al = ty->align - 2;
-	if (al < 0)
-		al = 0;
-	if (al > 2)
-		al = 2;
-	slot = newtmp("inl", Kl, fn);
-	fn->tmp[slot.val].sigil_ty = call->sigil_ty;
-	memset(&t, 0, sizeof t);
-	t.op = Oalloc + al;
-	t.cls = Kl;
-	t.to = slot;
-	t.arg[0] = getcon(ty->size, fn);
-	t.sigil_ty = call->sigil_ty;
-	slots = realloc(slots, (nslot + 1) * sizeof(Ins));
-	if (!slots)
-		die("out of memory");
-	slots[nslot++] = t;
-	vgrow(pnv, *pnn + 3);
-	memset(&t, 0, sizeof t);
-	t.op = Oblit0;
-	t.arg[0] = src;
-	t.arg[1] = slot;
-	(*pnv)[(*pnn)++] = t;
-	memset(&t, 0, sizeof t);
-	t.op = Oblit1;
-	t.arg[0] = INT(ty->size);
-	(*pnv)[(*pnn)++] = t;
+	slot = aggslot(fn, &typ[call->arg[1].val], call->sigil_ty);
+	aggcopy(fn, &typ[call->arg[1].val], src, slot, pnv, pnn);
+	vgrow(pnv, *pnn + 1);
 	memset(&t, 0, sizeof t);
 	t.op = Ocopy;
 	t.cls = Kl;
@@ -770,8 +988,12 @@ inl_one(Fn *fn, Inl *in, Ins **pnv, uint *pnn, Ins *call)
 	a = &nv[nn - in->npar];
 	if (!fits(in, a, call, in->ins))
 		return 0;
-	map = newmap(in, a, in->ins);
+	map = newmap(fn, in, a, in->ins);
+	a = emalloc((in->npar + 1) * sizeof(Ins));
+	memcpy(a, &nv[nn - in->npar], in->npar * sizeof(Ins));
 	nn -= in->npar;
+	bindagg(fn, in, map, a, in->ins, &nv, &nn);
+	free(a);
 	for (i = &in->ins[in->npar]; i < &in->ins[in->nins]; i++)
 		copyins(fn, in, map, i, &nv, &nn);
 	if (!req(call->to, R) && in->blit)
@@ -821,7 +1043,7 @@ inl_multi(Fn *fn, Inl *in, Blk *b, uint k)
 	IPhi *ip;
 	Phi *p, **pp;
 	uint n, j, nn, s, nret, ione;
-	Ref res;
+	Ref res, rslot;
 
 	call = &b->ins[k];
 	inl_outlined = 0;
@@ -830,7 +1052,7 @@ inl_multi(Fn *fn, Inl *in, Blk *b, uint k)
 	a = &b->ins[k - in->npar];
 	if (!fits(in, a, call, in->blk[0].ins))
 		return 0;
-	map = newmap(in, a, in->blk[0].ins);
+	map = newmap(fn, in, a, in->blk[0].ins);
 
 	cb = emalloc(in->nblk * sizeof(Blk *));
 	for (n = 0; n < in->nblk; n++) {
@@ -860,12 +1082,22 @@ inl_multi(Fn *fn, Inl *in, Blk *b, uint k)
 
 	/* the copied blocks; every ret jumps to cont */
 	nret = 0;
+	for (n = 0; n < in->nblk; n++)
+		nret += plainret(in->blk[n].jmp);
+	/* an aggregate from several rets, or from memory not its own: every
+	 * ret copies it into one slot (a phi of addresses would keep each
+	 * ret's slot in memory) */
+	rslot = R;
+	if (in->jmp == Jretc && !req(call->to, R) && (in->blit || nret > 1))
+		rslot = aggslot(fn, &typ[call->arg[1].val], call->sigil_ty);
 	one = 0;
 	ione = 0;
 	for (n = 0; n < in->nblk; n++) {
 		ib = &in->blk[n];
 		nv = vnew(ib->nins + in->npar + 2, sizeof(Ins), PFn);
 		nn = 0;
+		if (n == 0)
+			bindagg(fn, in, map, a, in->blk[0].ins, &nv, &nn);
 		s = n == 0 ? in->npar : 0;
 		if (in->pure && ib->jmp == Jhlt && n != 0 && !ib->phi) {
 			/* the cold path: the call itself, which fails the same
@@ -884,9 +1116,11 @@ inl_multi(Fn *fn, Inl *in, Blk *b, uint k)
 			for (j = s; j < ib->nins; j++)
 				copyins(fn, in, map, &ib->ins[j], &nv, &nn);
 		if (plainret(ib->jmp)) {
-			nret++;
 			one = cb[n];
 			ione = n;
+			if (!req(rslot, R))
+				aggcopy(fn, &typ[call->arg[1].val],
+					remap(in, map, ib->jarg, fn), rslot, &nv, &nn);
 		}
 		/* one ret: the result is a copy at its end */
 		idup(cb[n], nv, nn);
@@ -924,16 +1158,22 @@ inl_multi(Fn *fn, Inl *in, Blk *b, uint k)
 			}
 		}
 	}
-	/* the result: a copy after the one ret, or a phi over all of them
-	 * (into res; with blit, cont starts with the copy of what it points at) */
+	/* the result: the shared slot, a copy after the one ret, or a phi over
+	 * all of them */
 	res = call->to;
-	if (!req(call->to, R) && in->blit)
-	{
-		res = newtmp("inl", Kl, fn);
-		fn->tmp[res.val].sigil_ty = call->sigil_ty;
-	}
 	if (!req(call->to, R)) {
-		if (nret == 1) {
+		if (!req(rslot, R)) {
+			memset(&t, 0, sizeof t);
+			t.op = Ocopy;
+			t.cls = Kl;
+			t.to = res;
+			t.arg[0] = rslot;
+			t.sigil_ty = call->sigil_ty;
+			nv = vnew(cont->nins + 1, sizeof(Ins), PFn);
+			nv[0] = t;
+			memcpy(nv + 1, cont->ins, cont->nins * sizeof(Ins));
+			idup(cont, nv, cont->nins + 1);
+		} else if (nret == 1) {
 			memset(&t, 0, sizeof t);
 			t.op = Ocopy;
 			t.cls = call->cls;
@@ -963,14 +1203,6 @@ inl_multi(Fn *fn, Inl *in, Blk *b, uint k)
 			p->link = cont->phi;
 			cont->phi = p;
 		}
-		if (in->blit) {
-			uint cn = 0;
-			Ins *cv = vnew(cont->nins + 3, sizeof(Ins), PFn);
-			retcopy(fn, call, res, call->to, &cv, &cn);
-			vgrow(&cv, cn + cont->nins);
-			memcpy(cv + cn, cont->ins, cont->nins * sizeof(Ins));
-			idup(cont, cv, cn + cont->nins);
-		}
 	}
 
 	/* b: up to the arguments, then the copied entry */
@@ -998,7 +1230,7 @@ static int budget(uint, uint, uint *);
 
 /* a once body goes in while the caller stays under InlCeil */
 static int
-budget1(Inl *in, uint cost, uint size, uint *grown)
+budget1(Inl *in, uint cost, uint size, uint *grown, int loop)
 {
 	if (in->once) {
 		if (size + *grown + cost > InlCeil)
@@ -1010,6 +1242,22 @@ budget1(Inl *in, uint cost, uint size, uint *grown)
 		*grown += cost;
 		return 1;
 	}
+	/* a large body that only constant arguments make small enough, with a
+	 * loop of its own, called from a loop: the call costs little beside the
+	 * turns, and loopvec() knows the loop better alone (linpack's daxpy in
+	 * dgefa ran as scalar code, twice as slow) */
+	if (in->big && cost < in->cost && in->loops && loop && !skip("inlloops"))
+		return 0;
+	/* a loop's calls (InlLoop) may triple the caller: at twice, the
+	 * last loop of a function with several went without */
+	if (loop && cost <= InlLoop
+	&& *grown + cost <= (size > 4 * InlGrow ? 2 * size : 4 * InlGrow)
+	&& size + *grown + cost <= InlCeil) {
+		*grown += cost;
+		return 1;
+	}
+	if (in->loops && cost <= InlTiny)
+		cost = InlTiny + 1;
 	return budget(cost, size, grown);
 }
 
@@ -1118,7 +1366,7 @@ spec_cost(Fn *fn, Inl *in, Ins *a)
 	anyc = 0;
 	for (k = 0; k < in->npar; k++) {
 		Ref r = argcon(fn, a[k].arg[0]);
-		if (rtype(r) == RCon && fn->con[r.val].type == CBits
+		if (par[k].op != Oparc && rtype(r) == RCon && fn->con[r.val].type == CBits
 		&& rtype(par[k].to) == RTmp) {
 			known[par[k].to.val] = fn->con[r.val];
 			isk[par[k].to.val] = 1;
@@ -1149,6 +1397,13 @@ spec_cost(Fn *fn, Inl *in, Ins *a)
 				continue;
 			if (ib->jmp == Jhlt)
 				continue;
+			if (ib->cold) {
+				if (ib->s1 >= 0)
+					reach[ib->s1] = 1;
+				if (ib->s2 >= 0)
+					reach[ib->s2] = 1;
+				continue;
+			}
 			cost += spec_ins(in, known, isk, ib->ins, ib->nins, &chg);
 			for (IPhi *p = ib->phi; p; p = p->link)
 				cost++;
@@ -1177,13 +1432,20 @@ out:
 
 /* the instructions in adds at this call, or -1u when it must not go in */
 static uint
-callcost(Fn *fn, Inl *in, Ins *a)
+callcost(Fn *fn, Inl *in, Ins *a, int loop)
 {
+	Priv *pv;
 	uint c;
 
+	if (in->evalonly)
+		return -1u;
 	if (optlevel < 2 && in->avail && (in->big || in->nblk || in->cost > InlO1Avail))
 		return -1u;
 	if (!in->big)
+		return in->cost;
+	if (loop && in->cost <= InlLoop && in->nblk <= 2 * InlBlk
+	&& (pv = priv_find(in->name, strlen(in->name))) && pv->refs <= InlRefs
+	&& !skip("inlloop"))
 		return in->cost;
 	c = spec_cost(fn, in, a);
 	if (c == -1u || c > (in->nblk ? InlHot : InlMax))
@@ -1193,42 +1455,91 @@ callcost(Fn *fn, Inl *in, Ins *a)
 	return c;
 }
 
-void
+/* A small function with several callers in front of a big one it alone calls
+ * (a map's put before the put that may grow): taking the body in would make
+ * the wrapper too big to go into its own callers, which is worth more than
+ * the call saved (LLVM's Inliner.cpp, shouldBeDeferred). */
+static int
+deferred(Fn *fn, Inl *in, uint cc)
+{
+	Priv *pv;
+	Blk *b;
+	Ins *i;
+	uint n;
+
+	if (!in->once || cc <= InlHot || !inl_eligible(fn) || skip("inldefer"))
+		return 0;
+	pv = priv_find(fn->name, strlen(fn->name));
+	if (!pv || pv->refs < 2)
+		return 0;
+	n = 0;
+	for (b = fn->start; b; b = b->link)
+		if (!coldblk(fn, b))
+			for (i = b->ins; i < &b->ins[b->nins]; i++)
+				n += i->op != Onop && i->op != Ocopy;
+	return n <= 3 * InlHot; /* not simplified yet */
+}
+
+/* returns 1 when some copied body brought stack slots along */
+int
 inl_apply(Fn *fn)
 {
-	Blk *b, *c;
+	Blk *b, *c, *d;
 	Ins *i, *nv;
 	Inl *in;
 	uint nn, k, size, grown, cc;
-	int any, here, multi;
+	int any, here, multi, mem, nest;
+	Blk *stop[InlNest], *bigend;
 
 	if (gflag || !inls)
-		return;
-	any = 0;
+		return 0;
+	if (optlevel >= 2)
+		fillloop(fn);
+	else
+		for (b = fn->start; b; b = b->link)
+			b->loop = 1;
+	any = optlevel >= 2 && !skip("consteval") && consteval(fn);
 	multi = 0;
 	size = 0;
 	for (b = fn->start; b; b = b->link)
 		size += b->nins;
 	grown = 0;
 	/* multi-block bodies first: each splits b, and the scan goes on in the
-	 * part after the call (the copied blocks hold no inlinable calls) */
+	 * part after the call; in a loop the copied blocks come first */
+	nest = 0;
+	bigend = 0;
 	for (b = fn->start; b; b = b->link) {
+		while (nest && b == stop[nest - 1])
+			nest--;
+		if (b == bigend)
+			bigend = 0;
+		if (nest && b->jmp.type == Jhlt)
+			continue;
 		for (k = 0; k < b->nins; k++) {
 			i = &b->ins[k];
 			if (i->op == Ocall && (in = inl_find(fn, i->arg[0]))
 			&& in->nblk && strcmp(in->name, fn->name) != 0
-			&& k >= in->npar
+			&& k >= in->npar && !(nest && in->once)
 			&& (k == in->npar || !isarg(b->ins[k - in->npar - 1].op))
-			&& (cc = callcost(fn, in, &b->ins[k - in->npar])) != -1u
-			&& budget1(in, cc, size, &grown)
+			&& (cc = callcost(fn, in, &b->ins[k - in->npar], b->loop > 1 && !bigend)) != -1u
+			&& !deferred(fn, in, cc)
+			&& budget1(in, cc, size, &grown, b->loop > 1 && !bigend)
 			&& (c = inl_multi(fn, in, b, k))) {
 				multi = 1;
 				if (getenv("SIGIL_INLDBG"))
 					fprintf(stderr, "inl put %s cost %u%s\n", in->name, cc, inl_outlined ? " outlined" : "");
 				if (!inl_outlined)
 					inl_unref(in->name);
-				while (b->link != c)
-					b = b->link;
+				for (d = b; d != c; d = d->link)
+					d->link->loop = b->loop;
+				/* the big calls such a body makes are its rare way */
+				if (b->loop > 1 && !bigend && in->big && !in->once)
+					bigend = c;
+				if (b->loop > 1 && nest < InlNest && !skip("inlnest"))
+					stop[nest++] = c;
+				else
+					while (b->link != c)
+						b = b->link;
 				break;
 			}
 		}
@@ -1244,8 +1555,9 @@ inl_apply(Fn *fn)
 			/* exactly the callee's arguments: a variadic call's argv
 			 * marker (an old-style C declaration) would be left */
 			&& (nn == in->npar || !isarg(nv[nn - in->npar - 1].op))
-			&& (cc = callcost(fn, in, &nv[nn - in->npar])) != -1u
-			&& budget1(in, cc, size, &grown) && inl_one(fn, in, &nv, &nn, i)) {
+			&& (cc = callcost(fn, in, &nv[nn - in->npar], b->loop > 1)) != -1u
+			&& !deferred(fn, in, cc)
+			&& budget1(in, cc, size, &grown, b->loop > 1) && inl_one(fn, in, &nv, &nn, i)) {
 				any = here = 1;
 				if (getenv("SIGIL_INLDBG"))
 					fprintf(stderr, "inl put %s cost %u\n", in->name, cc);
@@ -1260,6 +1572,7 @@ inl_apply(Fn *fn)
 			b->nins = nn;
 		}
 	}
+	mem = nslot != 0;
 	/* the copied stack slots: after the parameters of the entry block */
 	if (nslot) {
 		any = 1;
@@ -1280,6 +1593,7 @@ inl_apply(Fn *fn)
 	}
 	if (any || multi)
 		filluse(fn);
+	return mem;
 }
 
 /*
@@ -1399,7 +1713,6 @@ orig_add(char *name, uint n, size_t off, int isfn)
 	norig++;
 }
 
-static uint rhash(char *, uint);
 
 /* the names by hash, once they are all in (a later duplicate wins) */
 static void
@@ -1997,7 +2310,7 @@ inl_write(char *path, int empty)
 static void
 priv_count(uint nfn)
 {
-	uint k, *head, nhead, h;
+	uint k, h;
 	char *a, *q, *e;
 
 	for (k = 0; k < npriv; k++)
@@ -2015,6 +2328,7 @@ priv_count(uint nfn)
 			priv[npriv].name = emalloc(xfn[k].nname + 1);
 			memcpy(priv[npriv].name, xfn[k].name, xfn[k].nname);
 			priv[npriv].name[xfn[k].nname] = 0;
+			priv[npriv].len = xfn[k].nname;
 			priv[npriv].s = xfn[k].s;
 			priv[npriv].e = xfn[k].e;
 			priv[npriv].refs = -1; /* its header */
@@ -2023,18 +2337,17 @@ priv_count(uint nfn)
 		}
 	if (!npriv)
 		return;
-	nhead = 1;
-	while (nhead < 2 * npriv)
-		nhead *= 2;
-	head = emalloc(nhead * sizeof *head);
-	for (k = 0; k < nhead; k++)
-		head[k] = -1u;
-	/* chain through refs' spare: a separate next array */
-	uint *next = emalloc(npriv * sizeof *next);
+	free(privhead);
+	nprivhead = 1;
+	while (nprivhead < 2 * npriv)
+		nprivhead *= 2;
+	privhead = emalloc(nprivhead * sizeof *privhead);
+	for (k = 0; k < nprivhead; k++)
+		privhead[k] = -1u;
 	for (k = 0; k < npriv; k++) {
-		h = rhash(priv[k].name, strlen(priv[k].name)) & (nhead - 1);
-		next[k] = head[h];
-		head[h] = k;
+		h = rhash(priv[k].name, priv[k].len) & (nprivhead - 1);
+		priv[k].next = privhead[h];
+		privhead[h] = k;
 	}
 	e = xbuf + xlen;
 	for (a = xbuf; a < e; a++) {
@@ -2042,17 +2355,11 @@ priv_count(uint nfn)
 			continue;
 		for (q = a + 1; q < e && *q != ' ' && *q != '(' && *q != ',' && *q != ')' && *q != ';' && *q != ':' && *q != '\n' && *q != '}' && *q != ']'; q++)
 			;
-		uint l = q - a - 1, t;
-		h = rhash(a + 1, l) & (nhead - 1);
-		for (t = head[h]; t != -1u; t = next[t])
-			if (strlen(priv[t].name) == l && memcmp(priv[t].name, a + 1, l) == 0) {
-				priv[t].refs++;
-				break;
-			}
+		Priv *pv = priv_find(a + 1, q - a - 1);
+		if (pv)
+			pv->refs++;
 		a = q - 1;
 	}
-	free(head);
-	free(next);
 }
 
 /* an inlined copy replaced a call of name */
@@ -2077,7 +2384,8 @@ inl_defer(Fn *fn)
 	if (!inl_eligible(fn))
 		return 0;
 	id = intern(fn->name);
-	if (id >= nbyid || !byid[id] || strcmp(byid[id]->name, fn->name) != 0)
+	if (id >= nbyid || !byid[id] || strcmp(byid[id]->name, fn->name) != 0
+	|| byid[id]->evalonly)
 		return 0;
 	pv = priv_find(fn->name, strlen(fn->name));
 	if (!pv)

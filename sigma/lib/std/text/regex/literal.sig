@@ -18,6 +18,9 @@ use[raw_at from std::core::memory];
 const ONES: u64  = 72340172838076673;   // 0x0101...
 const HIGHS: u64 = 9259542123273814144; // 0x8080...
 
+// the target loads a word from any address
+const UNALIGNED: bool = @ctx[].target == "amd64" || @ctx[].target == "arm64";
+
 store needle {
     mut text: vector::vector[i64]; // its bytes; none: the pattern has no such literal
     mut body: vector::vector[i64]; // a bit for each byte some match may hold
@@ -135,12 +138,30 @@ func required[
     return needle[text = text, body = body, lead = lead, far = far];
 }
 
+// Sixteen places at a time from at, while none of them has byte a with byte b
+// far on; the first that may, or a place after last.
+// unsafe: the 32 bytes at each place up to last must be readable
+private isolated @unsafe func skip[at: i64, last: i64, far: i64, a: u64, b: u64] return[i64] {
+    mut p = at;
+    limit[p <= last][p = p +% 16] {
+        // words, not vectors: sigc run --interp has no vectors
+        expr q = p +% far;
+        expr x = (deref[raw_at[p], u64] ^^ a) | (deref[raw_at[q], u64] ^^ b);
+        expr y = (deref[raw_at[p +% 8], u64] ^^ a) | (deref[raw_at[q +% 8], u64] ^^ b);
+        if[((((x -% ONES) & ~x) | ((y -% ONES) & ~y)) & HIGHS) != 0] {
+            break;
+        };
+    };
+    return p;
+}
+
 // where the literal first is in [from, n) of the bytes at text, or -1
 // unsafe: text must be the address of n readable bytes
 internal @unsafe func find[k: needle, text: i64, n: i64, from: i64] return[i64] {
     expr last = text +% n -% k.text.count[]; // the last place it fits
     mut at    = text +% from;
-    limit[at <= last && (at & 7) != 0][at = at +% 1] {
+    // the words below are loaded from aligned addresses where they must be
+    limit[!UNALIGNED && at <= last && (at & 7) != 0][at = at +% 1] {
         if[is_at[k, at]] {
             return at - text;
         };
@@ -151,7 +172,11 @@ internal @unsafe func find[k: needle, text: i64, n: i64, from: i64] return[i64] 
     expr up    = (64 - k.far * 8) as u64;
     expr whole = text +% n -% 16;
     if[at <= whole] {
-        mut w = deref[raw_at[at], u64];
+        if[UNALIGNED] {
+            set at = skip[at, whole -% 16, k.far, a, b];
+        };
+        mut next = at +% 16; // where to skip from again
+        mut w    = deref[raw_at[at], u64];
         limit[at <= whole] {
             // a byte of x is 0 where both bytes looked for are
             expr w2 = deref[raw_at[at +% 8], u64];
@@ -166,6 +191,12 @@ internal @unsafe func find[k: needle, text: i64, n: i64, from: i64] return[i64] 
             };
             set w  = w2;
             set at = at +% 8;
+            if[UNALIGNED && at == next && at <= whole] {
+                // on to the next 16 bytes with a candidate in them
+                set at   = skip[at, whole -% 16, k.far, a, b];
+                set next = at +% 16;
+                set w    = deref[raw_at[at], u64];
+            };
         };
     };
     limit[at <= last][at = at +% 1] {

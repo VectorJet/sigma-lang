@@ -79,6 +79,8 @@ typedef struct { int64_t bits; int k; Ref t; int used; } FpHoist;
 static FpHoist *fph;
 static uint nfph;
 static Blk *curblk;
+static char *dirty;	/* upperdirty() */
+static uint ndirty;
 
 static Ref
 fphoisted(Con *c, int k)
@@ -404,6 +406,30 @@ static void	sel(Ins i, Fn *fn)
 			}
 		}
 	}
+	/* and a, (xor b, -1)  ->  bic a, b */
+	if (i.op == Oand && KBASE(i.cls) == 0 && curblk && optlevel >= 2 && !skip("andn")) {
+		int u;
+
+		for (u=0; u<2; u++) {
+			Ins *n = bdef(curblk, i.arg[u]);
+			int64_t v;
+
+			if (!n || n->op != Oxor || n->cls != i.cls || !single(fn, i.arg[u])
+			|| !isconbits(fn, n->arg[1], &v)
+			|| (i.cls == Kw ? (uint32_t)v != 0xffffffffu : v != -1)
+			|| rtype(n->arg[0]) != RTmp || rtype(i.arg[u^1]) != RTmp)
+				continue;
+			i.op = Oandn;
+			i.arg[0] = i.arg[u^1];
+			i.arg[1] = n->arg[0];
+			*n = (Ins){.op = Onop};
+			emiti(i);
+			iarg = curi->arg;
+			fixarg(&iarg[0], i.cls, 0, fn);
+			fixarg(&iarg[1], i.cls, 0, fn);
+			return;
+		}
+	}
 	/* add base, idx << k  ->  add base, idx, lsl #k */
 	if (i.op == Oadd && KBASE(i.cls) == 0 && curblk && optlevel >= 2 && !skip("addlsl")) {
 		int u, kk;
@@ -473,9 +499,10 @@ static void	sel(Ins i, Fn *fn)
 		}
 	}
 	/* every write of a w register clears the upper half: a word tmp's
-	 * register already holds it zero-extended */
+	 * register already holds it zero-extended, but for upperdirty() */
 	if (i.op == Oextuw && rtype(i.arg[0]) == RTmp && i.arg[0].val >= Tmp0
 	&& fn->tmp[i.arg[0].val].cls == Kw && fn->tmp[i.arg[0].val].slot == -1
+	&& (i.arg[0].val >= ndirty || !dirty[i.arg[0].val])
 	&& optlevel >= 2 && !skip("extuw")) {
 		i.op = Ocopy;
 		i.cls = Kl;
@@ -1436,6 +1463,41 @@ fusemadd(Fn *fn)
 	free(def);
 }
 
+/* the word tmps whose register may hold more than the word: a copy of a
+ * long (a truncation) or of a machine register (the ABI leaves the upper
+ * half of a w argument or result undefined) writes nothing when both share
+ * the register; and what copies or joins one of those */
+static void
+upperdirty(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+	Phi *p;
+	uint n;
+	int chg;
+
+#define DIRTY(r) (rtype(r) == RTmp && ((r).val < Tmp0 \
+	|| fn->tmp[(r).val].cls != Kw || dirty[(r).val]))
+	ndirty = fn->ntmp;
+	dirty = emalloc(ndirty);
+	memset(dirty, 0, ndirty);
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (p=b->phi; p; p=p->link)
+				for (n=0; n<p->narg; n++)
+					if (p->cls == Kw && !dirty[p->to.val] && DIRTY(p->arg[n]))
+						chg = dirty[p->to.val] = 1;
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (i->op == Ocopy && i->cls == Kw
+				&& rtype(i->to) == RTmp && i->to.val >= Tmp0
+				&& !dirty[i->to.val] && DIRTY(i->arg[0]))
+					chg = dirty[i->to.val] = 1;
+		}
+	} while (chg);
+#undef DIRTY
+}
+
 void
 arm64_isel(Fn *fn)
 {
@@ -1447,6 +1509,7 @@ arm64_isel(Fn *fn)
 
 	if (optlevel >= 2 && !skip("nonnegext"))
 		nonnegext(fn);
+	upperdirty(fn);
 	fusesel(fn);
 	fuseqaddr(fn);
 	if (optlevel >= 2 && !skip("ovfjmp") && !skip("ovflin"))
@@ -1545,6 +1608,9 @@ arm64_isel(Fn *fn)
 	fph = 0;
 	nfph = 0;
 
+	free(dirty);
+	dirty = 0;
+	ndirty = 0;
 	if (debug['I']) {
 		fprintf(stderr, "\n> After instruction selection:\n");
 		printfn(fn, stderr);

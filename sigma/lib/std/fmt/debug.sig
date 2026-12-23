@@ -8,6 +8,8 @@
 
 mode[functional];
 
+use[std::core::bytes];
+use[std::core::memory];
 use[std::fmt::error];
 use[std::fmt::spec];
 use[std::fmt::value];
@@ -23,6 +25,35 @@ private func debug_value[
 
 private func indent[w: writer::writer] return[i64!error::FormatError] {
     return error::map_core[w.repeat[32, 4]];
+}
+
+// Write "name: ", after ", " when it is not the first field.
+private func write_label[w: writer::writer, name: str, first: bool] return[i64!error::FormatError] {
+    @unsafe {
+        // a memory sink with room takes the three pieces in place
+        expr len   = name.len as i64;
+        expr place = w.room[len +% 4];
+        if[place != 0] {
+            mut at: i64 = place;
+            if[!first] {
+                memory::store_u8[at, 44];
+                memory::store_u8[at +% 1, 32];
+                set at = at +% 2;
+            };
+            bytes::copy[at, bitcast[name.data, i64], len];
+            set at = at +% len;
+            memory::store_u8[at, 58];
+            memory::store_u8[at +% 1, 32];
+            expr n = at +% 2 -% place;
+            w.took[n];
+            return Ok[n];
+        };
+    };
+    mut total: i64 = 0;
+    if[!first] { set total += error::map_core[w.write_str[", "]]?; };
+    set total += error::map_core[w.write_str[name]]?;
+    set total += error::map_core[w.write_str[": "]]?;
+    return Ok[total];
 }
 
 // Write [value, value, ...].
@@ -100,31 +131,29 @@ func write_struct_with_options[
         return Err[error::FormatError.InvalidFormat];
     };
     mut total: i64 = 0;
+    mut open: str  = "{";
+    if[items.len > 0] {
+        set open = "{ ";
+        if[options.alternate[]] {
+            set open = "{\n";
+        };
+    };
     if[name.len > 0] {
         set total += error::map_core[w.write_str[name]]?;
         set total += error::map_core[w.write_byte[32]]?;
     };
-    set total += error::map_core[w.write_byte[123]]?;
-    if[items.len > 0] {
-        if[options.alternate[]] {
-            set total += error::map_core[w.write_byte[10]]?;
-        } else {
-            set total += error::map_core[w.write_byte[32]]?;
-        };
-    };
+    set total += error::map_core[w.write_str[open]]?;
     mut i: i64 = 0;
     limit[i < (items.len as i64)][i += 1] {
-        if[options.alternate[]] {
-            set total += indent[w]?;
-        } elif[i > 0] {
-            set total += error::map_core[w.write_str[", "]]?;
-        };
-        set total += error::map_core[w.write_str[fields[i]]]?;
-        set total += error::map_core[w.write_str[": "]]?;
+        if[options.alternate[]] { set total += indent[w]?; };
+        set total += write_label[w, fields[i], i == 0 || options.alternate[]]?;
         set total += debug_value[w, items[i], options]?;
         if[options.alternate[]] { set total += error::map_core[w.write_str[",\n"]]?; };
     };
-    if[items.len > 0 && !options.alternate[]] { set total += error::map_core[w.write_byte[32]]?; };
+    if[items.len > 0 && !options.alternate[]] {
+        set total += error::map_core[w.write_str[" }"]]?;
+        return Ok[total];
+    };
     set total += error::map_core[w.write_byte[125]]?;
     return Ok[total];
 }

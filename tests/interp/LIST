@@ -48,3 +48,4 @@ tests/integration/frontend/niche.sig
 tests/integration/frontend/closures.sig
 tests/integration/frontend/script_body.sigs
 tests/integration/frontend/script_try.sigs
+tests/interp/bulk_words.sig

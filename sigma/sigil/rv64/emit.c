@@ -616,7 +616,7 @@ rv64_emitfn(Fn *fn, FILE *f)
 		codeerr(CFrameTooBig,
 			"frame size %d exceeds the RISC-V 64 limit (2 GiB)", frame);
 
-	save = shrinkwrap(fn, rv64_rclob);
+	save = shrinkwrap(fn, rv64_rclob, 0, 0);
 	bare = 0;
 	if (!save)
 		prolog(fn, f, frame);

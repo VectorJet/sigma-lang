@@ -1544,7 +1544,7 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 	/* no endbr64: sigil marks no object IBT (.note.gnu.property) */
 	e->fp = !e->leaf || fn->vararg || fn->dynalloc ? RBP : RSP;
 	sysv_framesz(e);
-	e->save = shrinkwrap(fn, amd64_sysv_rclob);
+	e->save = shrinkwrap(fn, amd64_sysv_rclob, 0, 0);
 	e->bare = 0;
 	if (!e->save)
 		prolog(e);

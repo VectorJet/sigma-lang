@@ -84,7 +84,7 @@ uint64_t tv_norm(int, uint64_t);
 int tv_qop(St *, Ins *);
 int tv_qcopy(St *, Ref to, Ref from);
 uint64_t tv_mix(uint64_t, uint64_t);
-void tv_run(Fn *, uint64_t *, Out *, Out *, uint, int);
+void tv_run(Fn *, uint64_t *, Out *, Out *, uint, int, uint);
 void tv_inputs(Fn *, int, uint64_t *);
 extern Fn *(*tv_callee)(Fn *, Ref);
 void tv_smt(char *, Fn *, Fn *, int); /* tvsmt.c */

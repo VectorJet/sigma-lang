@@ -53,6 +53,7 @@ static Omap omap[] = {
 	{ Opopcnt, Kl, "fmov d31, %0\n\tcnt v31.8b, v31.8b\n\taddv b31, v31.8b\n\tfmov %=, d31" },
 	{ Oneg,    Ka, "fneg %=, %0" },
 	{ Oand,    Ki, "and %=, %0, %1" },
+	{ Oandn,   Ki, "bic %=, %0, %1" },
 	{ Oor,     Ki, "orr %=, %0, %1" },
 	{ Oxor,    Ki, "eor %=, %0, %1" },
 	{ Osar,    Ki, "asr %=, %0, %1" },
@@ -1340,22 +1341,49 @@ maddemit(Ins *m, Ins *i, E *e)
 			rname(i->arg[u^1].val, i->cls));
 }
 
-/* shift/ror Rd, Rm, #k; and/orr/eor Rd2, Rn, Rd  ->  op Rd2, Rn, Rm, sh #k */
+/* is register rd dead at i in b: written before it is read on every way on,
+ * looked for in *left instructions and depth blocks at most */
+static int
+regdead(Fn *fn, Blk *b, Ins *i, Ref rd, int *left, int depth)
+{
+	for (; i < &b->ins[b->nins]; i++) {
+		if (i->op == Onop || i->op == Odbgloc)
+			continue;
+		if (--*left < 0 || i->op == Ocall || i->op == Osyscall
+		|| i->op == Oswap || i->op == Oswitch)
+			return 0;
+		if (refreads(i->arg[0], rd, fn) || refreads(i->arg[1], rd, fn))
+			return 0;
+		if (req(i->to, rd))
+			return 1;
+	}
+	if (b->jmp.type == Jhlt)
+		return 1;
+	if (depth == 0 || !b->s1 || b->nsw || refreads(b->jmp.arg, rd, fn))
+		return 0;
+	return regdead(fn, b->s1, b->s1->ins, rd, left, depth - 1)
+		&& (!b->s2 || regdead(fn, b->s2, b->s2->ins, rd, left, depth - 1));
+}
+
+/* shift/ror Rd, Rm, #k; and/orr/eor/add/sub Rd2, Rn, Rd  ->
+ * op Rd2, Rn, Rm, sh #k (add and sub take no ror, sub only its second) */
 static int
 logshift(Ins *i, Ins *end, Blk *b, E *e)
 {
 	static const char *const shname[] = { "lsl", "lsr", "asr", "ror" };
 	Ref rd, rm, rn, rd2;
-	Ins *j;
 	Con *c;
 	const char *mn;
-	int k, sht, bits, amt, dead;
+	uint64_t mask;
+	int k, sht, bits, amt, wid, dead, arith, left;
 
 	if (optlevel < 2 || end - i < 2)
 		return 0;
 	if (i[0].op != Oshl && i[0].op != Oshr && i[0].op != Osar && i[0].op != Oror)
 		return 0;
-	if (i[1].op != Oand && i[1].op != Oor && i[1].op != Oxor)
+	arith = i[1].op == Oadd || i[1].op == Osub;
+	if (i[1].op != Oand && i[1].op != Oor && i[1].op != Oxor
+	&& (!arith || i[0].op == Oror))
 		return 0;
 	k = i[0].cls;
 	if (KBASE(k) != 0 || i[1].cls != k)
@@ -1377,39 +1405,62 @@ logshift(Ins *i, Ins *end, Blk *b, E *e)
 	|| req(rm, TMP(SP)) || req(rm, TMP(ZR))
 	|| req(rd2, TMP(SP)) || req(rd2, TMP(ZR)))
 		return 0;
-	if (req(i[1].arg[1], rd))
+	/* the low bits of a right shift are a bit field: ubfx Rd, Rm, #k, #n */
+	wid = 0;
+	if (i[0].op == Oshr && i[1].op == Oand && req(i[1].arg[0], rd)
+	&& rtype(i[1].arg[1]) == RCon && !skip("ubfx")) {
+		c = &e->fn->con[i[1].arg[1].val];
+		if (c->type != CBits)
+			return 0;
+		mask = k == Kw ? (uint32_t)c->bits.i : (uint64_t)c->bits.i;
+		if (mask == 0 || (mask & (mask + 1)) != 0)
+			return 0;
+		while (wid < 64 && mask >> wid & 1)
+			wid++;
+		if (amt + wid > bits)
+			return 0;
+	}
+	if (wid)
+		rn = R;
+	else if (req(i[1].arg[1], rd))
 		rn = i[1].arg[0];
-	else if (req(i[1].arg[0], rd))
+	else if (req(i[1].arg[0], rd) && i[1].op != Osub)
 		rn = i[1].arg[1];
 	else
 		return 0;
-	if (!isreg(rn) || req(rn, rd) || req(rn, TMP(SP)) || req(rn, TMP(ZR)))
+	if (!wid && (!isreg(rn) || req(rn, rd) || req(rn, TMP(SP)) || req(rn, TMP(ZR))))
+		return 0;
+	/* an add or sub that shifts its operand, but for lsl by 4 or less, takes
+	 * a cycle longer (Cortex-A78 and Neoverse guides), for rn too: not when
+	 * rn is what the instruction before makes, which the chain waits for */
+	if (arith && !(i[0].op == Oshl && amt <= 4) && !req(rn, rm)
+	&& i > b->ins && req(i[-1].to, rn))
 		return 0;
 	dead = req(rd, rd2);
 	if (!dead) {
-		for (j = i + 2; j < end; j++) {
-			if (j->op == Onop || j->op == Odbgloc)
-				continue;
-			if (j->op == Ocall || j->op == Osyscall
-			|| j->op == Oswap || j->op == Oswitch)
-				break;
-			if (refreads(j->arg[0], rd, e->fn)
-			|| refreads(j->arg[1], rd, e->fn))
-				break;
-			if (req(j->to, rd)) {
-				dead = 1;
-				break;
-			}
-		}
-		if (!dead && j == end && b->jmp.type == Jhlt)
-			dead = 1;
+		left = 48;
+		dead = regdead(e->fn, b, i + 2, rd, &left, 3);
 	}
 	if (!dead)
 		return 0;
 	sht = i[0].op == Oshl ? 0 : i[0].op == Oshr ? 1 : i[0].op == Osar ? 2 : 3;
-	mn = i[1].op == Oand ? "and" : i[1].op == Oor ? "orr" : "eor";
+	mn = i[1].op == Oand ? "and" : i[1].op == Oor ? "orr"
+		: i[1].op == Oxor ? "eor" : i[1].op == Oadd ? "add" : "sub";
 	e->psz = 0;
-	{
+	if (wid) {
+		char sd[16], sm[16];
+		strcpy(sd, rname(rd2.val, k));
+		strcpy(sm, rname(rm.val, k));
+		if (emit_as) {
+			void *q = a64_begin("ubfx");
+			dreg(q, rd2.val, k);
+			dreg(q, rm.val, k);
+			a64_imm(q, amt);
+			a64_imm(q, wid);
+			dcommit(q, "\tubfx\t%s, %s, #%d, #%d", sd, sm, amt, wid);
+		} else
+			fprintf(e->f, "\tubfx\t%s, %s, #%d, #%d\n", sd, sm, amt, wid);
+	} else {
 		char sd[16], sn[16], sm[16];
 		strcpy(sd, rname(rd2.val, k));
 		strcpy(sn, rname(rn.val, k));
@@ -1940,6 +1991,20 @@ tailcall(Blk *b, E *e)
 	return last;
 }
 
+/* shrink.c: does b leave by a tail call, its only call? */
+static int
+baretail(Blk *b, void *e)
+{
+	Ins *i, *tc;
+
+	if (!(tc = tailcall(b, e)))
+		return 0;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op == Ocall && i != tc)
+			return 0;
+	return 1;
+}
+
 /* no frame record needed: nothing on the stack (no slots, no callee-saved
  * registers to keep), and every call a tail call, so x30 still holds the
  * caller's return address and sp its stack pointer at every ret / b */
@@ -2176,7 +2241,7 @@ arm64_emitfn(Fn *fn, FILE *out)
 	 * enforced and the pad was one wasted instruction per call */
 	framelayout(e);
 	e->frameless = frameless(e);
-	e->save = e->frameless ? NULL : shrinkwrap(e->fn, arm64_rclob);
+	e->save = e->frameless ? NULL : shrinkwrap(e->fn, arm64_rclob, baretail, e);
 	e->bare = 0;
 	if (!e->frameless && !e->save)
 		prolog(e);

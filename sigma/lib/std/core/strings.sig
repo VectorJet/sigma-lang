@@ -11,6 +11,8 @@
 
 mode[functional];
 
+use[std::core::bytes];
+
 @build[opt = O2]; // searches and parses every program leans on: fast in -O0 builds too (book 24.19)
 
 errset ParseError {
@@ -73,12 +75,9 @@ func equal[a: str, b: str] return[bool] {
     if[a.len != b.len] {
         return false;
     };
-    over[i = 0 until a.len] {
-        if[a[i] != b[i]] {
-            return false;
-        };
+    @unsafe {
+        return bytes::equal[bitcast[a.data, i64], bitcast[b.data, i64], a.len as i64];
     };
-    return true;
 }
 
 // equal, ignoring ASCII case
@@ -100,9 +99,10 @@ func compare[a: str, b: str] return[i64] {
     if[b.len < n] {
         set n = b.len;
     };
-    over[i = 0 until n] {
-        if[a[i] != b[i]] {
-            return (a[i] as i64) - (b[i] as i64);
+    @unsafe {
+        expr d = bytes::compare[bitcast[a.data, i64], bitcast[b.data, i64], n as i64];
+        if[d != 0] {
+            return d;
         };
     };
     return (a.len as i64) - (b.len as i64);
@@ -123,12 +123,9 @@ func ends_with[s: str, suffix: str] return[bool] {
 }
 
 func find_byte[s: str, c: u8] return[i64] {
-    over[i = 0 until s.len] {
-        if[s[i] == c] {
-            return i as i64;
-        };
+    @unsafe {
+        return bytes::find[bitcast[s.data, i64], s.len as i64, c];
     };
-    return 0 - 1;
 }
 
 func rfind_byte[s: str, c: u8] return[i64] {
@@ -160,11 +157,19 @@ func find[s: str, needle: str] return[i64] {
     if[needle.len > s.len] {
         return 0 - 1;
     };
-    mut i: u64 = 0;
-    limit[i + needle.len <= s.len][i += 1] {
-        if[equal[s[i until (i + needle.len)], needle]] {
-            return i as i64;
+    // to each place its first byte occurs, then the rest
+    expr last  = (s.len - needle.len) as i64;
+    mut i: i64 = 0;
+    limit[i <= last] {
+        expr k = find_byte[s[i until (last + 1)], needle[0]];
+        if[k < 0] {
+            return 0 - 1;
         };
+        set i += k;
+        if[equal[s[i until (i + needle.len as i64)], needle]] {
+            return i;
+        };
+        set i += 1;
     };
     return 0 - 1;
 }

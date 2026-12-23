@@ -296,6 +296,111 @@ sdivpow2(Ins *i, int n)
 	}
 }
 
+/* the least s with ceil(2^(w+s) / d) = m below 2^w that divides every
+ * n-bit number exactly: m*d - 2^(w+s) <= 2^(w+s-n). 0 when there is none */
+static int
+magic(uint64_t d, int w, int n, uint64_t *m, int *s)
+{
+	unsigned __int128 p, q;
+	int k;
+
+	for (k=0; k<w && (k == 0 || d >> (k-1)); k++) {
+		p = (unsigned __int128)1 << (w+k);
+		q = (p + d - 1) / d;
+		if (q >> w)
+			return 0;
+		if (q*d - p <= (unsigned __int128)1 << (w+k-n)) {
+			*m = q;
+			*s = k;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static Ref
+cbin(int op, int k, Ref a, Ref b)
+{
+	Ref r;
+
+	r = newtmp("dvc", k, cfn);
+	cpush((Ins){.op = op, .cls = k, .to = r, .arg = {a, b}});
+	return r;
+}
+
+/* x / d and x % d by a constant that is no power of two: a multiply by its
+ * reciprocal and a shift (Granlund and Montgomery, "Division by invariant
+ * integers using multiplication"), 5 cycles for a division's 7 to 20 */
+static void
+divcon(Ins *i, uint64_t d)
+{
+	Ref x, q, t;
+	uint64_t m;
+	int k, sg, s, pre;
+
+	k = i->cls;
+	x = i->arg[0];
+	sg = i->op == Odiv || i->op == Orem;
+	if (T.ptrsz == 4 || rtype(x) != RTmp || skip("divcon"))
+		return;
+	pre = 0;
+	if (k == Kw) {
+		/* in 64 bits, where the product fits */
+		if (!magic(d, 32, sg ? 31 : 32, &m, &s)) {
+			if (sg)
+				return;
+			m = UINT64_MAX / d + 1;
+			q = cbin(Oumulh, Kl, cbin(Oextuw, Kl, x, R), getcon(m, cfn));
+		} else {
+			q = cbin(Omul, Kl, cbin(sg ? Oextsw : Oextuw, Kl, x, R), getcon(m, cfn));
+			q = cbin(sg ? Osar : Oshr, Kl, q, getcon(32+s, cfn));
+		}
+		q = cbin(Ocopy, Kw, q, R);
+		if (sg)
+			q = cbin(Osub, Kw, q, cbin(Osar, Kw, x, getcon(31, cfn)));
+	} else if (sg) {
+		if (!magic(d, 64, 63, &m, &s))
+			return;
+		q = cbin(Osmulh, Kl, x, getcon(m, cfn));
+		if (m >> 63)
+			q = cbin(Oadd, Kl, q, x);
+		if (s)
+			q = cbin(Osar, Kl, q, getcon(s, cfn));
+		q = cbin(Osub, Kl, q, cbin(Osar, Kl, x, getcon(63, cfn)));
+	} else {
+		if (!magic(d, 64, 64, &m, &s)) {
+			pre = __builtin_ctzll(d);
+			if (pre && magic(d >> pre, 64, 64-pre, &m, &s)) {
+				q = cbin(Oshr, Kl, x, getcon(pre, cfn));
+				q = cbin(Oumulh, Kl, q, getcon(m, cfn));
+			} else {
+				/* a 65-bit multiplier: 2^64 + m */
+				s = 64 - __builtin_clzll(d);
+				if (s == 64)
+					return;
+				m = (((unsigned __int128)1 << (64+s)) + d - 1) / d;
+				t = cbin(Oumulh, Kl, x, getcon(m, cfn));
+				q = cbin(Oshr, Kl, cbin(Osub, Kl, x, t), getcon(1, cfn));
+				q = cbin(Oadd, Kl, q, t);
+				s--;
+			}
+		} else
+			q = cbin(Oumulh, Kl, x, getcon(m, cfn));
+		if (s)
+			q = cbin(Oshr, Kl, q, getcon(s, cfn));
+	}
+	if (i->op == Orem || i->op == Ourem) {
+		t = cbin(Omul, k, q, getcon(d, cfn));
+		i->op = Osub;
+		i->arg[1] = t;
+	} else {
+		i->op = Ocopy;
+		i->arg[0] = q;
+		i->arg[1] = R;
+	}
+	i->sigil_arg_ty[0] = i->sigil_arg_ty[1] = NULL;
+}
+
 /* x * ((2^j + 1) << s), j <= 4: (x + (x << j)) << s, which arm64 selects
  * as one add with a shifted operand (and an lsl, which a following add
  * takes in too); mul needed the constant in a register as well */
@@ -351,13 +456,15 @@ lateins(Ins *i)
 		if (ispow2(u) && u > 1) {
 			i->op = Oshr;
 			i->arg[1] = getcon(ulog2(u), cfn);
-		}
+		} else if (u > 2)
+			divcon(i, u);
 		break;
 	case Ourem:
 		if (ispow2(u) && u > 1) {
 			i->op = Oand;
 			i->arg[1] = ccon(u - 1, k);
-		}
+		} else if (u > 2)
+			divcon(i, u);
 		break;
 	case Odiv:
 	case Orem:
@@ -365,7 +472,50 @@ lateins(Ins *i)
 		 * constant is INT32_MIN, not a power of two to divide by */
 		if (c >= 2 && ispow2(c) && rtype(i->arg[0]) == RTmp)
 			sdivpow2(i, ulog2(c));
+		else if (c > 2)
+			divcon(i, c);
 		break;
+	}
+}
+
+/* a byte or half store writes the low bits of its value alone: what an
+ * extension or a mask did to the others is not needed */
+static void
+narrowstore(Ins *i)
+{
+	Ins *d;
+	Ref r;
+	int64_t c, m;
+	int n;
+
+	m = i->op == Ostoreb ? 0xff : 0xffff;
+	for (n=0; n<8 && rtype(i->arg[0]) == RTmp; n++) {
+		r = i->arg[0];
+		if (r.val >= cnt || !chas[r.val])
+			return;
+		d = &cdef[r.val];
+		if (d->cls != Kw && d->cls != Kl)
+			return;
+		switch (d->op) {
+		case Oextsb: case Oextub:
+			if (i->op != Ostoreb)
+				return;
+			break;
+		case Oextsh: case Oextuh: case Ocopy:
+			break;
+		case Oand:
+			if (!cval(d->arg[1], d->cls, &c) || (c & m) != m)
+				return;
+			break;
+		default:
+			return;
+		}
+		/* where pointers are 32 bits an l is two registers */
+		if (rtype(d->arg[0]) != RTmp || KBASE(cfn->tmp[d->arg[0].val].cls) != 0
+		|| (T.ptrsz == 4 && cfn->tmp[d->arg[0].val].cls != Kw)
+		|| sigil_type_is_address(cfn->tmp[d->arg[0].val].sigil_ty))
+			return;
+		i->arg[0] = d->arg[0];
 	}
 }
 
@@ -395,6 +545,8 @@ combine(Fn *fn, int late)
 			}
 			if (late)
 				lateins(&n);
+			else if ((n.op == Ostoreb || n.op == Ostoreh) && !skip("narrowst"))
+				narrowstore(&n);
 			cpush(n);
 			t = n.to.val;
 			if (rtype(n.to) == RTmp && t < cnt) {

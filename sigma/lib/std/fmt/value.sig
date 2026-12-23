@@ -12,13 +12,14 @@ use[std::fmt::custom];
 use[std::fmt::pointer];
 use[write_float from std::fmt::fp];
 use[std::io::writer];
+use[std::core::integers];
 
 private @unsafe func any_id[v: noescape any] return[i64] {
     return deref[bitcast[addr[v] as rawptr, ptr[i64]]];
 }
 
 private @unsafe func any_at[v: noescape any] return[rawptr] {
-    return deref[bitcast[bitcast[addr[v] as rawptr, i64] + 8, rawptr], rawptr];
+    return deref[bitcast[bitcast[addr[v] as rawptr, i64] +% 8, rawptr], rawptr];
 }
 
 // Dynamic width and precision arguments must be integer values. Unsigned
@@ -171,6 +172,13 @@ internal @unsafe func write_value_at[
         expr custom_value: custom::CustomValue = custom::custom_probe[];
         expr pointer_value: pointer::Pointer   = pointer::Pointer[address = 0];
 
+        // the common two first
+        if[id == any_id[str_value]] {
+            return text::write_text[w, options, deref[p, str]];
+        };
+        if[id == any_id[si64]] {
+            return integer::write_signed[w, deref[p, i64], options];
+        };
         if[id == any_id[si8]] {
             return integer::write_signed[w, deref[p, i8] as i64, options];
         };
@@ -179,9 +187,6 @@ internal @unsafe func write_value_at[
         };
         if[id == any_id[si32]] {
             return integer::write_signed[w, deref[p, i32] as i64, options];
-        };
-        if[id == any_id[si64]] {
-            return integer::write_signed[w, deref[p, i64], options];
         };
         if[id == any_id[si128]] {
             return integer::write_signed128[w, deref[p, i128], options];
@@ -220,9 +225,6 @@ internal @unsafe func write_value_at[
             };
             return text::write_char[w, options, deref[p, u32] as u32];
         };
-        if[id == any_id[str_value]] {
-            return text::write_text[w, options, deref[p, str]];
-        };
         if[id == any_id[cstr_value]] {
             if[options.verb[] == 112] {
                 mut pointer_options = options;
@@ -242,6 +244,42 @@ internal @unsafe func write_value_at[
             return integer::write_unsigned[w, deref[p, pointer::Pointer].raw_address[] as u64, pointer_options];
         };
         return Err[error::FormatError.UnsupportedType];
+    };
+}
+
+// A value as a bare `{}` writes it. The common types go straight to their
+// digits or bytes; the rest take write_value_at with the default options.
+func write_plain[w: writer::writer, value: noescape any] return[i64!error::FormatError] {
+    @unsafe {
+        expr id             = any_id[value];
+        expr p              = any_at[value];
+        expr si64: i64      = 0;
+        expr si32: i32      = 0;
+        expr ui8: u8        = 0;
+        expr ui32: u32      = 0;
+        expr ui64: u64      = 0;
+        expr str_value: str = "";
+        if[id == any_id[si64]] {
+            expr v = deref[p, i64];
+            return integer::write_decimal[w, integers::unsigned_abs[v], v < 0];
+        };
+        if[id == any_id[str_value]] {
+            return error::map_core[w.write_str[deref[p, str]]];
+        };
+        if[id == any_id[si32]] {
+            expr v = deref[p, i32] as i64;
+            return integer::write_decimal[w, integers::unsigned_abs[v], v < 0];
+        };
+        if[id == any_id[ui8]] {
+            return integer::write_decimal[w, deref[p, u8] as u64, false];
+        };
+        if[id == any_id[ui32]] {
+            return integer::write_decimal[w, deref[p, u32] as u64, false];
+        };
+        if[id == any_id[ui64]] {
+            return integer::write_decimal[w, deref[p, u64], false];
+        };
+        return write_value_at[w, id, bitcast[p, i64], spec::default_spec[]];
     };
 }
 

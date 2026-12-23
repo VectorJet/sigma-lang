@@ -41,10 +41,33 @@ nextuse(Tmp *tmp)
 	uint n;
 
 	n = tmp->nuse;
-	if ((n & (n - 1)) == 0)
+	if (n >= 2 && (n & (n - 1)) == 0) /* 2: VMin */
 		vgrow(&tmp->use, n + 1);
 	tmp->nuse = n + 1;
 	return &tmp->use[n];
+}
+
+/* the width of what each operation makes, looked up for every instruction
+ * every time (a word one of class w is full) */
+static uchar opwidth[NOp];
+
+static void
+fillopwidth(void)
+{
+	int op, w, x;
+
+	for (op=0; op<NOp; op++) {
+		w = WFull;
+		if (isparbh(op))
+			w = Wsb + (op - Oparsb);
+		if (isload(op) && op != Oload)
+			w = Wsb + (op - Oloadsb);
+		if (isext(op))
+			w = Wsb + (op - Oextsb);
+		if (iscmp(op, &x, &x))
+			w = Wub;
+		opwidth[op] = w;
+	}
 }
 
 /* fill usage, width, phi, and class information
@@ -56,10 +79,12 @@ filluse(Fn *fn)
 	Blk *b;
 	Phi *p;
 	Ins *i;
-	int m, t, tp, w, x;
+	int m, t, tp, w;
 	uint a;
 	Tmp *tmp;
 
+	if (!opwidth[Oextub])
+		fillopwidth();
 	tmp = fn->tmp;
 	for (t=Tmp0; t<fn->ntmp; t++) {
 		tmp[t].def = 0;
@@ -97,15 +122,7 @@ filluse(Fn *fn)
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			if (!req(i->to, R)) {
 				assert(rtype(i->to) == RTmp);
-				w = WFull;
-				if (isparbh(i->op))
-					w = Wsb + (i->op - Oparsb);
-				if (isload(i->op) && i->op != Oload)
-					w = Wsb + (i->op - Oloadsb);
-				if (isext(i->op))
-					w = Wsb + (i->op - Oextsb);
-				if (iscmp(i->op, &x, &x))
-					w = Wub;
+				w = opwidth[i->op];
 				if (w == Wsw || w == Wuw)
 				if (i->cls == Kw)
 					w = WFull;
@@ -159,6 +176,10 @@ type_is_address(SigilType *ty)
 	return ty && (ty->kind == STY_PTR || sigil_is_mem(ty));
 }
 
+/* set while ssa() runs again over a function verified already (main.c,
+ * after inlining): a copy made here has no source type to check */
+int ssa_again;
+
 /* An automatically inserted phi has no source annotation. Derive its type
  * from every pre-SSA definition of the source temporary. */
 static SigilType *
@@ -183,7 +204,7 @@ phi_type(int t, Fn *fn)
 				else {
 					joined = sigil_type_join(ty, next);
 					if (!joined) {
-						if (type_is_address(ty) || type_is_address(next))
+						if (!ssa_again && (type_is_address(ty) || type_is_address(next)))
 							verr(STypeMismatch,
 								"incompatible types reach SSA phi for %%%s",
 								fn->tmp[t].name);
@@ -209,7 +230,7 @@ phi_type(int t, Fn *fn)
 				else {
 					joined = sigil_type_join(ty, next);
 					if (!joined) {
-						if (type_is_address(ty) || type_is_address(next))
+						if (!ssa_again && (type_is_address(ty) || type_is_address(next)))
 							verr(STypeMismatch,
 								"incompatible types reach SSA phi for %%%s",
 								fn->tmp[t].name);
@@ -227,7 +248,7 @@ phi_type(int t, Fn *fn)
 					i->sigil_ty = ty;
 	if (ncon && !seen)
 		missing = 1;
-	if (missing && type_is_address(ty))
+	if (missing && !ssa_again && type_is_address(ty))
 		verr(STypeMismatch,
 			"cannot verify pointer type at SSA phi for %%%s: "
 			"at least one incoming definition has no type metadata",
@@ -259,6 +280,9 @@ phiins(Fn *fn)
 	dstart = emalloc((nt + 1) * sizeof dstart[0]);
 	dn = emalloc(nt * sizeof dn[0]);
 	memset(dn, 0, nt * sizeof dn[0]);
+	/* ssa() runs again after other passes used visit (ssa_again) */
+	for (t=0; t<nt; t++)
+		fn->tmp[t].visit = 0;
 	for (b=fn->start; b; b=b->link) {
 		b->visit = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
@@ -287,8 +311,9 @@ phiins(Fn *fn)
 
 	for (t=Tmp0; t<nt; t++) {
 		fn->tmp[t].visit = 0;
-		if (fn->tmp[t].phi != 0)
+		if (ssa_again ? !fn->tmp[t].unssa : fn->tmp[t].phi != 0)
 			continue;
+		fn->tmp[t].unssa = 0;
 		if (fn->tmp[t].ndef == 1) {
 			ok = 1;
 			defb = fn->tmp[t].bid;
@@ -438,8 +463,9 @@ getstk(int t, Blk *b, Name **stk)
 	}
 	stk[t] = n;
 	if (!n) {
-		/* uh, oh, warn */
-		return UNDEF;
+		/* uh, oh, warn. A piece of a slot (ssa_again) nobody wrote: the
+		 * padding of an aggregate, best as a zero that folds away */
+		return ssa_again ? CON_Z : UNDEF;
 	} else
 		return n->r;
 }
@@ -510,7 +536,12 @@ ssa(Fn *fn)
 		}
 	}
 	fillfron(fn);
-	filllive(fn);
+	/* again: only what is no longer in ssa form (unssa), as LLVM's
+	 * PromoteMemToReg does for the slots it promotes */
+	if (ssa_again)
+		livesome(fn);
+	else
+		filllive(fn);
 	phiins(fn);
 	renblk(fn->start, stk, fn);
 	while (nt--)

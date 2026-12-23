@@ -1,0 +1,49 @@
+// arm64 (emit.c logshift, -O2): a shift feeding one add or sub is the
+// shifted operand of it; sub takes it on the right only. The other targets
+// run the two instructions. Exit 0, else which one was wrong.
+func i64 @f(i64 %a, i64 %b) {
+@entry:
+    %s1 = shr i64 %b, 3
+    %r1 = add i64 %a, %s1
+    %c1 = cne i64 %r1, 2305843009213693955
+    jnz %c1, @bad1, @t2
+@t2:
+    %s2 = sar i64 %b, 3
+    %r2 = sub i64 %a, %s2
+    %c2 = cne i64 %r2, 9
+    jnz %c2, @bad2, @t3
+@t3:
+    %s3 = sar i64 %b, 1
+    %r3 = sub i64 %s3, %a
+    %c3 = cne i64 %r3, -18
+    jnz %c3, @bad3, @t4
+@t4:
+    %s4 = shl i64 %b, 5
+    %r4 = sub i64 %a, %s4
+    %c4 = cne i64 %r4, 774
+    jnz %c4, @bad4, @good
+@good:
+    ret i64 0
+@bad1:
+    ret i64 1
+@bad2:
+    ret i64 2
+@bad3:
+    ret i64 3
+@bad4:
+    ret i64 4
+}
+
+data @in = { i64 6, i64 -24 }
+
+pub func i64 @main() {
+@entry:
+    // from memory, so that nothing folds
+    %pa = addr @in
+    %q = offset ptr(i8) %pa, i64 8
+    %pb = bitcast ptr(i8) %q to ptr(i64)
+    %a = load i64, ptr(i64) %pa
+    %b = load i64, ptr(i64) %pb
+    %r = call i64 @f(i64 %a, i64 %b)
+    ret i64 %r
+}

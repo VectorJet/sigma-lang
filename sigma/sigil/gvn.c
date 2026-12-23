@@ -27,11 +27,22 @@ ihash(Ins *i)
 	return h;
 }
 
+/* a 32-byte SIMD register: it and a 16-byte one are both Kd, only the type
+ * tells them apart (as the emitters do) */
+static int
+isvec32(SigilType *t)
+{
+	t = sigil_unalias(t);
+	return t && (t->kind == STY_VEC || t->kind == STY_MASK) && t->size == 32;
+}
+
 static int
 ieq(Ins *ia, Ins *ib)
 {
 	if (ia->op == ib->op)
 	if (ia->cls == ib->cls)
+	if (!isqop(ia->op) || (isvec32(ia->sigil_ty) == isvec32(ib->sigil_ty)
+	    && isvec32(ia->sigil_arg_ty[0]) == isvec32(ib->sigil_arg_ty[0])))
 	if ((!sigil_type_is_address(ia->sigil_ty)
 	    && !sigil_type_is_address(ib->sigil_ty))
 	    || (ia->sigil_ty && ib->sigil_ty
@@ -259,6 +270,65 @@ assoccon(Fn *fn, Blk *b, Ins *i1)
 	adduse(&fn->tmp[i1->arg[0].val], UIns, b, i1);
 }
 
+/* the single a double operand was widened from, or R */
+static Ref
+unwiden(Fn *fn, Ref r)
+{
+	Con c, *k;
+	Ins *i;
+
+	if (rtype(r) == RCon) {
+		k = &fn->con[r.val];
+		if (k->type != CBits || (double)(float)k->bits.d != k->bits.d)
+			return R;
+		memset(&c, 0, sizeof c);
+		c.type = CBits;
+		c.bits.s = k->bits.d;
+		c.flt = 1;
+		return newcon(&c, fn);
+	}
+	if (rtype(r) != RTmp || !(i = fn->tmp[r.val].def) || i->op != Oexts)
+		return R;
+	return i->arg[0];
+}
+
+/* (f32)((f64)x op (f64)y) is x op y: a double has more than twice a
+ * single's bits and two, so rounding twice is rounding once (Figueroa,
+ * "When is double rounding innocuous?"); the same for a square root */
+static void
+narrowf(Fn *fn, Blk *b, Ins *i)
+{
+	Ins *d;
+	Ref r0, r1;
+
+	if (i->op != Otruncd || rtype(i->arg[0]) != RTmp
+	|| !(d = fn->tmp[i->arg[0].val].def) || d->cls != Kd || skip("narrowf"))
+		return;
+	switch (d->op) {
+	case Osqrt:
+		if (T.ptrsz == 4)
+			return;
+		break;
+	case Oadd: case Osub: case Omul: case Odiv:
+		break;
+	default:
+		return;
+	}
+	r0 = unwiden(fn, d->arg[0]);
+	r1 = d->op == Osqrt ? R : unwiden(fn, d->arg[1]);
+	if (req(r0, R) || (d->op != Osqrt && req(r1, R)))
+		return;
+	i->op = d->op;
+	i->arg[0] = r0;
+	i->arg[1] = r1;
+	i->sigil_arg_ty[0] = NULL;
+	i->sigil_arg_ty[1] = NULL;
+	if (rtype(r0) == RTmp)
+		adduse(&fn->tmp[r0.val], UIns, b, i);
+	if (rtype(r1) == RTmp)
+		adduse(&fn->tmp[r1.val], UIns, b, i);
+}
+
 static void
 killins(Fn *fn, Ins *i, Ref r)
 {
@@ -282,6 +352,7 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 	assert(i->op != Osel0);
 	assert(!req(i->to, R));
 	assoccon(fn, b, i);
+	narrowf(fn, b, i);
 
 	r = copyref(fn, b, i);
 	if (!req(r, R)) {

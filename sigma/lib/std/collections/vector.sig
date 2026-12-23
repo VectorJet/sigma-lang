@@ -20,6 +20,11 @@ use[std::alloc::allocator];
 use[addr_of from std::core::memory];
 use[ptr_at from std::core::memory];
 
+// i is no index of n elements: a negative one is huge as a u64
+private isolated func outside[i: i64, n: i64] return[bool] {
+    return i as u64 >= n as u64;
+}
+
 store vector[T] {
     mut alloc: allocator::allocator;
     mut data:  i64;
@@ -57,10 +62,17 @@ store vector[T] {
     op push[self: vector[T], v: T] return[i64!errors::CoreError] {
         @unsafe {
             self.reserve[self.len + 1]?;
-            bytes::copy[self.data + self.len * (sizeof(T) as i64), addr_of[addr[v]], sizeof(T) as i64];
-            set self.len += 1;
-            return Ok[self.len - 1];
+            bytes::copy[self.slot[self.len], addr_of[addr[v]], sizeof(T) as i64];
+            set self.len = self.len +% 1;
+            return Ok[self.len -% 1];
         };
+    }
+
+    // the address of element i. The block holds cap elements, so the address
+    // of one in it cannot wrap.
+    // unsafe: i must be in 0 ..= cap
+    private @unsafe op slot[self: vector[T], i: i64] return[i64] {
+        return self.data +% i *% (sizeof(T) as i64);
     }
 
     op count[self: vector[T]] return[i64] {
@@ -73,29 +85,29 @@ store vector[T] {
 
     op get[self: vector[T], i: i64] return[T] {
         @unsafe {
-            if[i < 0 || i >= self.len] {
+            if[outside[i, self.len]] {
                 panic["vector index out of bounds"];
             };
-            return deref[ptr_at[T][self.data + i * (sizeof(T) as i64)]];
+            return deref[ptr_at[T][self.slot[i]]];
         };
     }
 
     op put[self: vector[T], i: i64, v: T] {
         @unsafe {
-            if[i < 0 || i >= self.len] {
+            if[outside[i, self.len]] {
                 panic["vector index out of bounds"];
             };
-            bytes::copy[self.data + i * (sizeof(T) as i64), addr_of[addr[v]], sizeof(T) as i64];
+            bytes::copy[self.slot[i], addr_of[addr[v]], sizeof(T) as i64];
         };
     }
 
     // the address of element i (valid until the vector grows)
     // unsafe: returns or consumes a raw address/handle into the object's storage
     internal @unsafe op at[self: vector[T], i: i64] return[i64] {
-        if[i < 0 || i >= self.len] {
+        if[outside[i, self.len]] {
             panic["vector index out of bounds"];
         };
-        return self.data + i * (sizeof(T) as i64);
+        return self.slot[i];
     }
 
     op last[self: vector[T]] return[T] {
@@ -103,7 +115,7 @@ store vector[T] {
             if[self.len == 0] {
                 panic["vector.last of an empty vector"];
             };
-            return deref[ptr_at[T][self.data + (self.len - 1) * (sizeof(T) as i64)]];
+            return deref[ptr_at[T][self.slot[self.len -% 1]]];
         };
     }
 
@@ -114,7 +126,7 @@ store vector[T] {
                 panic["vector.pop of an empty vector"];
             };
             set self.len -= 1;
-            return deref[ptr_at[T][self.data + self.len * (sizeof(T) as i64)]];
+            return deref[ptr_at[T][self.slot[self.len]]];
         };
     }
 
@@ -136,7 +148,7 @@ store vector[T] {
     // remove element i, keeping the order
     op remove_at[self: vector[T], i: i64] return[T] {
         @unsafe {
-            if[i < 0 || i >= self.len] {
+            if[outside[i, self.len]] {
                 panic["vector index out of bounds"];
             };
             expr esz = sizeof(T) as i64;
@@ -150,7 +162,7 @@ store vector[T] {
     // remove element i by moving the last one into its place (O(1), reorders)
     op swap_remove[self: vector[T], i: i64] return[T] {
         @unsafe {
-            if[i < 0 || i >= self.len] {
+            if[outside[i, self.len]] {
                 panic["vector index out of bounds"];
             };
             expr esz = sizeof(T) as i64;

@@ -6,6 +6,8 @@ use[std::fmt::error];
 use[std::fmt::spec];
 use[utf8_len, utf8_prefix_bytes from std::fmt::view];
 use[std::io::writer];
+use[std::core::bytes];
+use[std::core::memory];
 
 // Emit a Unicode fill scalar `count` times. Width is measured in scalars;
 // each scalar may occupy one to four UTF-8 bytes.
@@ -51,6 +53,9 @@ private func padding[w: writer::writer, options: spec::FormatSpec, count: i64] r
 
 private func write_raw_field[w: writer::writer, options: spec::FormatSpec, text: str] return[i64!error::FormatError] {
     if[options.align[] == 4] { return Err[error::FormatError.InvalidSpecifier]; };
+    if[options.width[] <= 0 && options.precision[] < 0] {
+        return error::map_core[w.write_str[text]];
+    };
     expr full_chars = utf8_len[text];
     mut used_bytes  = text.len as i64;
     mut used_chars  = full_chars;
@@ -110,8 +115,8 @@ private func escape_width[text: str, bytes: i64, quote: u8] return[i64] {
 
 private func write_escape[w: writer::writer, c: u8, quote: u8] return[i64!error::FormatError] {
     if[c == quote] {
-        error::map_core[w.write_byte[92]]?;
-        return error::map_core[w.write_byte[quote]];
+        expr slash = error::map_core[w.write_byte[92]]?;
+        return Ok[slash + error::map_core[w.write_byte[quote]]?];
     };
     if[c == 92] { return error::map_core[w.write_str["\\\\"]]; };
     if[c == 10] { return error::map_core[w.write_str["\\n"]]; };
@@ -139,18 +144,20 @@ private func write_quoted[
 ] return[i64!error::FormatError] {
     if[options.align[] == 4] { return Err[error::FormatError.InvalidSpecifier]; };
     mut used_bytes = text.len as i64;
-    expr chars     = utf8_len[text];
     if[options.precision[] >= 0] {
+        expr chars = utf8_len[text];
         if[options.byte_precision[]] {
             if[options.precision[] < used_bytes] { set used_bytes = options.precision[]; };
         } elif[options.precision[] < chars] {
             set used_bytes = utf8_prefix_bytes[text, options.precision[]];
         };
     };
-    expr content_width = escape_width[text, used_bytes, quote];
-    expr width         = options.width[];
-    mut pad: i64       = 0;
-    if[width > content_width] { set pad = width - content_width; };
+    expr width   = options.width[];
+    mut pad: i64 = 0;
+    if[width > 0] {
+        expr content_width = escape_width[text, used_bytes, quote];
+        if[width > content_width] { set pad = width - content_width; };
+    };
     mut left: i64  = 0;
     mut right: i64 = 0;
     if[options.align[] == 2] {
@@ -164,12 +171,30 @@ private func write_quoted[
 
     mut total: i64 = 0;
     set total += padding[w, options, left]?;
-    set total += error::map_core[w.write_byte[quote]]?;
     mut i: i64   = 0;
     mut run: i64 = 0;
+    @unsafe {
+        // a memory sink takes the quote and all up to the first escape as it
+        // is; most strings have none
+        expr place = w.room[used_bytes +% 2];
+        if[place != 0] {
+            memory::store_u8[place, quote];
+            set i   = bytes::copy_until_escaped[place +% 1, bitcast[text.data, i64], used_bytes, quote];
+            set run = i;
+            if[i == used_bytes] {
+                memory::store_u8[place +% 1 +% i, quote];
+                w.took[i +% 2];
+                return Ok[total + i + 2 + padding[w, options, right]?];
+            };
+            w.took[i +% 1];
+            set total += i + 1;
+        } else {
+            set total += error::map_core[w.write_byte[quote]]?;
+        };
+    };
     limit[i < used_bytes][i += 1] {
         expr c = text[i] as u8;
-        if[c == quote || c == 92 || c == 10 || c == 13 || c == 9 || c == 0 || c < 32 || c == 127] {
+        if[c < 32 || c == quote || c == 92 || c == 127] {
             if[i > run] {
                 set total += error::map_core[w.write_str[text[run until i]]]?;
             };

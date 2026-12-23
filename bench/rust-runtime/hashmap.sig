@@ -1,7 +1,7 @@
 /*
  * rustc-perf runtime-benchmarks/hashmap: insert / remove / find / find
  * misses / iterate over 1M i64 -> i64 entries. Rust uses hashbrown with
- * FxHash; this uses std::collections::hashmap (linear probing, splitmix64).
+ * FxHash; this uses std::collections::hashmap (a SwissTable, multiplicative hash).
  * CAP mirrors hashbrown's capacity() for a 1M map (2^21 buckets * 7/8),
  * which the Rust loops run over.
  */
@@ -19,6 +19,7 @@ const WARM: i64  = 1;
 
 func map_1m[a: allocator::allocator] return[hashmap[i64, i64]] {
     mut m = hashmap_i64[i64][a];
+    m.reserve[COUNT]; // Rust: with_capacity
     over[i = 0 until CAP] {
         m.put[i, i];
     };
@@ -84,10 +85,9 @@ func main[] {
     over[it = 0 until RUNS] {
         mut s: i64 = 0;
         expr t0    = time::nanos[];
-        mut j      = big.next_slot[0];
-        limit[j >= 0] {
-            set s = s +% big.value_at[j];
-            set j = big.next_slot[j + 1];
+        mut e      = big.iter[];
+        limit[e.next[]] {
+            set s = s +% e.value[];
         };
         expr ns = time::nanos[] - t0;
         report["hashmap_iterate_1m", it, ns, s];

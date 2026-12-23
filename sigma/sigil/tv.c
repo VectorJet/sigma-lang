@@ -218,6 +218,18 @@ npars(Fn *fn)
 	return n;
 }
 
+/* does what the original does depend on where its slots are (the difference
+ * of a slot's address and a pointer a call returned)? A pass moves slots,
+ * so such a run says nothing */
+static int
+bylayout(Fn *fn, uint64_t *in, Out *o0, uint maxstep, int zcalls)
+{
+	Out o;
+
+	tv_run(fn, in, &o, 0, maxstep, zcalls, 4080);
+	return o.none || o.h != o0->h || o.nev != o0->nev;
+}
+
 static int
 check(Fn *before, Fn *after, char **why, int *runbad)
 {
@@ -233,7 +245,7 @@ check(Fn *before, Fn *after, char **why, int *runbad)
 	maxstep = nrun == 2 ? NStep * 8 : NStep;
 	for (r = 0; r < nrun; r++) {
 		tv_inputs(before, r, in);
-		tv_run(before, in, &o0, 0, maxstep, r & 1);
+		tv_run(before, in, &o0, 0, maxstep, r & 1, 0);
 		/* a long function: a few runs only */
 		if (o0.steps > 10000 && nrun > r + 4)
 			nrun = r + 4;
@@ -242,7 +254,7 @@ check(Fn *before, Fn *after, char **why, int *runbad)
 				*why = o0.why;
 			continue;
 		}
-		tv_run(after, in, &o1, &o0, maxstep, r & 1);
+		tv_run(after, in, &o1, &o0, maxstep, r & 1, 0);
 		if (o1.none) {
 			*why = o1.why;
 			if (!o1.fault)  /* the evaluator's own limit */
@@ -251,6 +263,10 @@ check(Fn *before, Fn *after, char **why, int *runbad)
 			return VBad;
 		}
 		if (o0.h != o1.h || o0.nev != o1.nev || o1.trap) {
+			if (bylayout(before, in, &o0, maxstep, r & 1)) {
+				*why = "depends on where the slots are";
+				continue;
+			}
 			*why = o1.trap ? "traps" : "trace differs";
 			*runbad = r;
 			return VBad;

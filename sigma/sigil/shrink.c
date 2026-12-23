@@ -5,15 +5,21 @@
  * the nearest common dominator S of the blocks that need it, when S is
  * in no loop, rather than on entry, so an early return skips it. Every
  * return S dominates has the epilogue; one it does not must be
- * unreachable from S, and returns bare. NULL: the frame goes on entry. */
+ * unreachable from S, and returns bare. A block whose one call is a tail
+ * call (tail says so, for a target that has them) needs none of it: it
+ * branches away as an early return would. NULL: the frame goes on entry. */
 static int
-needsframe(Fn *fn, Blk *b, int *rclob)
+needsframe(Fn *fn, Blk *b, int *rclob, int (*tail)(Blk *, void *), void *arg)
 {
 	Ins *i;
 	int *r, k;
 	Ref a;
 
 	for (i=b->ins; i<&b->ins[b->nins]; i++) {
+		if (i->op == Ocall && tail && tail(b, arg)) {
+			tail = 0; /* the one call, a branch once the frame is down */
+			continue;
+		}
 		if (i->op == Ocall || i->op == Osyscall || i->op == Oaddr
 		|| i->op == Osalloc)
 			return 1;
@@ -46,7 +52,7 @@ needsframe(Fn *fn, Blk *b, int *rclob)
 }
 
 Blk *
-shrinkwrap(Fn *fn, int *rclob)
+shrinkwrap(Fn *fn, int *rclob, int (*tail)(Blk *, void *), void *arg)
 {
 	Blk *b, *s, *a, *c, **stack;
 	uchar *seen;
@@ -81,7 +87,7 @@ shrinkwrap(Fn *fn, int *rclob)
 	filldom(fn);
 	s = NULL;
 	for (b=fn->start; b; b=b->link) {
-		if (!needsframe(fn, b, rclob))
+		if (!needsframe(fn, b, rclob, tail, arg))
 			continue;
 		if (!s) {
 			s = b;

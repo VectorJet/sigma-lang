@@ -209,16 +209,22 @@ func scale2[x: f64, k: i64] return[f64] {
 
 // sqrt: the hardware instruction (correctly rounded, NaN for x < 0) where
 // the target has one; arm32 (the GBA, no FPU) keeps Newton's method
-isolated func sqrt[x: f64] return[f64] = @asm x86_64 {
-    sqrtsd xmm0, xmm0
+isolated func sqrt[x: f64] return[f64] = @sigil x86_64 {
+    %x = arg x
+    %r = sqrt f64 %x
+    ret f64 %r
 };
 
-isolated func sqrt[x: f64] return[f64] = @asm aarch64 {
-    fsqrt d0, d0
+isolated func sqrt[x: f64] return[f64] = @sigil aarch64 {
+    %x = arg x
+    %r = sqrt f64 %x
+    ret f64 %r
 };
 
-isolated func sqrt[x: f64] return[f64] = @asm riscv64 {
-    fsqrt.d fa0, fa0
+isolated func sqrt[x: f64] return[f64] = @sigil riscv64 {
+    %x = arg x
+    %r = sqrt f64 %x
+    ret f64 %r
 };
 
 isolated func sqrt[x: f64] return[f64] {

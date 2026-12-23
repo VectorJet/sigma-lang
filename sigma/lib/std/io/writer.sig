@@ -6,8 +6,8 @@
  *   write_fn[impl, buf, len] -> bytes written (may be short), or -errno
  *
  * Addresses are i64, as everywhere in libsig. Errors are core::CoreError.
- * Sinks provided here: a file descriptor (built on io::write), a fixed
- * memory buffer, and a discarding sink. buffered.sig layers a buffer over
+ * Sinks provided here: a file descriptor (built on io::write), a growing
+ * text builder, a fixed memory buffer, and a discarding sink. buffered.sig layers a buffer over
  * any writer.
  */
 
@@ -16,6 +16,7 @@ mode[functional];
 use[std::io::fd];
 use[std::core::errors];
 use[std::core::bytes];
+use[std::collections::text];
 
 store writer {
     mut impl:     i64;
@@ -28,6 +29,39 @@ store writer {
 
     // all len bytes, looping over short writes
     op write_all[self: writer, buf: i64, len: i64] return[i64!errors::CoreError] {
+        // formatting writes many small pieces, mostly to memory: a text
+        // builder with room for this one takes it with no call through the
+        // pointer (Zig's Writer shows its buffer for the same reason)
+        @unsafe {
+            if[bitcast[self.write_fn, i64] == bitcast[text_write, i64]] {
+                expr b = bitcast[self.impl, ptr[text::builder]];
+                if[b.append_fits[buf, len]] {
+                    return Ok[len];
+                };
+            };
+        };
+        return self.write_loop[buf, len];
+    }
+
+    // Where the next n bytes go when the sink is memory with room for them,
+    // else 0: digits are made there, not made elsewhere and copied. took
+    // says how many were written.
+    // unsafe: the address is good until the next write
+    internal @unsafe op room[self: writer, n: i64] return[i64] {
+        if[bitcast[self.write_fn, i64] != bitcast[text_write, i64]] {
+            return 0;
+        };
+        expr b = bitcast[self.impl, ptr[text::builder]];
+        return b.room[n];
+    }
+
+    // unsafe: only after room gave an address, with n bytes written there
+    internal @unsafe op took[self: writer, n: i64] {
+        expr b = bitcast[self.impl, ptr[text::builder]];
+        b.took[n];
+    }
+
+    private op write_loop[self: writer, buf: i64, len: i64] return[i64!errors::CoreError] {
         mut done: i64 = 0;
         limit[done < len] {
             expr n = self.write_some[buf + done, len - done]?;
@@ -92,6 +126,25 @@ func stdout[] return[writer] {
 
 func stderr[] return[writer] {
     return fd_writer[2];
+}
+
+// ---- a text builder ---------------------------------------------------------------------------------
+
+private @unsafe func text_write[impl: i64, buf: i64, len: i64] return[i64] {
+    expr b = bitcast[impl, ptr[text::builder]];
+    match b.append[view[bitcast[buf, ptr[u8]], len] as str] {
+        Ok[_] => { return len; },
+        Err[e] => { return 0 - errors::ENOMEM; },
+    };
+}
+
+// Appends to the builder b, which must stay where it is while the writer is
+// in use (the writer's context is its address). A failed allocation is an
+// OutOfMemory error.
+func text_writer[b: noescape ptr[text::builder]] return[writer] {
+    @unsafe {
+        return writer_new[bitcast[b, i64], text_write];
+    };
 }
 
 // ---- a fixed memory buffer ---------------------------------------------------------------------------

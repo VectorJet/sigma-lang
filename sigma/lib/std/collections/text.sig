@@ -49,6 +49,34 @@ store builder {
         };
     }
 
+    // append the n bytes at address at when they fit as it is; false, and
+    // nothing done, when they do not
+    // unsafe: integer address parameter 'at' has no typed provenance
+    internal @unsafe op append_fits[self: builder, at: i64, n: i64] return[bool] {
+        expr len = self.len;
+        if[n > self.cap -% len] {
+            return false;
+        };
+        set self.len = len +% n;
+        bytes::copy[self.data +% len, at, n];
+        return true;
+    }
+
+    // where the next n bytes go, for a caller that makes them in place and
+    // then says how many with took; 0 when they do not fit as it is
+    // unsafe: the address is good until the next append or release
+    internal @unsafe op room[self: builder, n: i64] return[i64] {
+        if[n > self.cap -% self.len] {
+            return 0;
+        };
+        return self.data +% self.len;
+    }
+
+    // unsafe: the n bytes at the address room gave must be written
+    internal @unsafe op took[self: builder, n: i64] {
+        set self.len = self.len +% n;
+    }
+
     // the text so far (the builder keeps owning it)
     // unsafe: returns or consumes a raw address/handle into the object's storage
     internal @unsafe op text[self: builder] return[str] {

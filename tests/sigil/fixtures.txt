@@ -69,3 +69,7 @@ test_carry_imm:42
 test_borrow_alias:42
 test_shift_zf:42
 test_dyn_alloca:42
+test_slot_inner_load:0
+test_shift_addsub:0
+test_bitfield_store:0
+test_spill_sink:0

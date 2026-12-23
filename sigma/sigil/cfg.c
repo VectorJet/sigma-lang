@@ -593,6 +593,7 @@ threadedge(Blk *from, Blk **pe)
 			p->blk[n] = from;
 	}
 	*pe = to;
+	via->npred = 0;  /* dead: threadcfg must not thread its own edge */
 	return 1;
 }
 
@@ -609,6 +610,11 @@ threadcfg(Fn *fn)
 	do {
 		ch = 0;
 		for (b=fn->start; b; b=b->link) {
+		/* bypassed in this round: the block after it has the live
+		 * edge as its predecessor, but not in pred[] yet, and moving
+		 * its phi entry to this dead block would lose the value */
+		if (b != fn->start && !b->npred)
+			continue;
 		switch (b->jmp.type) {
 		case Jjmp:
 			if (threadedge(b, &b->s1))

@@ -1,0 +1,130 @@
+// A value spilled around a call that one arm of a loop makes (spill.c
+// sinkstores, -O2): the store belongs to that arm, on every turn that takes
+// it, with the value of that turn. More values than callee-saved registers
+// change on each turn, and the arm reads them before the call (slow calls
+// itself, so it stays a call). Exit 0 when the sums are right.
+func i64 @slow(i64 %x) {
+@entry:
+    %pc = addr @count
+    %c = load i64, ptr(i64) %pc
+    %d = add i64 %c, %x
+    store i64 %d, ptr(i64) %pc
+    %z = ceq i64 %d, 1
+    jnz %z, @again, @out
+@again:
+    %y = call i64 @slow(i64 0)
+    ret i64 %y
+@out:
+    ret i64 %x
+}
+
+func i64 @f(i64 %n) {
+@entry:
+    jmp @head
+@head:
+    %i = phi i64 @entry 0, @next %i1
+    %v0 = phi i64 @entry 0, @next %w0
+    %v1 = phi i64 @entry 1, @next %w1
+    %v2 = phi i64 @entry 2, @next %w2
+    %v3 = phi i64 @entry 3, @next %w3
+    %v4 = phi i64 @entry 4, @next %w4
+    %v5 = phi i64 @entry 5, @next %w5
+    %v6 = phi i64 @entry 6, @next %w6
+    %v7 = phi i64 @entry 7, @next %w7
+    %v8 = phi i64 @entry 8, @next %w8
+    %v9 = phi i64 @entry 9, @next %w9
+    %v10 = phi i64 @entry 10, @next %w10
+    %v11 = phi i64 @entry 11, @next %w11
+    %v12 = phi i64 @entry 12, @next %w12
+    %v13 = phi i64 @entry 13, @next %w13
+    %c = cslt i64 %i, %n
+    jnz %c, @body, @done
+@body:
+    %m = and i64 %i, 7
+    %z = cne i64 %m, 5
+    jnz %z, @next, @rare
+@rare:
+    %q0 = xor i64 %i, %v0
+    %q1 = xor i64 %q0, %v1
+    %q2 = xor i64 %q1, %v2
+    %q3 = xor i64 %q2, %v3
+    %q4 = xor i64 %q3, %v4
+    %q5 = xor i64 %q4, %v5
+    %q6 = xor i64 %q5, %v6
+    %q7 = xor i64 %q6, %v7
+    %q8 = xor i64 %q7, %v8
+    %q9 = xor i64 %q8, %v9
+    %q10 = xor i64 %q9, %v10
+    %q11 = xor i64 %q10, %v11
+    %q12 = xor i64 %q11, %v12
+    %q13 = xor i64 %q12, %v13
+    %r = call i64 @slow(i64 %q13)
+    jmp @next
+@next:
+    %a = phi i64 @body 1, @rare %r
+    %x0 = xor i64 %v1, %a
+    %w0 = add i64 %x0, %v0
+    %x1 = xor i64 %v2, %a
+    %w1 = add i64 %x1, %v1
+    %x2 = xor i64 %v3, %a
+    %w2 = add i64 %x2, %v2
+    %x3 = xor i64 %v4, %a
+    %w3 = add i64 %x3, %v3
+    %x4 = xor i64 %v5, %a
+    %w4 = add i64 %x4, %v4
+    %x5 = xor i64 %v6, %a
+    %w5 = add i64 %x5, %v5
+    %x6 = xor i64 %v7, %a
+    %w6 = add i64 %x6, %v6
+    %x7 = xor i64 %v8, %a
+    %w7 = add i64 %x7, %v7
+    %x8 = xor i64 %v9, %a
+    %w8 = add i64 %x8, %v8
+    %x9 = xor i64 %v10, %a
+    %w9 = add i64 %x9, %v9
+    %x10 = xor i64 %v11, %a
+    %w10 = add i64 %x10, %v10
+    %x11 = xor i64 %v12, %a
+    %w11 = add i64 %x11, %v11
+    %x12 = xor i64 %v13, %a
+    %w12 = add i64 %x12, %v12
+    %x13 = xor i64 %v0, %a
+    %w13 = add i64 %x13, %v13
+    %i1 = add i64 %i, 1
+    jmp @head
+@done:
+    %s1 = add i64 %v0, %v1
+    %s2 = add i64 %s1, %v2
+    %s3 = add i64 %s2, %v3
+    %s4 = add i64 %s3, %v4
+    %s5 = add i64 %s4, %v5
+    %s6 = add i64 %s5, %v6
+    %s7 = add i64 %s6, %v7
+    %s8 = add i64 %s7, %v8
+    %s9 = add i64 %s8, %v9
+    %s10 = add i64 %s9, %v10
+    %s11 = add i64 %s10, %v11
+    %s12 = add i64 %s11, %v12
+    %s13 = add i64 %s12, %v13
+    ret i64 %s13
+}
+
+data @count = { i64 0 }
+
+pub func i64 @main() {
+@entry:
+    %r = call i64 @f(i64 100)
+    %c1 = cne i64 %r, -186416776250661874
+    jnz %c1, @bad1, @t2
+@t2:
+    %pc = addr @count
+    %c = load i64, ptr(i64) %pc
+    %c2 = cne i64 %c, 1640781452518999056
+    jnz %c2, @bad2, @good
+@good:
+    ret i64 0
+@bad1:
+    ret i64 1
+@bad2:
+    ret i64 2
+}

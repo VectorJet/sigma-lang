@@ -657,11 +657,180 @@ func(Sink *sink, Fn *fn)
 	sigil_curfn_line = 0;
 }
 
+static int
+nslot(Fn *fn)
+{
+	Ins *i;
+	int n;
+
+	n = 0;
+	for (i=fn->start->ins; i<&fn->start->ins[fn->start->nins]; i++)
+		n += isalloc(i->op);
+	return n;
+}
+
+/* The bodies inlined brought their slots (a V3 result, a T!E, an any):
+ * split and promote those too, now that caller and callee see each other's */
+static void
+splitagain(Fn *fn)
+{
+	Fn *tv;
+	int r, n, nt, any;
+
+	any = 0;
+	tv = tv_begin(fn);
+	for (r = 0; r < 2 && (n = nslot(fn)); r++) {
+		nt = fn->ntmp;
+		addrcopy(fn);
+		filluse(fn);
+		if (sroa(fn))
+			filluse(fn);
+		promote(fn);
+		filluse(fn);
+		if (nslot(fn) == n && fn->ntmp == nt)
+			break; /* no slot split or gone: still in ssa form */
+		any = 1;
+	}
+	if (any) {
+		ssa_again = 1;
+		ssa(fn);
+		ssa_again = 0;
+		filluse(fn);
+	}
+	tv_end("sroa3", fn, tv);
+	ssacheck(fn);
+	if (!skip("jthread")) {
+		tv = tv_begin(fn);
+		jthread(fn);
+		tv_end("jthread", fn, tv);
+		ssacheck(fn);
+	}
+}
+
+static int
+isfpr(Ref r)
+{
+	return isreg(r) && (int)r.val >= T.fpr0 && (int)r.val < T.fpr0 + T.nfpr;
+}
+
+/* does the integer store i store a float? The ABI lowering writes an
+ * aggregate's FP registers so: the emitters look at the register alone */
+static int
+fpstore(Fn *fn, Ins *i)
+{
+	if (i->op != Ostorew && i->op != Ostorel)
+		return 0;
+	return isreg(i->arg[0]) ? isfpr(i->arg[0])
+		: rtype(i->arg[0]) == RTmp && KBASE(fn->tmp[i->arg[0].val].cls) == 1;
+}
+
+/* a load into a machine register, or a store of one, through a temporary:
+ * split and promoted, the access may become any instruction, and only a
+ * copy may name a register here */
+static void
+regmoves(Fn *fn)
+{
+	Blk *b;
+	Ins *ins, *i;
+	Ref r;
+	uint n, nins;
+
+	/* the lowering made its temporaries before it knew their class */
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (rtype(i->to) == RTmp && !isreg(i->to))
+				fn->tmp[i->to.val].cls = i->cls;
+	for (b=fn->start; b; b=b->link) {
+		for (n=0; n<b->nins; n++) {
+			i = &b->ins[n];
+			if ((isload(i->op) && isreg(i->to))
+			|| (isstore(i->op) && (isreg(i->arg[0]) || fpstore(fn, i))))
+				break;
+		}
+		if (n == b->nins)
+			continue;
+		ins = vnew(0, sizeof(Ins), PFn);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			Ins a = *i, c;
+
+			memset(&c, 0, sizeof c);
+			c.op = Ocopy;
+			if (isload(i->op) && isreg(i->to)) {
+				if (i->op == Oload && isfpr(i->to))
+					a.cls |= Ks;  /* Kw, Kl: the same width */
+				r = newtmp("abr", a.cls, fn);
+				c.cls = a.cls;
+				c.to = i->to;
+				c.arg[0] = r;
+				a.to = r;
+				addins(&ins, &nins, &a);
+				addins(&ins, &nins, &c);
+				continue;
+			}
+			if (isstore(i->op) && isreg(i->arg[0])) {
+				c.cls = optab[i->op].argcls[0][0];
+				if (fpstore(fn, i))
+					c.cls |= Ks;
+				r = newtmp("abr", c.cls, fn);
+				c.to = r;
+				c.arg[0] = i->arg[0];
+				a.arg[0] = r;
+				addins(&ins, &nins, &c);
+			}
+			/* the passes below take the slot apart as an integer */
+			if (isstore(i->op) && fpstore(fn, i)) {
+				c.op = Ocast;
+				c.cls = optab[i->op].argcls[0][0];
+				c.to = newtmp("abr", c.cls, fn);
+				c.arg[0] = a.arg[0];
+				a.arg[0] = c.to;
+				addins(&ins, &nins, &c);
+			}
+			addins(&ins, &nins, &a);
+		}
+		b->ins = ins;
+		b->nins = nins;
+	}
+}
+
+/* The ABI lowering moves a small aggregate between its slot and the
+ * registers it is passed or returned in, a word at a time, so a T!E built
+ * for a ret or taken from a call is stored and loaded straight back. Those
+ * slots have no other use left: split and promote them once more. */
+static void
+abiregs(Fn *fn)
+{
+	int n;
+
+	n = nslot(fn);
+	if (!n)
+		return;
+	regmoves(fn);
+	fillcfg(fn);
+	filluse(fn);
+	addrcopy(fn);
+	filluse(fn);
+	sroa_abi = 1;
+	sroa(fn);
+	sroa_abi = 0;
+	filluse(fn);
+	promote(fn);
+	filluse(fn);
+	if (nslot(fn) == n)
+		return;
+	ssa_again = 1;
+	ssa(fn);
+	ssa_again = 0;
+	latetidy(fn);
+}
+
 static void
 func_body(Sink *sink, Fn *fn)
 {
 	Driver *dr = (Driver *)sink;
 	uint n;
+	int vol;
 
 	/* Zork reports from the passes below name this function (Z10) */
 	sigil_curfn = fn->name;
@@ -709,20 +878,20 @@ func_body(Sink *sink, Fn *fn)
 	if (optlevel >= 1 && !skip("sroa")) {
 		Fn *tv = tv_begin(fn);
 		filluse(fn);
-		sroa(fn);
-		filluse(fn);
+		if (sroa(fn))
+			filluse(fn);
 		tv_end_nossa("sroa", fn, tv);
 	}
 	promote(fn);
 	/* a pointer to a local, held in a local (an inlined helper's
 	 * parameter, &r), is promoted only now: its slot can split this time */
-	if (optlevel >= 1 && !skip("sroa")) {
+	if (optlevel >= 1 && !skip("sroa") && nslot(fn)) {
 		Fn *tv = tv_begin(fn);
 		filluse(fn);
 		addrcopy(fn);
 		filluse(fn);
-		sroa(fn);
-		filluse(fn);
+		if (sroa(fn))
+			filluse(fn);
 		promote(fn);
 		tv_end_nossa("sroa2", fn, tv);
 	}
@@ -743,9 +912,19 @@ func_body(Sink *sink, Fn *fn)
 	}
 	if (optlevel >= 1 && !skip("inline")) {
 		Fn *tv = tv_begin(fn);
-		inl_apply(fn);
+		int mem = inl_apply(fn);
 		tv_end_inline(fn, tv);
 		ssacheck(fn);
+		if (mem && !skip("inlsroa"))
+			splitagain(fn);
+		else if (optlevel >= 2 && !skip("jthread") && !skip("jtall")
+		&& threadable(fn)) {
+			tv = tv_begin(fn);
+			jthread(fn);
+			tv_end("jthread", fn, tv);
+			ssacheck(fn);
+		}
+		untype(fn);
 		inl_capture(fn);
 	}
 	if (optlevel >= 2 && !skip("rocall"))
@@ -808,6 +987,11 @@ func_body(Sink *sink, Fn *fn)
 		simplcfg(fn);
 		filluse(fn);
 		filldom(fn);
+		if (!skip("castmem")) {
+			Fn *tv = tv_begin(fn);
+			castmem(fn);
+			tv_end("castmem", fn, tv);
+		}
 		/* gvn merges address temps computed twice (C's p[i][j] in
 		 * both arms of ?:), so loads loadopt could not match before
 		 * now share an address: a second round removes them, and
@@ -899,7 +1083,7 @@ func_body(Sink *sink, Fn *fn)
 		phisimpl(fn, 1);
 		filluse(fn);
 	}
-	devolatile(fn);
+	vol = devolatile(fn);
 	if (T.ptrsz == 4 || legal64) {
 		legalize64(fn);
 		filluse(fn);
@@ -912,6 +1096,8 @@ func_body(Sink *sink, Fn *fn)
 	}
 	T.abi1(fn);
 	simpl(fn);
+	if (optlevel >= 2 && T.ptrsz != 4 && !gflag && !vol && !skip("abiregs"))
+		abiregs(fn);
 	fillcfg(fn);
 	filluse(fn);
 	T.isel(fn);

@@ -413,6 +413,8 @@ struct Tmp {
 	} width;
 	int visit;
 	uint gcmbid;
+	uchar unssa;   /* it has several definitions now: ssa() again renames it */
+	uchar viacopy; /* a slot addrcopy reached through a chain of copies */
 };
 
 struct Con {
@@ -579,7 +581,7 @@ void inl_unref(char *);
 void inl_flush(SigilUnit *, char *, Sink *);
 void inl_write(char *, int); /* --inl-out (1: write it empty) */
 void inl_capture(Fn *);
-void inl_apply(Fn *);
+int inl_apply(Fn *);
 FILE *inl_reorder(FILE *, ParseMode); /* sigIL text, callees first */
 void inl_reorder_done(void);
 char *inl_reorder_take(FILE *, size_t *);
@@ -590,7 +592,8 @@ int inlist(char *, char *);
 /* tv.c: SIGIL_VALIDATE translation validation */
 int tv_enabled(void);
 void tv_data(Dat *); /* tvdata.c */
-Fn *inl_fn(Fn *, Ref); /* inline.c: a kept body, for tv */
+Fn *inl_fn(Fn *, Ref); /* inline.c: a kept body, for tv and consteval */
+int consteval(Fn *); /* consteval.c */
 Fn *tv_begin(Fn *);
 int tv_end(char *, Fn *, Fn *);
 int tv_end_inline(Fn *, Fn *);
@@ -689,7 +692,7 @@ extern int legal64;
 extern int avx2; /* --avx2: amd64 may use AVX2 (32-byte vectors) */
 extern int reassoc; /* --reassoc: float reductions may be reordered */
 void legalize64(Fn *);
-void devolatile(Fn *);
+int devolatile(Fn *);
 int addcon(Con *, Con *, int);
 int isconbits(Fn *fn, Ref r, int64_t *v);
 void salloc(Ref, Ref, Fn *);
@@ -780,6 +783,15 @@ void simplcfg(Fn *);
 
 /* mem.c */
 void promote(Fn *);
+int castmem(Fn *);
+
+/* jthread.c */
+void jthread(Fn *);
+int threadable(Fn *);
+void latetidy(Fn *);
+extern int sroa_abi; /* sroa.c */
+void untype(Fn *);
+
 void coalesce(Fn *);
 
 /* alias.c */
@@ -802,6 +814,7 @@ int loadopt(Fn *);
 void adduse(Tmp *, int, Blk *, ...);
 void filluse(Fn *);
 void ssa(Fn *);
+extern int ssa_again;
 void ssacheck(Fn *);
 
 /* copy.c */
@@ -858,6 +871,7 @@ void combine(Fn *, int);
 /* live.c */
 void liveon(BSet *, Blk *, Blk *);
 void filllive(Fn *);
+void livesome(Fn *);
 
 /* spill.c */
 void fillcost(Fn *);
@@ -877,8 +891,8 @@ int argslot_ok(Fn *, Ref, int64_t); /* argslot.c */
 int heapdel(Fn *);
 void ro_note(Fn *);
 void licm_rocalls(Fn *);
-void sroa(Fn *);
-Blk *shrinkwrap(Fn *, int *);
+int sroa(Fn *);
+Blk *shrinkwrap(Fn *, int *, int (*)(Blk *, void *), void *);
 extern int strict_aliasing;
 int acctype(Ins *);
 

@@ -101,6 +101,9 @@ membyte(St *s, uint64_t a)
 	return (a & 7) ? 0 : (uchar)tv_mix(tv_mix(s->seed, s->epoch), a) & 0x1f;
 }
 
+/* A value is undefined byte by byte: *poi gets a mask of its bytes. A word
+ * copy of a small aggregate (a tag, padding, a payload) carries the padding
+ * along, and the tag is no less defined for it. */
 uint64_t
 tv_mload(St *s, uint64_t a, int n, int *poi)
 {
@@ -120,7 +123,7 @@ tv_mload(St *s, uint64_t a, int n, int *poi)
 			else if (s->sesc)
 				tv_bail(s, "escaped stack");
 			else
-				*poi = 1;
+				*poi |= 1 << k;
 		} else if (e && e->epoch == s->epoch)
 			x |= e->v;
 		else
@@ -143,6 +146,22 @@ tv_mstore(St *s, uint64_t a, uint64_t x, int n)
 		e->epoch = s->epoch;
 		e->sesc = s->sesc;
 	}
+}
+
+/* an undefined byte written at a: a stack byte is undefined again; memory
+ * a caller sees holds something made up, alike in both versions */
+static void
+tv_mundef(St *s, uint64_t a)
+{
+	MEnt *e;
+
+	if (!tv_isstk(a)) {
+		tv_mstore(s, a, tv_mix(a, 0x5a), 1);
+		return;
+	}
+	e = mslot(s, a, 0);
+	if (e)
+		e->sesc = -1u;
 }
 
 /* a hash of every byte outside the stack written and still holding what
@@ -197,7 +216,7 @@ tv_ref(St *s, Ref r, int *poi)
 	case RCon:
 		c = &s->fn->con[r.val];
 		if (c->type == CUndef) {
-			*poi = 1;
+			*poi = 0xff;
 			return 0;
 		}
 		if (c->type == CAddr) {
@@ -220,6 +239,53 @@ uint64_t
 tv_norm(int cls, uint64_t x)
 {
 	return KWIDE(cls) ? x : (uint32_t)x;
+}
+
+/* the undefined bytes of a value of class cls */
+static int
+pnorm(int cls, int p)
+{
+	return KWIDE(cls) ? p & 0xff : p & 0xf;
+}
+
+/* of an operation's result, from those of its operands */
+static int
+pop(int op, int w, uint64_t a, uint64_t b, int pa, int pb)
+{
+	int k, q;
+
+	if (!w) {
+		pa &= 0xf;
+		pb &= 0xf;
+	}
+	switch (op) {
+	case Ocopy: case Oprov: case Ocast:
+		return pa;
+	case Oextub: return pa & 1;
+	case Oextuh: return pa & 3;
+	case Oextuw: return pa & 0xf;
+	case Oextsb: return pa & 1 ? 0xff : 0;
+	case Oextsh: return pa & 3 ? 0xff : 0;
+	case Oextsw: return pa & 0xf ? 0xff : 0;
+	case Oand:
+		/* a zero byte decides */
+		for (k = 0; k < 8; k++)
+			if ((!(pa >> k & 1) && !(uchar)(a >> 8*k))
+			|| (!(pb >> k & 1) && !(uchar)(b >> 8*k)))
+				pa &= ~(1 << k), pb &= ~(1 << k);
+		return pa | pb;
+	case Oor: case Oxor:
+		return pa | pb;
+	case Oshl: case Oshr:
+		if (pb)
+			break;
+		b &= w ? 63 : 31;
+		q = b / 8;
+		if (op == Oshl)
+			return b % 8 ? pa << q | pa << (q+1) : pa << q;
+		return b % 8 ? pa >> q | (q ? pa >> (q-1) : pa << 1) | pa >> (q+1) : pa >> q;
+	}
+	return pa | pb ? 0xff : 0;
 }
 
 static double
@@ -286,6 +352,32 @@ popc(uint64_t x)
 	return n;
 }
 
+/* an aggregate parameter is the function's own copy of the argument at
+ * a: a slot of its frame. What the caller or an opaque call does to the
+ * argument later does not reach it (the inliner copies too, inline.c) */
+static uint64_t
+parcopy(St *s, uint64_t a, uint64_t n)
+{
+	uint64_t p, k;
+	int px;
+
+	p = (s->stk + 15) & -16ull;
+	if (n > (1u << 20) || p + n + 1 - STK0 >= STKN || s->nalloc == NSlot) {
+		tv_bail(s, "stack");
+		return 0;
+	}
+	s->stk = p + (n ? n : 1);
+	s->abase[s->nalloc] = p;
+	s->asize[s->nalloc++] = n;
+	for (k = 0; k < n && !s->bail; k++) {
+		px = 0;
+		uint64_t v = tv_mload(s, a+k, 1, &px);
+		if (!px)  /* an undefined byte stays so */
+			tv_mstore(s, p+k, v, 1);
+	}
+	return p;
+}
+
 /* one instruction; 0 to go on, 1 when the run stops */
 static int
 step(St *s, Ins *i)
@@ -315,9 +407,11 @@ step(St *s, Ins *i)
 		case Oparub: x = (uint8_t)x; break;
 		case Oparsh: x = (int16_t)x; break;
 		case Oparuh: x = (uint16_t)x; break;
-		case Oparc:  /* the function's own: a pointer to fixed contents */
-			if (!s->depth)
+		case Oparc:
+			if (!s->depth)  /* any contents */
 				x = tv_sp.parc + (x & 0xfff) * 0x10000;
+			if (rtype(i->arg[0]) == RType)
+				x = parcopy(s, x, typ[i->arg[0].val].size);
 			break;
 		}
 		goto def;
@@ -334,6 +428,11 @@ step(St *s, Ins *i)
 		case Oargsh: a = (int16_t)a; break;
 		case Oarguh: a = (uint16_t)a; break;
 		default: a = tv_norm(i->cls, a);
+		}
+		switch (op) {
+		case Oargsb: case Oargub: pa &= 1; break;
+		case Oargsh: case Oarguh: pa &= 3; break;
+		default: pa = pnorm(i->cls, pa);
 		}
 		s->argsz[s->narg] = 0;
 		if (op == Oargc && rtype(i->arg[0]) == RType)
@@ -449,9 +548,10 @@ step(St *s, Ins *i)
 			k = rsval(i->arg[0]) < 0 ? (int)sz-1-n : n;
 			px = 0;
 			x = tv_mload(s, a+k, 1, &px);
-			if (px) /* copying an undefined byte: keep it undefined */
-				continue;
-			tv_mstore(s, b+k, x, 1);
+			if (px)
+				tv_mundef(s, b+k);
+			else
+				tv_mstore(s, b+k, x, 1);
 		}
 		return 0;
 	case Osel0:
@@ -462,7 +562,7 @@ step(St *s, Ins *i)
 		a = tv_ref(s, i->arg[0], &pa);
 		b = tv_ref(s, i->arg[1], &pb);
 		if (s->selp) {
-			px = 1;
+			px = 0xff;
 			x = 0;
 		} else {
 			x = s->sel ? a : b;
@@ -479,10 +579,13 @@ step(St *s, Ins *i)
 			return 1;
 		}
 		sz = (uint64_t[]){1, 2, 4, 8, 4, 8}[n];
-		if (pa) {
-			/* undefined contents: forget the bytes */
+		if (pa &= (1 << sz) - 1) {
+			/* undefined contents: forget those bytes */
 			for (k = 0; k < (int)sz; k++)
-				tv_mstore(s, b+k, tv_mix(b+k, 0x5a), 1);
+				if (pa >> k & 1)
+					tv_mundef(s, b+k);
+				else
+					tv_mstore(s, b+k, a >> 8*k, 1);
 			if (isvstore(op)) {
 				fault(s, "undefined volatile store");
 				return 1;
@@ -510,6 +613,8 @@ step(St *s, Ins *i)
 		case 5: x = (uint32_t)tv_mload(s, a, 4, &px); break;
 		default: x = tv_mload(s, a, KWIDE(i->cls) ? 8 : 4, &px);
 		}
+		if (px && n < 6 && !(n & 1))
+			px = 0xff;  /* the sign */
 		if (isvload(op))
 			event(s, "vload", tv_mix(a, x));
 		goto def;
@@ -526,7 +631,11 @@ step(St *s, Ins *i)
 	}
 	a = tv_ref(s, i->arg[0], &pa);
 	b = tv_ref(s, i->arg[1], &pb);
-	px = pa | pb;
+	if (Ocmpw <= op && op <= Ocmpw1) {
+		pa &= 0xf;
+		pb &= 0xf;
+	}
+	px = pa | pb ? 0xff : 0;
 	if (Ocmpw <= op && op <= Ocmpl1) {
 		k = op <= Ocmpw1 ? op - Ocmpw : op - Ocmpl;
 		x = icmp(k, op > Ocmpw1, a, b);
@@ -571,6 +680,9 @@ step(St *s, Ins *i)
 		a = (uint32_t)a;
 		b = (uint32_t)b;
 	}
+	px = pop(op, w || op == Oextuw || op == Oextsw || op == Otruncd
+		|| op == Osltof || op == Oultof || op == Odtosi || op == Odtoui,
+		a, b, pa, pb);
 	switch (op) {
 	case Ocopy: case Oprov: x = a; break;
 	case Ocast: x = a; break;
@@ -630,6 +742,7 @@ step(St *s, Ins *i)
 	case Oaddsl1: case Oaddsl2: case Oaddsl3: case Oaddsl4:
 		x = a + (b << (op - Oaddsl1 + 1));
 		break;
+	case Oandn: x = a & ~b; break;
 	case Oextsb: x = (int8_t)a; break;
 	case Oextub: x = (uint8_t)a; break;
 	case Oextsh: x = (int16_t)a; break;
@@ -676,7 +789,7 @@ def:
 		return 1;
 	}
 	s->val[i->to.val] = tv_norm(i->cls, x);
-	s->poi[i->to.val] = px;
+	s->poi[i->to.val] = pnorm(i->cls, px);
 	s->isv[i->to.val] = 0;
 	return 0;
 }
@@ -745,7 +858,7 @@ frame(St *s, Fn *fn, uint64_t *in, uint64_t *rv)
 			if (pisv[nphi])
 				memcpy(pvec[nphi], s->vec[p->arg[k].val], 16);
 			pv[nphi] = tv_norm(p->cls, tv_ref(s, p->arg[k], &px));
-			pp[nphi] = px;
+			pp[nphi] = pnorm(p->cls, px);
 		}
 		for (nphi = 0, p = b->phi; p; p = p->link, nphi++) {
 			s->val[p->to.val] = pv[nphi];
@@ -775,11 +888,11 @@ frame(St *s, Fn *fn, uint64_t *in, uint64_t *rv)
 		case Jretsb: case Jretub: case Jretsh: case Jretuh: case Jretc:
 			x = tv_ref(s, b->jmp.arg, &px);
 			switch (b->jmp.type) {
-			case Jretw: case Jrets: x = (uint32_t)x; break;
-			case Jretsb: x = (int8_t)x; break;
-			case Jretub: x = (uint8_t)x; break;
-			case Jretsh: x = (int16_t)x; break;
-			case Jretuh: x = (uint16_t)x; break;
+			case Jretw: case Jrets: x = (uint32_t)x; px &= 0xf; break;
+			case Jretsb: x = (int8_t)x; px &= 1; break;
+			case Jretub: x = (uint8_t)x; px &= 1; break;
+			case Jretsh: x = (int16_t)x; px &= 3; break;
+			case Jretuh: x = (uint16_t)x; px &= 3; break;
 			}
 			if (px) {
 				fault(s, "undefined result");
@@ -818,7 +931,7 @@ frame(St *s, Fn *fn, uint64_t *in, uint64_t *rv)
 			break;
 		case Jjnz:
 			x = tv_ref(s, b->jmp.arg, &px);
-			if (px) {
+			if (px & 0xf) {
 				fault(s, "branch on an undefined value");
 				goto out;
 			}
@@ -856,7 +969,7 @@ out:
 
 /* orig0: the original's run on the same inputs, 0 when this is it */
 void
-tv_run(Fn *fn, uint64_t *in, Out *o, Out *orig0, uint maxstep, int zcalls)
+tv_run(Fn *fn, uint64_t *in, Out *o, Out *orig0, uint maxstep, int zcalls, uint shift)
 {
 	St s;
 	uint64_t rv;
@@ -884,7 +997,7 @@ tv_run(Fn *fn, uint64_t *in, Out *o, Out *orig0, uint maxstep, int zcalls)
 	s.abase = abase;
 	s.asize = asize;
 	tv_space();
-	s.stk = STK0;
+	s.stk = STK0 + shift;  /* where the first slot goes */
 	s.maxstep = maxstep;
 	s.zcalls = zcalls;
 	s.epoch = 1;

@@ -23,6 +23,23 @@ addrcopy(Fn *fn)
 	uint n;
 	int changed;
 
+	/* a field offset named first (`%o = copy 8; %f = add %p, %o`): sroa
+	 * and the address test below look for the constant itself */
+	if (!skip("addroff"))
+		for (b = fn->start; b; b = b->link)
+			for (i = b->ins; i < &b->ins[b->nins]; i++) {
+				if (i->op != Oadd || i->cls != Kl
+				|| rtype(i->arg[1]) != RTmp)
+					continue;
+				t = &fn->tmp[i->arg[1].val];
+				if (t->ndef != 1 || !t->def || t->def->op != Ocopy
+				|| rtype(t->def->arg[0]) != RCon
+				|| fn->con[t->def->arg[0].val].type != CBits)
+					continue;
+				i->arg[1] = t->def->arg[0];
+				i->sigil_arg_ty[1] = NULL;
+			}
+
 	do {
 		changed = 0;
 		for (b = fn->start; b; b = b->link)
@@ -51,13 +68,18 @@ addrcopy(Fn *fn)
 					&& !((isstore(l->op) || l->op == Oqst)
 					      && req(l->arg[1], to) && !req(l->arg[0], to))
 					&& !(l->op == Oadd && req(l->arg[0], to)
-					      && rtype(l->arg[1]) == RCon))
+					      && rtype(l->arg[1]) == RCon)
+					/* a copy of the copy: its turn comes in the
+					 * next round, as a copy of the slot */
+					&& !(l->op == Ocopy && !skip("addrchain")))
 						break;
 				}
 				if (u < &fn->tmp[to.val].use[fn->tmp[to.val].nuse])
 					continue;
 				for (u = fn->tmp[to.val].use;
 				     u < &fn->tmp[to.val].use[fn->tmp[to.val].nuse]; u++) {
+					if (u->type == UIns && u->u.ins->op == Ocopy)
+						t->viacopy = 1;
 					switch (u->type) {
 					case UIns:
 						for (n = 0; n < 2; n++)
@@ -230,6 +252,61 @@ qsplit(Fn *fn)
 	(void)any;
 }
 
+/* A word loaded only to be read as a float (a struct copied by words into a
+ * slot that promote() then removed) is loaded as one: `cast (load)` is a
+ * move between register files, and the reverse for a float stored as an
+ * integer. Requires use info in ssa form; returns the changes made. */
+int
+castmem(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *d;
+	Tmp *t;
+	Use *u;
+	int n;
+
+	n = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op == Oload && KBASE(i->cls) == 0 && rtype(i->to) == RTmp) {
+				t = &fn->tmp[i->to.val];
+				if (t->ndef != 1 || !t->nuse)
+					continue;
+				for (u=t->use; u<&t->use[t->nuse]; u++)
+					if (u->type != UIns || u->u.ins->op != Ocast
+					|| KBASE(u->u.ins->cls) != 1
+					|| KWIDE(u->u.ins->cls) != KWIDE(i->cls))
+						break;
+				if (u < &t->use[t->nuse])
+					continue;
+				i->cls = i->cls == Kl ? Kd : Ks;
+				t->cls = i->cls;
+				i->sigil_ty = NULL;
+				t->sigil_ty = NULL;
+				for (u=t->use; u<&t->use[t->nuse]; u++) {
+					u->u.ins->op = Ocopy;
+					u->u.ins->sigil_arg_ty[0] = NULL;
+				}
+				n++;
+			} else if ((i->op == Ostorel || i->op == Ostorew)
+			&& rtype(i->arg[0]) == RTmp) {
+				t = &fn->tmp[i->arg[0].val];
+				d = t->def;
+				if (t->ndef != 1 || !d || d->op != Ocast
+				|| rtype(d->arg[0]) != RTmp
+				|| KWIDE(d->cls) != (i->op == Ostorel))
+					continue;
+				i->op = i->op == Ostorel ? Ostored : Ostores;
+				i->arg[0] = d->arg[0];
+				i->sigil_arg_ty[0] = NULL;
+				n++;
+			}
+		}
+	if (n)
+		filluse(fn);
+	return n;
+}
+
 /* require use, maintains use counts */
 void
 promote(Fn *fn)
@@ -239,7 +316,7 @@ promote(Fn *fn)
 	Tmp *t;
 	Use *u, *ue;
 	SigilType *slot_ty;
-	int s, k;
+	int s, k, ext;
 
 	/* promote uniform stack slots to temporaries */
 	b = fn->start;
@@ -253,6 +330,7 @@ promote(Fn *fn)
 			goto Skip;
 		k = -1;
 		s = -1;
+		ext = 0;
 		slot_ty = NULL;
 		for (u=t->use; u<&t->use[t->nuse]; u++) {
 			if (u->type != UIns)
@@ -278,12 +356,16 @@ promote(Fn *fn)
 			if (isload(l->op))
 			if (s == -1 || s == loadsz(l)) {
 				s = loadsz(l);
+				ext |= l->cls == Kl && s == 4;
 				continue;
 			}
 			if (isstore(l->op))
 			if (req(i->to, l->arg[1]) && !req(i->to, l->arg[0]))
 			if (s == -1 || s == storesz(l))
-			if (k == -1 || k == optab[l->op].argcls[0][0]) {
+			/* stored both as an integer and as a float (a struct copied
+			 * by words): a float, the integer accesses cast */
+			if (k == -1 || k == optab[l->op].argcls[0][0]
+			|| (s >= 4 && KWIDE(k) == KWIDE(optab[l->op].argcls[0][0]))) {
 				if (slot_ty && l->sigil_ty
 				&& (sigil_type_is_address(slot_ty)
 				 || sigil_type_is_address(l->sigil_ty))
@@ -292,11 +374,19 @@ promote(Fn *fn)
 				if (l->sigil_ty)
 					slot_ty = l->sigil_ty;
 				s = storesz(l);
-				k = optab[l->op].argcls[0][0];
+				if (k == -1 || KBASE(k) == 0)
+					k = optab[l->op].argcls[0][0];
 				continue;
 			}
 			goto Skip;
 		}
+		/* only read, through a chain of copies: `(void)x;` in C, not the
+		 * mistake reported below. The value is anything; leave it */
+		if (k == -1 && s != -1 && t->viacopy)
+			goto Skip;
+		/* a word of a float extended to a long: no one instruction */
+		if (ext && k == Ks)
+			goto Skip;
 		/* get rid of the alloc and replace uses */
 		/* Promotion changes the alloca result from ptr(T) into the SSA
 		 * value T. Update the source-level type before rewriting loads and
@@ -305,12 +395,15 @@ promote(Fn *fn)
 			t->sigil_ty = slot_ty;
 		*i = (Ins){.op = Onop};
 		t->ndef--;
+		t->unssa = 1;
 		ue = &t->use[t->nuse];
 		for (u=t->use; u!=ue; u++) {
 			l = u->u.ins;
 			if (isstore(l->op) || l->op == Oqst) {
 				l->cls = k;
-				l->op = Ocopy;
+				l->op = isstore(l->op)
+					&& KBASE(k) != KBASE(optab[l->op].argcls[0][0])
+					? Ocast : Ocopy;
 				l->to = l->arg[1];
 				l->arg[1] = R;
 				l->sigil_arg_ty[0] =
@@ -334,6 +427,7 @@ promote(Fn *fn)
 					/* a long read of an integer word: extended */
 					if (k == Kl || (k == Kw && l->cls == Kl))
 						goto Extend;
+
 					/* fall through */
 				case Oload:
 					if (KBASE(k) != KBASE(l->cls))
@@ -832,17 +926,22 @@ coalesce(Fn *fn)
 /* Lower volatile accesses to ordinary ones. Runs after the last pass that may
  * move, merge or delete memory operations, so the ordinary access keeps its
  * place in the block. Volatile ops must survive until then. */
-void
+int
 devolatile(Fn *fn)
 {
 	Blk *b;
 	Ins *i;
+	int any = 0;
 
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
-			if (isvstore(i->op))
+			if (isvstore(i->op)) {
 				i->op = Ostoreb + (i->op - Ovstoreb);
-			else if (isvload(i->op))
+				any = 1;
+			} else if (isvload(i->op)) {
 				i->op = Oloadsb + (i->op - Ovloadsb);
+				any = 1;
+			}
 		}
+	return any;
 }

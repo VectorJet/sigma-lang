@@ -381,6 +381,142 @@ merge(BSet *u, Blk *bu, BSet *v, Blk *bv)
 				bsset(u, t);
 }
 
+/* What the loops around the block at hand hold in slots because they do not
+ * use it: a loop inside one of them, with registers to spare, must not ask
+ * for it back, or each turn of the outer loop reloads it on the way in.
+ * Blocks come in decreasing id, so a loop is seen from its back edge
+ * down to its header (lo). */
+enum { MaxNest = 16 };
+static struct {
+	BSet s[1];
+	uint lo;
+} thru[MaxNest];
+static int nthru;
+
+/* A spilled value is stored where it is defined, though its slot may be read
+ * on a rare path alone (a call in one arm of a loop's body). The store then
+ * moves to a block that dominates every read, is in no deeper loop than the
+ * definition, and has the value in a register on entry: every path to a read
+ * runs it, and it runs no more often than the definition did. A slot is read
+ * by instructions, and by the moves rega puts on an edge whose target wants
+ * in a register what its source ends without. */
+static void
+sinkstores(Fn *fn)
+{
+	enum { None = -1, Many = -2 };
+	struct Sink { Blk *def, *use; int ins; } *sk, *x;
+	Blk *b, *c, *to, **sp;
+	Phi *p;
+	Ins *i, *ib;
+	int *own, *add, t, k, any, s;
+	uint n, nt;
+
+	if (slot8 == 0 || optlevel < 2 || gflag || skip("sinkst"))
+		return;
+	filldom(fn);
+	own = emalloc(slot8 * sizeof own[0]); /* slot -> tmp */
+	sk = emalloc(ntmp * sizeof sk[0]);
+	add = emalloc(ntmp * sizeof add[0]);  /* tmps stored at a block, linked */
+	for (k=0; k<slot8; k++)
+		own[k] = None;
+	for (t=0; t<ntmp; t++) {
+		sk[t] = (struct Sink){0, 0, None};
+		if (t >= Tmp0 && tmp[t].slot >= locs)
+			own[tmp[t].slot - locs] = t;
+	}
+#define USED(T, B) do { \
+		x = &sk[T]; \
+		c = B; \
+		if (!x->use) \
+			x->use = c; \
+		while (x->use != c) \
+			if (x->use->id > c->id) \
+				x->use = x->use->idom; \
+			else \
+				c = c->idom; \
+	} while (0)
+	for (b=fn->start; b; b=b->link) {
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			for (k=0; k<2; k++) {
+				if (rtype(i->arg[k]) != RSlot)
+					continue;
+				s = rsval(i->arg[k]) - locs;
+				if (s < 0 || s >= slot8 || (t = own[s]) == None)
+					continue;
+				if (k == 1 && (isstore(i->op) || i->op == Oqst)
+				&& req(i->arg[0], TMP(t))) {
+					sk[t].ins = sk[t].ins == None ? i - b->ins : Many;
+					sk[t].def = b;
+				} else
+					USED(t, b);
+			}
+		if (rtype(b->jmp.arg) == RSlot) {
+			s = rsval(b->jmp.arg) - locs;
+			if (s >= 0 && s < slot8 && own[s] != None)
+				USED(own[s], b);
+		}
+		for (p=b->phi; p; p=p->link)
+			for (n=0; n<p->narg; n++)
+				if (rtype(p->arg[n]) == RTmp && p->arg[n].val >= Tmp0
+				&& !bshas(p->blk[n]->out, p->arg[n].val))
+					USED(p->arg[n].val, p->blk[n]);
+		for (n=0; n<NSUCC(b); n++) {
+			sp = SUCCP(b, n);
+			if (*sp)
+				for (t=Tmp0; bsiter((*sp)->in, &t); t++)
+					if (!bshas(b->out, t))
+						USED(t, b);
+		}
+	}
+#undef USED
+	any = 0;
+	for (n=0; n<fn->nblk; n++)
+		fn->rpo[n]->visit = None;
+	for (t=Tmp0; t<ntmp; t++) {
+		x = &sk[t];
+		if (x->ins < 0 || !x->use)
+			continue;
+		to = 0;
+		for (c=x->use; c && c != x->def; c=c->idom)
+			if (c->loop <= x->def->loop && bshas(c->in, t)
+			&& (!to || c->loop < to->loop))
+				to = c;
+		if (!c || !to)
+			continue; /* (c: the definition dominates the reads) */
+		x->def->ins[x->ins].op = Onop;
+		add[t] = to->visit;
+		to->visit = t;
+		if (x->def->visit == None)
+			x->def->visit = Many; /* to be rid of the nop */
+		any = 1;
+	}
+	if (any) {
+		ib = vnew(0, sizeof(Ins), PHeap);
+		for (n=0; n<fn->nblk; n++) {
+			b = fn->rpo[n];
+			if (b->visit == None)
+				continue;
+			nt = 0;
+			for (t=b->visit; t>=0; t=add[t]) {
+				curi = &insb[NIns];
+				store(TMP(t), tmp[t].slot);
+				vgrow(&ib, ++nt);
+				ib[nt-1] = *curi;
+			}
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (i->op != Onop) {
+					vgrow(&ib, ++nt);
+					ib[nt-1] = *i;
+				}
+			idup(b, ib, nt);
+		}
+		vfree(ib);
+	}
+	free(own);
+	free(sk);
+	free(add);
+}
+
 /* spill code insertion
  * requires spill costs, rpo, liveness
  *
@@ -399,7 +535,7 @@ spill(Fn *fn)
 	Blk *b, *s1, *s2, *hd, **bp;
 	int j, l, t, k, lvarg[2];
 	uint n;
-	BSet u[1], v[1], w[1];
+	BSet u[1], v[1], w[1], d[1];
 	Ins *i;
 	Phi *p;
 	Mem *m;
@@ -410,6 +546,8 @@ spill(Fn *fn)
 	bsinit(u, ntmp);
 	bsinit(v, ntmp);
 	bsinit(w, ntmp);
+	bsinit(d, ntmp);
+	nthru = 0;
 	bsinit(mask[0], ntmp);
 	bsinit(mask[1], ntmp);
 	sfn = fn;
@@ -429,6 +567,9 @@ spill(Fn *fn)
 		b = *--bp;
 		/* invariant: all blocks with bigger rpo got
 		 * their in,out updated. */
+
+		while (nthru > 0 && b->id < thru[nthru-1].lo)
+			nthru--;
 
 		/* 1. find temporaries in registers at
 		 * the end of the block (put them in v) */
@@ -456,6 +597,9 @@ spill(Fn *fn)
 				bscopy(w, u);
 				bsinter(u, hd->gen);
 				bsdiff(w, hd->gen);
+				for (j=0; j<nthru; j++)
+					bsdiff(w, thru[j].s);
+				bscopy(d, w);
 				if (bscount(u) < n) {
 					j = bscount(w); /* live through */
 					l = hd->nlive[k];
@@ -464,6 +608,13 @@ spill(Fn *fn)
 				} else
 					limit(u, n, 0);
 				bsunion(v, u);
+				bsdiff(d, v);
+				if (nthru < MaxNest && bscount(d) > 0
+				&& !skip("loopthru")) {
+					bsinit(thru[nthru].s, ntmp);
+					bscopy(thru[nthru].s, d);
+					thru[nthru++].lo = hd->id;
+				}
 			}
 		} else if (s1) {
 			/* avoid reloading temporaries
@@ -608,6 +759,8 @@ spill(Fn *fn)
 		bscopy(b->in, v);
 		idup(b, curi, &insb[NIns]-curi);
 	}
+
+	sinkstores(fn);
 
 	/* align the locals to a 16 byte boundary */
 	/* specific to NAlign == 3 */

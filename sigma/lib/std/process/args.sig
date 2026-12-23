@@ -17,8 +17,6 @@
 
 mode[functional];
 
-use[std::core::strings];
-
 effect[env] func argc_raw[] return[i64] = @sigil {
     %r = call i64 @__sigma_argc()
     ret i64 %r
@@ -73,11 +71,25 @@ func program[] return[str] {
     return get[0];
 }
 
+// strings::equal, by hand: sigc itself imports this module, and the frozen
+// compiler that bootstraps sigc cannot read what std::core::strings imports
+private func same[a: str, b: str] return[bool] {
+    if[a.len != b.len] {
+        return false;
+    };
+    over[i = 0 until a.len] {
+        if[a[i] != b[i]] {
+            return false;
+        };
+    };
+    return true;
+}
+
 // is there an argument exactly equal to s (after the program name)?
 func has[s: str] return[bool] {
     mut i: i64 = 1;
     limit[i < count[]][i += 1] {
-        if[strings::equal[get[i], s]] {
+        if[same[get[i], s]] {
             return true;
         };
     };
@@ -91,7 +103,7 @@ func find[s: str, from_index: i64] return[i64] {
         set i = 1;
     };
     limit[i < count[]][i += 1] {
-        if[strings::equal[get[i], s]] {
+        if[same[get[i], s]] {
             return i;
         };
     };

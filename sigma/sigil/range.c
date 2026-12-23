@@ -550,12 +550,19 @@ nextthr(uint64_t h, int cls)
 	return thr[lo];
 }
 
+/* past NStep sweeps a bound that still grows no longer stops at each
+ * constant on its way (a function with many never got to the end, and lost
+ * the whole analysis): it goes to the signed maximum, then to the top */
+enum { NStep = 5, MaxSweep = 16 };
+static int leap;
+
 static Rng
 widen(Rng old, Rng nw, int cls)
 {
 	nw = join(old, nw);
 	if (nw.hi > old.hi)
-		nw.hi = nextthr(nw.hi, cls);
+		nw.hi = !leap ? nextthr(nw.hi, cls)
+			: nw.hi < dsign(cls) ? dsign(cls) - 1 : dmax(cls);
 	if (nw.lo < old.lo)
 		nw.lo = 0;
 	return nw;
@@ -983,10 +990,12 @@ rangeinit(Fn *fn)
 	 * converges quickly or not at all: on std most functions take 1-2
 	 * sweeps, and those that ran to the old 40 never converged */
 	memset(chg, 0, fn->ntmp);
-	for (s=0; s<16; s++)
+	for (s=0; s<MaxSweep; s++) {
+		leap = s >= NStep && !skip("leap");
 		if (!sweep(fn, 0, s == 0))
 			break;
-	if (s == 16) {
+	}
+	if (s == MaxSweep) {
 		rangefini();
 		return 0;
 	}

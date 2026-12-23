@@ -3,7 +3,7 @@
 // regex crate, which agree on all of these.
 // flags: --test
 // args: -q
-// expect-out: test result: ok. 10 passed; 0 failed; 0 filtered out
+// expect-out: test result: ok. 11 passed; 0 failed; 0 filtered out
 use[std::alloc::heap];
 use[std::fmt];
 use[std::collections::text];
@@ -81,6 +81,25 @@ func test_lazy_counts[] {
     test::eq_str[spans["a{2,}", 0, "aaaaa", 0], "0,5"];
     test::eq_str[spans["a{1,3}", 0, "aaaaa", 0], "0,3 3,5"];
     test::eq_str[spans["a{1,3}?", 0, "aaa", 0], "0,1 1,2 2,3"];
+}
+
+// the literal a pattern must hold is looked for 16 and 8 bytes at a time: at
+// every place from the start and before the end, after near misses
+func test_literal_at_every_place[] {
+    mut lead = "";
+    over[i = 0 until 40] {
+        set lead = joined[lead, "."];
+        mut tail = "";
+        over[k = 0 until 20] {
+            set tail = joined[tail, "i"];
+            expr s = joined[joined[lead, "xing"], tail];
+            match fmt::format_text["{},{}", [i + 1, i + 5]] {
+                Ok[want] => { test::eq_str[spans["[a-z]ing", 0, s, 0], want]; },
+                Err[_] => { test::check[false, "oom"]; },
+            };
+        };
+        test::eq_str[spans["[a-z]ing", 0, joined[lead, "xin.ig"], 0], ""];
+    };
 }
 
 func test_groups[] {

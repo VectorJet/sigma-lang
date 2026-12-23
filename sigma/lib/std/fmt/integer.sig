@@ -7,6 +7,85 @@ use[std::fmt::spec];
 use[std::fmt::text];
 use[std::io::writer];
 use[std::core::integers];
+use[std::core::memory];
+
+const PAIRS: str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+// The two digits of v (below 100) at at.
+// unsafe: the two bytes there must be writable, and pairs the address of PAIRS
+private isolated @unsafe func put_pair[at: i64, pairs: i64, v: u64] {
+    expr pair = pairs +% (v as i64) *% 2;
+    memory::store_u8[at, memory::load_u8[pair]];
+    memory::store_u8[at +% 1, memory::load_u8[pair +% 1]];
+}
+
+// The decimal digits of value, ending just before the address end (at most
+// 20 bytes); the address of the first. Four digits a turn.
+// unsafe: the 20 bytes before end must be writable
+private isolated @unsafe func decimal_before[end: i64, value: u64] return[i64] {
+    expr pairs  = bitcast[PAIRS.data, i64];
+    mut at: i64 = end;
+    mut x       = value;
+    limit[x >= 10000] {
+        expr rest = x / 10000;
+        expr four = x -% rest *% 10000;
+        expr high = four / 100;
+        put_pair[at -% 4, pairs, high];
+        put_pair[at -% 2, pairs, four -% high *% 100];
+        set at = at -% 4;
+        set x  = rest;
+    };
+    if[x >= 100] {
+        expr rest = x / 100;
+        set at    = at -% 2;
+        put_pair[at, pairs, x -% rest *% 100];
+        set x = rest;
+    };
+    if[x >= 10] {
+        set at = at -% 2;
+        put_pair[at, pairs, x];
+        return at;
+    };
+    set at = at -% 1;
+    memory::store_u8[at, (x as u8) +% 48];
+    return at;
+}
+
+// how many decimal digits value has
+private func decimal_count[value: u64] return[i64] {
+    mut n: i64 = 1;
+    mut x      = value;
+    limit[x >= 10000] {
+        set x = x / 10000;
+        set n = n +% 4;
+    };
+    if[x >= 100] {
+        return n +% 2 +% ((x >= 1000) as i64);
+    };
+    return n +% ((x >= 10) as i64);
+}
+
+// An integer as `{}` writes it: the sign, if any, and its decimal digits.
+func write_decimal[w: writer::writer, value: u64, negative: bool] return[i64!error::FormatError] {
+    @unsafe {
+        expr place = w.room[21];
+        if[place != 0] {
+            expr n = decimal_count[value] +% (negative as i64);
+            memory::store_u8[place, 45];
+            decimal_before[place +% n, value];
+            w.took[n];
+            return Ok[n];
+        };
+        mut digits: array[u64, 3]; // words: zeroing them is three stores
+        expr end = bitcast[addr[digits[0]], i64] +% 24;
+        mut at   = decimal_before[end, value];
+        if[negative] {
+            set at = at -% 1;
+            memory::store_u8[at, 45];
+        };
+        return error::map_core[w.write_all[at, end -% at]];
+    };
+}
 
 // Format an integer as a minimum-width field. Signed values are passed as
 // their unsigned magnitude plus a separate sign bit, avoiding signed-minimum
@@ -58,6 +137,9 @@ func write_number[
     if[verb == 98] { set radix = 2; };
     if[verb != 0 && verb != 63 && verb != 118 && verb != 100 && verb != 120 && verb != 88 && verb != 111 && verb != 98] {
         return Err[error::FormatError.InvalidSpecifier];
+    };
+    if[radix == 10 && options.width[] < 0 && options.precision[] < 0 && options.sign[] == 0] {
+        return write_decimal[w, value, negative];
     };
 
     // Build digits backwards in a fixed buffer; a u64 needs at most 64

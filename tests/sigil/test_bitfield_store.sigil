@@ -1,0 +1,77 @@
+// The low bits of a right shift are one bit field (arm64 emit.c logshift:
+// ubfx), and a byte or half store needs no extension or mask of its value,
+// unless the mask clears bits it writes (simpl.c narrowstore). Exit 0, else
+// which one was wrong.
+func i64 @f(i64 %x, ptr(u8) %p) {
+@entry:
+    %s1 = shr i64 %x, 32
+    %r1 = and i64 %s1, 127
+    %c1 = cne i64 %r1, 86
+    jnz %c1, @bad1, @t2
+@t2:
+    // to the last bit
+    %s2 = shr i64 %x, 57
+    %r2 = and i64 %s2, 127
+    %c2 = cne i64 %r2, 127
+    jnz %c2, @bad2, @t3
+@t3:
+    // not the low bits
+    %s3 = shr i64 %x, 8
+    %r3 = and i64 %s3, 126
+    %c3 = cne i64 %r3, 24
+    jnz %c3, @bad3, @t4
+@t4:
+    // the shift is read again
+    %s4 = shr i64 %x, 8
+    %r4 = and i64 %s4, 255
+    %u4 = shr i64 %s4, 48
+    %v4 = add i64 %r4, %u4
+    %c4 = cne i64 %v4, 406
+    jnz %c4, @bad4, @t5
+@t5:
+    // the mask changes nothing that is stored
+    %m5 = and i64 %x, 255
+    %n5 = trunc i64 %m5 to u8
+    store u8 %n5, ptr(u8) %p
+    %l5 = load u8, ptr(u8) %p
+    %w5 = zext u8 %l5 to i64
+    %c5 = cne i64 %w5, 145
+    jnz %c5, @bad5, @t6
+@t6:
+    // it does here
+    %m6 = and i64 %x, 127
+    %n6 = trunc i64 %m6 to u8
+    store u8 %n6, ptr(u8) %p
+    %l6 = load u8, ptr(u8) %p
+    %w6 = zext u8 %l6 to i64
+    %c6 = cne i64 %w6, 17
+    jnz %c6, @bad6, @good
+@good:
+    ret i64 0
+@bad1:
+    ret i64 1
+@bad2:
+    ret i64 2
+@bad3:
+    ret i64 3
+@bad4:
+    ret i64 4
+@bad5:
+    ret i64 5
+@bad6:
+    ret i64 6
+}
+
+data @in = { i64 -144114818708629359 }
+data @out = { i64 0 }
+
+pub func i64 @main() {
+@entry:
+    // 0xfe00005600009891: from memory, so that nothing folds
+    %pa = addr @in
+    %a = load i64, ptr(i64) %pa
+    %pb = addr @out
+    %q = bitcast ptr(i64) %pb to ptr(u8)
+    %r = call i64 @f(i64 %a, ptr(u8) %q)
+    ret i64 %r
+}

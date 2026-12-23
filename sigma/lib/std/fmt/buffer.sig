@@ -13,13 +13,11 @@ use[std::alloc::allocator];
 use[std::alloc::heap];
 use[std::collections::text];
 use[std::io::writer];
-use[std::core::errors];
 use[std::fmt::error];
 use[std::fmt::format];
 use[formatf_to from std::fmt::printf];
 use[std::fmt::named];
 use[std::fmt::value];
-use[std::fmt::spec];
 
 store Buffer {
     mut inner: text::builder;
@@ -55,10 +53,7 @@ store Buffer {
     // Format directly into this buffer through the ordinary writer interface.
     // A failed append is surfaced as FormatError.OutOfMemory.
     op format[self: noescape ptr[Buffer], pattern: str, args: noescape slice[any]] return[i64!error::FormatError] {
-        @unsafe {
-            expr w = writer::writer_new[bitcast[self, i64], buffer_write];
-            return format::format_to[w, pattern, args];
-        };
+        return format::format_to[buffer_writer_at[self], pattern, args];
     }
 
     op format_named[
@@ -67,18 +62,12 @@ store Buffer {
         args: noescape slice[any],
         named_args: noescape slice[named::NamedArg],
     ] return[i64!error::FormatError] {
-        @unsafe {
-            expr w = writer::writer_new[bitcast[self, i64], buffer_write];
-            return format::format_to_named[w, pattern, args, named_args];
-        };
+        return format::format_to_named[buffer_writer_at[self], pattern, args, named_args];
     }
 
     // Go-style percent directives into this same allocator-backed buffer.
     op formatf[self: noescape ptr[Buffer], pattern: str, args: noescape slice[any]] return[i64!error::FormatError] {
-        @unsafe {
-            expr w = writer::writer_new[bitcast[self, i64], buffer_write];
-            return formatf_to[w, pattern, args];
-        };
+        return formatf_to[buffer_writer_at[self], pattern, args];
     }
 
     op to_owned[self: Buffer] return[own str!heap::AllocError] {
@@ -132,25 +121,15 @@ func formatf_buffer[
     };
 }
 
-// Raw writer callback. io::writer expects a short byte count or -errno;
-// ENOMEM is translated from the text builder's allocator error.
-private @unsafe func buffer_write[impl: i64, src: i64, len: i64] return[i64] {
-    expr b     = bitcast[impl, ptr[Buffer]];
-    expr value = view[bitcast[src, ptr[u8]], len] as str;
-    match b.inner.append[value] {
-        Ok[n] => { return n; },
-        Err[e] => { return 0 - errors::ENOMEM; },
-    };
-}
-
+// the writer of the Buffer at address b
 func buffer_writer[b: i64] return[writer::writer] {
-    return writer::writer_new[b, buffer_write];
+    @unsafe {
+        return buffer_writer_at[bitcast[b, ptr[Buffer]]];
+    };
 }
 
 func buffer_writer_at[b: noescape ptr[Buffer]] return[writer::writer] {
-    @unsafe {
-        return buffer_writer[bitcast[b, i64]];
-    };
+    return writer::text_writer[addr[b.inner]];
 }
 
 // The whole result as one owned string on the process heap (Rust's format!):
@@ -173,7 +152,7 @@ func cat[items: noescape slice[any]] return[own str!error::FormatError] {
     expr w     = buffer_writer_at[addr[b]];
     mut i: i64 = 0;
     limit[i < items.len as i64][i += 1] {
-        match value::write_value[w, items[i], spec::default_spec[]] {
+        match value::write_plain[w, items[i]] {
             Ok[_] => {},
             Err[e] => {
                 b.release[];

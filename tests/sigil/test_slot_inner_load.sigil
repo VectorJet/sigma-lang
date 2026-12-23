@@ -1,0 +1,61 @@
+// A word stored whole and read a part at a time (sroa.c, -O2): the slot
+// leaves memory and each narrow load is a shift and an extension of the
+// word, signed and unsigned, at every place; a word also stored in part
+// keeps its parts. Exit 0, else which read was wrong.
+func i64 @parts(i64 %x) {
+@entry:
+    %s = alloca i64, i64 2
+    store i64 %x, ptr(i64) %s
+    %q1 = offset ptr(i64) %s, i64 1
+    %q2 = offset ptr(i64) %s, i64 2
+    %q4 = offset ptr(i64) %s, i64 4
+    %q7 = offset ptr(i64) %s, i64 7
+    %p1 = bitcast ptr(i64) %q1 to ptr(i8)
+    %p2 = bitcast ptr(i64) %q2 to ptr(i16)
+    %p4 = bitcast ptr(i64) %q4 to ptr(i32)
+    %p7 = bitcast ptr(i64) %q7 to ptr(u8)
+    %b1 = load i8, ptr(i8) %p1
+    %b2 = load i16, ptr(i16) %p2
+    %b4 = load i32, ptr(i32) %p4
+    %b7 = load u8, ptr(u8) %p7
+    %w1 = sext i8 %b1 to i64
+    %w2 = sext i16 %b2 to i64
+    %w4 = sext i32 %b4 to i64
+    %w7 = zext u8 %b7 to i64
+    %c1 = cne i64 %w1, -2
+    jnz %c1, @bad1, @t2
+@t2:
+    %c2 = cne i64 %w2, -4
+    jnz %c2, @bad2, @t4
+@t4:
+    %c4 = cne i64 %w4, -16909061
+    jnz %c4, @bad4, @t7
+@t7:
+    %c7 = cne i64 %w7, 254
+    jnz %c7, @bad7, @part
+@part:
+    store u8 5, ptr(u8) %p7
+    %v = load i64, ptr(i64) %s
+    %top = shr i64 %v, 56
+    %ct = cne i64 %top, 5
+    jnz %ct, @bad8, @good
+@good:
+    ret i64 0
+@bad1:
+    ret i64 1
+@bad2:
+    ret i64 2
+@bad4:
+    ret i64 4
+@bad7:
+    ret i64 7
+@bad8:
+    ret i64 8
+}
+
+pub func i64 @main() {
+@entry:
+    // 0xfefdfcfbfffcfe11
+    %r = call i64 @parts(i64 -72623859706298863)
+    ret i64 %r
+}

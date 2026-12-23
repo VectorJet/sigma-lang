@@ -439,6 +439,12 @@ func entry[d: dfa, row: i64, c: i64] return[i64] {
 
 // ---- running ------------------------------------------------------------
 
+// the entry of row for the byte at address at, in the table at tab
+// unsafe: row must be a row of the table and at the address of a readable byte
+private isolated @unsafe func follow[tab: i64, row: i64, at: i64] return[i64] {
+    return deref[raw_at[tab +% (row +% deref[raw_at[at], u8] as i64) *% 4], u32] as i64;
+}
+
 // The end of the leftmost, preferred match that starts at or after `from` in
 // the n bytes at text, or -1.
 // unsafe: text must be the address of n readable bytes
@@ -459,6 +465,36 @@ internal @unsafe func find_end[d: dfa, text: i64, n: i64, from: i64] return[i64]
     mut row = start_row[d, byte_at[text, n, at - 1]];
     mut tab = d.table.data;
     limit[at < n] {
+        // four bytes a turn while all they do is lead from state to state
+        limit[at +% 4 <= n] {
+            expr a = follow[tab, row, text +% at];
+            if[a >= HOME] {
+                break;
+            };
+            expr b = follow[tab, a, text +% at +% 1];
+            if[b >= HOME] {
+                set row = a;
+                set at  = at +% 1;
+                break;
+            };
+            expr c = follow[tab, b, text +% at +% 2];
+            if[c >= HOME] {
+                set row = b;
+                set at  = at +% 2;
+                break;
+            };
+            expr e = follow[tab, c, text +% at +% 3];
+            if[e >= HOME] {
+                set row = c;
+                set at  = at +% 3;
+                break;
+            };
+            set row = e;
+            set at  = at +% 4;
+        };
+        if[at == n] {
+            break;
+        };
         expr c   = deref[raw_at[text +% at], u8] as i64;
         mut next = deref[raw_at[tab +% (row +% c) *% 4], u32] as i64;
         if[next >= HOME] {
@@ -512,7 +548,15 @@ internal @unsafe func find_start[d: dfa, text: i64, n: i64, from: i64, end: i64]
     mut start = 0 - 1;
     mut at    = end;
     limit[at > from] {
-        expr to = entry[d, row, deref[raw_at[text +% at -% 1], u8] as i64];
+        mut to = follow[d.table.data, row, text +% at -% 1];
+        if[to < HOME] {
+            set row = to;
+            set at  = at -% 1;
+            continue;
+        };
+        if[to == UNKNOWN] {
+            set to = step[d, row, deref[raw_at[text +% at -% 1], u8] as i64];
+        };
         if[to == DEAD] {
             return start;
         };

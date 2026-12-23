@@ -171,7 +171,8 @@ def run_target(t, comp, core, timeout, nruns):
             cmd = parts[0] + ';' + pre + parts[1] if len(parts) == 2 else pre + cmd
             t0 = time.time()
             try:
-                p = subprocess.run(cmd, shell=True, cwd=srcdir, stdout=subprocess.PIPE,
+                # some programs read stdin: an open one that nobody writes to hangs them
+                p = subprocess.run(cmd, shell=True, cwd=srcdir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, timeout=timeout)
             except subprocess.TimeoutExpired:
                 return 'timeout', None

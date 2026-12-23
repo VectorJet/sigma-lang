@@ -11,7 +11,11 @@
  * register through every loop it crosses. A constant is cheaper to make
  * again than to keep: here each block that uses one gets its own copy,
  * right before its first use there (a phi's argument at the start of the
- * predecessor), and the hoisted definition goes away. */
+ * predecessor), and the hoisted definition goes away. Isel makes a constant
+ * once per use: uses at most NShare instructions apart, with no call
+ * between, take one copy. */
+
+enum { NShare = 8 };
 
 /* the constant a tmp holds when it is defined once, by a copy of the
  * constant or of a tmp that holds it (GCM leaves chains of such copies),
@@ -66,6 +70,8 @@ remat(Fn *fn)
 	uchar *inmem;
 	uint *stamp;
 	int *local;
+	struct { uint at; int t; } *con; /* the last copy of each constant */
+	uint at;
 	uint n, nt, a, k, ncand;
 	int t, t0, ntmp;
 	struct { Blk *b; Ref to; Ref con; int cls, op; } *tail;
@@ -141,9 +147,13 @@ remat(Fn *fn)
 	stamp = emalloc(ntmp * sizeof stamp[0]);
 	local = emalloc(ntmp * sizeof local[0]);
 	memset(stamp, 0, ntmp * sizeof stamp[0]);
+	con = emalloc((fn->ncon + 1) * sizeof con[0]);
+	memset(con, 0, (fn->ncon + 1) * sizeof con[0]);
+	at = NShare;
 	ib = vnew(0, sizeof(Ins), PHeap);
 	for (b=fn->start; b; b=b->link) {
 		nt = 0;
+		at += NShare + 1;
 		/* a phi argument's copy opens its predecessor: at the end it
 		 * could fall between a compare and the jump on its flags (and
 		 * amd64 makes a 0 with xor, which sets them) */
@@ -160,6 +170,7 @@ remat(Fn *fn)
 			if ((i->op == Ocopy || i->op == Oaddr) && rtype(i->to) == RTmp
 			&& i->to.val < (uint)ntmp && !req(cand[i->to.val], R))
 				continue;
+			at += i->op == Ocall || i->op == Osyscall ? NShare + 1 : 1;
 			for (a=0; a<4; a++) {
 				Ref *pr;
 				if (a < 2)
@@ -174,12 +185,24 @@ remat(Fn *fn)
 				|| req(cand[r.val], R))
 					continue;
 				t0 = r.val;
+				k = cand[t0].val;
+				if (stamp[t0] != b->id + 1 && at - con[k].at <= NShare
+				&& candop[t0] == Ocopy
+				&& fn->tmp[con[k].t].cls == fn->tmp[t0].cls
+				&& !skip("conshare")) {
+					stamp[t0] = b->id + 1;
+					local[t0] = con[k].t;
+				}
 				if (stamp[t0] != b->id + 1) {
 					stamp[t0] = b->id + 1;
 					local[t0] = newtmp("rm", fn->tmp[t0].cls, fn).val;
 					vgrow(&ib, ++nt);
 					ib[nt-1] = (Ins){.op = candop[t0], .cls = fn->tmp[t0].cls,
 						.to = TMP(local[t0]), .arg = {cand[t0], R}};
+				}
+				if (candop[t0] == Ocopy) {
+					con[k].at = at;
+					con[k].t = local[t0];
 				}
 				*pr = TMP(local[t0]);
 			}
@@ -191,6 +214,7 @@ remat(Fn *fn)
 	vfree(ib);
 	free(stamp);
 	free(local);
+	free(con);
 	free(tail);
 	free(cand);
 	free(candop);

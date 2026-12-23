@@ -25,9 +25,17 @@ func sub_overflows[a: i64, b: i64] return[bool] {
 }
 
 func mul_overflows[a: i64, b: i64] return[bool] {
-    expr w = (a as i128) * (b as i128);
-    return w > (9223372036854775807 as i128) || w < ((0 - 9223372036854775807 - 1) as i128);
+    // the high word is the low one's sign, and nothing else
+    return mul_hi_signed[a, b] != (a *% b) >> 63;
 }
+
+// no i128 here: std's lowest modules import this one, on 32-bit targets too
+private isolated func mul_hi_signed[a: i64, b: i64] return[i64] = @sigil {
+    %x = arg a
+    %y = arg b
+    %r = smulh i64 %x, %y
+    ret i64 %r
+};
 
 // ---- checked: the value or errors::CoreError.Overflow --------------------------------------------
 
@@ -108,10 +116,13 @@ func unsigned_abs[v: i64] return[u64] {
 
 // |a - b| as an unsigned value, never overflowing
 func abs_diff[a: i64, b: i64] return[u64] {
-    if[a >= b] {
-        return (a as i128 - b as i128) as u64;
+    @unsafe {
+        // the wrapped difference has the right bits, read unsigned
+        if[a >= b] {
+            return bitcast[a -% b, u64];
+        };
+        return bitcast[b -% a, u64];
     };
-    return (b as i128 - a as i128) as u64;
 }
 
 // ---- division family -------------------------------------------------------------------------------------------
@@ -157,14 +168,14 @@ func popcount[v: u64] return[i64] {
 
 // trailing / leading zero bits; both 64 for zero (one instruction on arm64,
 // a short branch-free sequence elsewhere: sigIL clz / ctz)
-func ctz[v: u64] return[i64] = @sigil {
+isolated func ctz[v: u64] return[i64] = @sigil {
     %x = arg v
     %r = ctz u64 %x
     %i = bitcast u64 %r to i64
     ret i64 %i
 };
 
-func clz[v: u64] return[i64] = @sigil {
+isolated func clz[v: u64] return[i64] = @sigil {
     %x = arg v
     %r = clz u64 %x
     %i = bitcast u64 %r to i64
@@ -215,9 +226,12 @@ func reverse_bits[v: u64] return[u64] {
 }
 
 // the high 64 bits of the 128-bit product
-func mul_hi[a: u64, b: u64] return[u64] {
-    return (((a as u128) * (b as u128)) >> 64) as u64;
-}
+isolated func mul_hi[a: u64, b: u64] return[u64] = @sigil {
+    %x = arg a
+    %y = arg b
+    %r = umulh u64 %x, %y
+    ret u64 %r
+};
 
 // ---- number theory ------------------------------------------------------------------------------------------------------
 

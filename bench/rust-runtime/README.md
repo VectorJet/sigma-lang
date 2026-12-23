@@ -20,7 +20,7 @@ with the Rust results.
 | group | benchmarks | how close the port is |
 |---|---|---|
 | nbody | nbody_5k | Same algorithm and layout (AoS positions, new vectors each step) |
-| hashmap | insert/remove/find/find_misses/iterate 1m | Rust: hashbrown + FxHash. Sigma: std hashmap (linear probing, splitmix64, hash via fn pointer). Same key counts, including hashbrown's `capacity()` of 1835008 |
+| hashmap | insert/remove/find/find_misses/iterate 1m | Rust: hashbrown + FxHash. Sigma: std hashmap (groups of 8 control bytes as hashbrown's portable build, FxHash multiplier for integer keys). Same key counts, including hashbrown's `capacity()` of 1835008 |
 | fmt | fmt-write-str, fmt-debug-derive | std::fmt brace formatting into a presized Buffer. Debug goes through `fmt::debug::write_struct`, because Sigma has no derive |
 | parsing | nom-json | Rust: nom JSON parser into an enum tree. Sigma: std::encoding::json into a document. Same input (events ×100) |
 | text-search | regex-search-1, regex-capture-1 | Rust: regex crate. Sigma: std::text::regex (lazy DFA). Match counts verified (53656, 14060) |
@@ -36,6 +36,33 @@ Not ported:
 - nes: needs the pinky emulator.
 
 ## Results
+
+2026-12-23, aarch64 host, one big core. CPU-bound benchmarks in millions of
+cycles, fastest of 7. hashmap waits for memory and the clock drifts, so it is
+in ms: remove, find and misses are medians of 50 runs, the ratio the median
+over pairs of adjacent runs (90% interval in brackets); insert and iterate are
+medians of 30 runs in random order.
+
+| benchmark | rust | sigma | ratio |
+|---|---:|---:|---:|
+| nbody_5k | 3594 | 3779 | 1.05× |
+| fmt-write-str | 899 | 907 | 1.01× |
+| fmt-debug-derive | 413 | 403 | 0.97× |
+| nom-json | 614 | 501 | 0.82× |
+| regex-search-1 | 16.9 | 17.5 | 1.04× |
+| regex-capture-1 | 62.2 | 58.7 | 0.94× |
+| raytracer | 1935 | 2053 | 1.06× |
+| hashmap_insert_1m | 104.2 ms | 63.4 ms | 0.61× (0.56–0.65) |
+| hashmap_remove_1m | 151.3 ms | 154.5 ms | 1.05× (1.04–1.07) |
+| hashmap_find_1m | 106.6 ms | 102.6 ms | 1.00× (0.98–1.02) |
+| hashmap_find_misses_1m | 31.2 ms | 31.2 ms | 1.08× (0.97–1.13) |
+| hashmap_iterate_1m | 4.5 ms | 4.3 ms | 0.95× (0.94–0.95) |
+
+The hashmap port reserves its table first, as Rust's `with_capacity` does. A
+map grown from empty has its pages in another physical order, which alone made
+hashmap_remove_1m about 1.2× (median of 32 runs, 1.12× with `reserve`).
+
+## Earlier results
 
 aarch64 host, pinned to one big core, fastest of 3 runs, rustc 1.99.0.
 
@@ -62,7 +89,7 @@ The middle column is the first run: separate compilation, sigil inlining only si
 - Copies no longer count toward the size limits.
 - `std::core::math::sqrt` uses the hardware instruction on x86_64, aarch64 and riscv64.
 
-### Where the time goes (perf)
+### Where the time went (perf, those runs)
 
 - **No inlining of small functions** (first run; mostly fixed, see above). In raytracer, the V3 helpers `scale`, `add`, `sub` and `dot` are about 36% of samples as out-of-line calls. In hashmap, `state_at` (a one-byte load) is 39%. Rust inlines all of these.
 - **hashmap.** Every probe calls `hash_fn` and `eq_fn` through a function pointer and reads the state byte through an `@unsafe op` call. Misses and iteration walk the state array one call per slot, while hashbrown checks a group of 16 control bytes at once.
