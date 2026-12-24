@@ -166,14 +166,18 @@ html[data-theme="dark"] .icon-btn .moon { display: none; }
   color: var(--acc);
   margin: 0 0 1.5rem .55rem;
 }
-.side-group { margin-bottom: 1.45rem; }
+.side-group { margin-bottom: .55rem; }
+.side-group[open] { margin-bottom: 1.2rem; }
 .side-head {
   font: 10.5px/1.3 var(--mono);
   letter-spacing: .13em;
   text-transform: uppercase;
   color: var(--mute);
-  padding: 0 .55rem .45rem;
+  padding: .3rem .55rem .45rem;
+  cursor: pointer;
 }
+.side-head:hover { color: var(--fg); }
+a.api { border-bottom-style: dotted; }
 .side ul { list-style: none; margin: 0; padding: 0; }
 .side li a {
   display: block;

@@ -93,6 +93,7 @@ static Omap omap[] = {
 	{ Oloadsh,  Ki, "movsw%k %M0, %=" },
 	{ Oloaduh,  Ki, "movzw%k %M0, %=" },
 	{ Oloadsb,  Ki, "movsb%k %M0, %=" },
+	{ Oprefetch, Kw, "prefetcht0 %M0" },
 	{ Oloadub,  Ki, "movzb%k %M0, %=" },
 	{ Oextsw,   Kl, "movslq %W0, %L=" },
 	{ Oextuw,   Kl, "movl %W0, %W=" },

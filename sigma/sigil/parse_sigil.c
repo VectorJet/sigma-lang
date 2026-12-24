@@ -3524,6 +3524,23 @@ ps_stmt_barrier(Parser *ps)
 	sigil_fence_used = 1;
 }
 
+/* prefetch ptr(T) %p: the bytes at %p will be read soon. A hint, so the targets
+ * that do not select it leave it out */
+static void
+ps_stmt_prefetch(Parser *ps)
+{
+	SigilType *ty;
+	Ref a;
+
+	get_token(ps);
+	ty = parse_sigil_type(ps);
+	if (ty->kind != STY_PTR)
+		parse_err(ps, "prefetch needs a pointer, got %s", type_name(ty));
+	a = parse_operand(ps, ty);
+	if (strncmp(T.name, "arm64", 5) == 0 || strncmp(T.name, "amd64", 5) == 0)
+		emit_instruction(ps, Oprefetch, Kw, R, a, R);
+}
+
 static void
 ps_stmt_syscall(Parser *ps)
 {
@@ -5143,6 +5160,7 @@ static const struct {
 	{TOK_HLT,     ps_stmt_hlt},
 	{TOK_TRAP,    ps_stmt_trap},
 	{TOK_BARRIER, ps_stmt_barrier},
+	{TOK_PREFETCH, ps_stmt_prefetch},
 	{TOK_SYSCALL, ps_stmt_syscall},
 	{TOK_STORE,   ps_stmt_store},
 	{TOK_VASTART, ps_stmt_vastart},

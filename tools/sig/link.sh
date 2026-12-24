@@ -39,6 +39,8 @@ D=build/sig.d${SIG_TARGET:+-$t}
 SD=build/sigil-sigcc/$t
 [ -f sigma/sigil/srcpos/srcpos.gen.s ] && [ ! -f build/sigil.stage0 ] \
     || { echo "build/sig: needs a stage 1 build/sigil (make build/sigc)" >&2; exit 1; }
+command -v zstd > /dev/null \
+    || { echo "build/sig: needs the zstd tool, to pack the tree sig carries (make install-deps)" >&2; exit 1; }
 rm -rf "$D"; mkdir -p "$D/cc"
 SRCPOS_S=sigma/sigil/srcpos/srcpos.gen.s
 if [ "$t" != "$host" ]; then
@@ -78,11 +80,11 @@ tool sigcc sigcc_main "$D"/cc/*.o
 "$HOSTCC" -O2 -Wall -o "$D/pack" tools/sig/pack.c
 # shellcheck disable=SC2046
 set -- $("$D/pack" "$D/tree.pack" runtime sigma/lib sigma/sigcc/include sigma/templates)
-# gzip for now, inflated by std::comp::gzip in cli/sig.sig: switch both to
-# zstd once std has it (xz -9e is 26% smaller than gzip -9 on this tree)
-gzip -9 -n -c "$D/tree.pack" > "$D/tree.pack.gz"
+# unpacked by std::comp::zstd in cli/sig.sig (22% smaller than gzip -9 on this
+# tree; xz saves 5% more, but takes four times as long to unpack)
+zstd -q -19 --long --single-thread -f "$D/tree.pack" -o "$D/tree.pack.zst"
 "$CC" -std=c11 -O2 -fno-asynchronous-unwind-tables -fno-unwind-tables -Wall \
-    -DSIG_TREE="\"$(pwd)/$D/tree.pack.gz\"" -DSIG_TREE_ID="$1" -DSIG_TREE_RAW="$2" \
+    -DSIG_TREE="\"$(pwd)/$D/tree.pack.zst\"" -DSIG_TREE_ID="$1" -DSIG_TREE_RAW="$2" \
     -c sigma/sig/tools.c -o "$D/tools.o"
 "$AR" rcs "$D/libsigtools.a" "$D/sigil.o" "$D/sigcc.o" "$D/tools.o"
 

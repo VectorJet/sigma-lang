@@ -12715,7 +12715,7 @@ std/
 ├── fmt/          # brace and percent formatting into any writer
 ├── text/         # regex, IDNA/Punycode, diff
 ├── encoding/     # JSON, TOML, YAML, XML, INI, CSV, HTML over one document tree
-├── comp/         # deflate, zlib, gzip, LZ4, checksums
+├── comp/         # deflate, zlib, gzip, zstd, brotli, xz/LZMA, bzip2, snappy, LZ4, checksums
 ├── crypto/       # hashes, MACs, ciphers, AEADs, KDFs, signatures, key exchange, TLS 1.3, X.509
 ├── num/          # big integers, pseudo-random generators
 ├── db/, git/     # an atomic key-value store; the git index format
@@ -13218,9 +13218,13 @@ tables (and passes IdnaTestV2); `text::diff` computes line diffs.
 ### 25.5.19 `std/comp` — compression
 
 Allocation-free building blocks over caller-owned buffers: DEFLATE (RFC
-1951), zlib (RFC 1950), gzip (RFC 1952), raw LZ4 blocks and a bounded LZ4
-frame profile, and the checksums CRC-32, CRC-32C, Adler-32, XXH32 and
-XXH64. `comp::stream` bridges them to `io::reader` and `io::writer`.
+1951), zlib (RFC 1950), gzip (RFC 1952), Zstandard (RFC 8878), Brotli (RFC
+7932), xz and `.lzma`, bzip2, Snappy (blocks and frames), raw LZ4 blocks and
+a bounded LZ4 frame profile, and the checksums CRC-32, CRC-32C, CRC-64,
+Adler-32, XXH32 and XXH64. Every codec goes both ways. `comp::stream` bridges
+the DEFLATE family to `io::reader` and `io::writer`; the others work on
+slices. An encoder is handed its working memory: `zstd::work_len[n]`, and its
+like in the other modules, says how much is worth giving.
 
 ### 25.5.20 `std/crypto` — cryptography
 

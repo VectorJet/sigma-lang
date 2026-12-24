@@ -49,8 +49,8 @@ Expected output:
 hello, sigma
 ~~~
 
-Read the language reference locally, with a playground that compiles in your
-browser:
+Read the documentation locally: a course, the language reference, the standard
+library, and a playground that compiles in your browser:
 
 ~~~sh
 sig doc serve              # http://127.0.0.1:8000/
@@ -64,7 +64,7 @@ Each archive holds:
 sigma-VERSION-linux-ARCH/
   bin/sig                  the whole toolchain in one file
   lib/libsig/ARCH/         the standard library, prebuilt (libsig.a/.so)
-  share/sigma/reference/   the language reference and playground
+  share/sigma/reference/   the documentation and playground
   LICENSE  THIRD_PARTY_NOTICES.md  licenses/
 ~~~
 
@@ -202,7 +202,9 @@ docs/book/                Language specification
 
 ## Documentation
 
-- [The Sigma language reference](docs/reference/index.md) — the rules, with runnable, tested examples
+- [Learn Sigma](docs/reference/learn/hello.md): a course in 15 chapters
+- [Language reference](docs/reference/index.md#basics): syntax and rules, with tested examples
+- [Standard library](docs/reference/std/overview.md): the modules of `std`
 - [The Sigma book](docs/book/sigma-book.md) — language and implementation specification
 - [Compiler architecture](sigma/compiler/ARCHITECTURE.md)
 - [Standard-library architecture](sigma/lib/std/ARCHITECTURE.md)

@@ -1,0 +1,101 @@
+// -O2: the step of a loop's pointer goes after the last access through the
+// old value (gcm.c, latestep), so no round copies one to the other; and a test
+// is not threaded into a loop's header (jthread.c), where it would hide the
+// loop from the passes that delete it. @spin counts to n^3 in three loops
+// that a formula replaces when they are found.
+// Exit code: 0, else the failing step.
+data @src = { b 1, b 2, b 3, b 4, b 5, b 6, b 7, b 255 }
+data @dst = { skip 8 }
+pub func i64 @steps(ptr(u8) %d, ptr(u8) %s, i64 %n) {
+@entry:
+    jmp @loop
+@loop:
+    %p = phi ptr(u8) @entry %d, @loop %p1
+    %q = phi ptr(u8) @entry %s, @loop %q1
+    %k = phi i64 @entry %n, @loop %k1
+    %p1 = offset ptr(u8) %p, i64 1
+    %q1 = offset ptr(u8) %q, i64 1
+    %c = load u8, ptr(u8) %q
+    %c1 = add u8 %c, 1
+    store u8 %c1, ptr(u8) %p
+    %k1 = sub i64 %k, 1
+    %z = cne i64 %k1, 0
+    jnz %z, @loop, @done
+@done:
+    ret i64 %n
+}
+pub func i64 @spin(i32 %which, i32 %m) {
+@entry:
+    %w = ceq i32 %which, 2
+    jnz %w, @given, @known
+@given:
+    jmp @pick
+@known:
+    jmp @pick
+@pick:
+    %n = phi i32 @given %m, @known 46
+    %some = csgt i32 %n, 0
+    jnz %some, @outer, @none
+@outer:
+    %a = phi i32 @pick 0, @outer2 %a1
+    %x0 = phi i64 @pick 0, @outer2 %x3
+    jmp @middle
+@middle:
+    %b = phi i32 @outer 0, @middle2 %b1
+    %x1 = phi i64 @outer %x0, @middle2 %x3
+    jmp @inner
+@inner:
+    %c = phi i32 @middle 0, @inner %c1
+    %x2 = phi i64 @middle %x1, @inner %x3
+    %x3 = add i64 %x2, 1
+    %c1 = add nsw i32 %c, 1
+    %mc = cslt i32 %c1, %n
+    jnz %mc, @inner, @middle2
+@middle2:
+    %b1 = add nsw i32 %b, 1
+    %mb = cslt i32 %b1, %n
+    jnz %mb, @middle, @outer2
+@outer2:
+    %a1 = add nsw i32 %a, 1
+    %ma = cslt i32 %a1, %n
+    jnz %ma, @outer, @end
+@end:
+    ret i64 %x3
+@none:
+    ret i64 0
+}
+pub func i64 @main() {
+@entry:
+    %r1 = call i64 @steps(ptr(u8) @dst, ptr(u8) @src, i64 8)
+    %e1 = cne i64 %r1, 8
+    jnz %e1, @f1, @s1
+@f1:
+    ret i64 1
+@s1:
+    %w = bitcast ptr(u8) @dst to ptr(u64)
+    %v = load u64, ptr(u64) %w
+    %e2 = cne u64 %v, 2259522249032450
+    jnz %e2, @f2, @s2
+@f2:
+    ret i64 2
+@s2:
+    %r3 = call i64 @spin(i32 1, i32 5)
+    %e3 = cne i64 %r3, 97336
+    jnz %e3, @f3, @s3
+@f3:
+    ret i64 3
+@s3:
+    %r4 = call i64 @spin(i32 2, i32 5)
+    %e4 = cne i64 %r4, 125
+    jnz %e4, @f4, @s4
+@f4:
+    ret i64 4
+@s4:
+    %r5 = call i64 @spin(i32 2, i32 0)
+    %e5 = cne i64 %r5, 0
+    jnz %e5, @f5, @s5
+@f5:
+    ret i64 5
+@s5:
+    ret i64 0
+}

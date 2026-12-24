@@ -43,5 +43,9 @@ func main[] {
     gba::write32[gba::EWRAM + 4, fx as u32];
     gba::write32[gba::EWRAM + 8, dv as u32];
     gba::write32[gba::EWRAM + 12, end];
+    // it ticks once in 1024 cycles, more than the lines above take
+    over[i = 0 until 1000] {
+        if[timer::ticks[] > 0] { break; };
+    };
     gba::write32[gba::EWRAM + 16, (timer::ticks[] > 0) as u32];
 }

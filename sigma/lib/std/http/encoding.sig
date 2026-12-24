@@ -3,16 +3,19 @@
  *
  * HTTP message framing (Content-Length / Transfer-Encoding) is handled by
  * std::http::codec first. This layer then decodes the representation bytes:
- * gzip is RFC 1952; HTTP "deflate" is the zlib-wrapped RFC 1951 form. The
- * decoded bytes are written to a caller-owned destination slice.
+ * gzip is RFC 1952; HTTP "deflate" is the zlib-wrapped RFC 1951 form; zstd is
+ * RFC 8878 and br, Brotli, RFC 7932. The decoded bytes are written to a
+ * caller-owned destination slice.
  */
 
 mode[functional];
 
 use[std::core::strings];
+use[std::comp::brotli];
 use[std::comp::error];
 use[std::comp::gzip];
 use[std::comp::zlib];
+use[std::comp::zstd];
 use[std::http::codec];
 
 private func trim_ows[s: str] return[str] {
@@ -30,10 +33,25 @@ private func trim_ows[s: str] return[str] {
  * The returned count is the decoded body size; the Response is not mutated.
  * Empty/identity bodies are copied as-is. Multiple stacked codings must be
  * decoded in reverse order by the caller using successive scratch slices.
+ *
+ * "br" needs working memory, which this function has not been given: it
+ * answers ScratchTooSmall. Leave br out of Accept-Encoding, or call
+ * decode_response_body_with.
  */
 func decode_response_body[
     response: codec::Response,
     dst: mut slice[u8],
+] return[i64!error::CompError] {
+    mut none: array[u32, 1];
+    return decode_response_body_with[response, dst, none[0 until 0]];
+}
+
+// The same, with work for "br": brotli::DECODE_WORK entries are enough for
+// any body, brotli::MIN_WORK for most small ones. Other codings ignore it.
+func decode_response_body_with[
+    response: codec::Response,
+    dst: mut slice[u8],
+    work: mut slice[u32],
 ] return[i64!error::CompError] {
     expr coding            = trim_ows[response.headers.get["Content-Encoding"]];
     expr body              = response.body as slice[u8];
@@ -64,6 +82,12 @@ func decode_response_body[
     if[strings::equal_fold[coding, "deflate"]] {
         // RFC 9110 defines the HTTP deflate coding as a zlib data format.
         return zlib::decompress[body, dst];
+    };
+    if[strings::equal_fold[coding, "zstd"]] {
+        return zstd::decompress[body, dst];
+    };
+    if[strings::equal_fold[coding, "br"]] {
+        return brotli::decompress[body, dst, work];
     };
     return Err[error::CompError.UnsupportedVersion];
 }

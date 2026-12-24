@@ -471,3 +471,82 @@ gcm(Fn *fn)
 		printfn(fn, stderr);
 	}
 }
+
+static int
+reads(Ins *i, Ref r)
+{
+	return req(i->arg[0], r) || req(i->arg[1], r);
+}
+
+/* the last access through p after its step i, which can follow it; or 0 */
+static Ins *
+laststep(Fn *fn, Blk *b, Ins *i, Ref p)
+{
+	Ins *j, *last;
+
+	last = 0;
+	for (j=i+1; j<&b->ins[b->nins]; j++)
+		if (reads(j, p))
+			last = j;
+	/* a compare keeps its place right before what reads the flags */
+	if (!last || !(isload(last->op) || isstore(last->op)))
+		return 0;
+	for (j=i+1; j<=last; j++)
+		if (reads(j, i->to) || req(j->to, b->jmp.arg)
+		|| isarg(j->op) || j->op == Ocall
+		|| j->op == Osel0 || j->op == Osel1
+		|| (rtype(j->to) == RTmp && j->to.val < Tmp0))
+			return 0;
+	return last;
+}
+
+/* `*p++`: the step of a loop's pointer or counter goes after the last access
+ * through the old value, so both can have one register; before it both are
+ * alive and each round copies one to the other.
+ * requires ssa form and use info, keeps them */
+void
+latestep(Fn *fn)
+{
+	Blk *b, *d;
+	Phi *p;
+	Ins *i, *last, step;
+	Ref r;
+	uint n, k, u;
+	int out, moved;
+
+	moved = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (p=b->phi; p; p=p->link)
+			for (k=0; k<p->narg; k++) {
+				r = p->arg[k];
+				if (p->blk[k]->id < b->id || p->cls != Kl
+				|| rtype(r) != RTmp || r.val < Tmp0
+				|| fn->tmp[r.val].ndef != 1)
+					continue;
+				d = fn->rpo[fn->tmp[r.val].bid];
+				for (i=d->ins; i<&d->ins[d->nins]; i++)
+					if (req(i->to, r))
+						break;
+				if (i == &d->ins[d->nins] || i->op != Oadd
+				|| !req(i->arg[0], p->to)
+				|| rtype(i->arg[1]) != RCon)
+					continue;
+				/* the old value is not needed further on */
+				out = req(d->jmp.arg, p->to);
+				for (u=0; u<fn->tmp[p->to.val].nuse; u++)
+					if (fn->tmp[p->to.val].use[u].type == UPhi
+					|| fn->tmp[p->to.val].use[u].bid > d->id)
+						out = 1;
+				if (out || !(last = laststep(fn, d, i, p->to)))
+					continue;
+				step = *i;
+				memmove(i, i+1, (last - i) * sizeof *i);
+				*last = step;
+				moved = 1;
+			}
+	}
+	/* isel finds a definition by its address */
+	if (moved)
+		filluse(fn);
+}

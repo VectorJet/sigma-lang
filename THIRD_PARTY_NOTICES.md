@@ -86,6 +86,15 @@ by the Unicode License v3, preserved in
 
 > Copyright © 1991-2025 Unicode, Inc.
 
+## Brotli — static dictionary
+
+**sigma/lib/std/comp/brotli/dictionary.sig** is the dictionary every Brotli
+decoder has to have (RFC 7932, appendix A), generated from Google's Brotli
+repository by **tools/comp/genbrotli.sigs**. The MIT license is preserved in
+[licenses/BROTLI-LICENSE](licenses/BROTLI-LICENSE):
+
+> Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+
 ## LLVM — optimizer pass designs
 
 Several sigIL and sigcc passes (**sigma/sigil/** licm.c, loopdel.c, shrink.c,

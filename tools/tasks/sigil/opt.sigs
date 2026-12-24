@@ -108,6 +108,66 @@ check::expect[c0[..], "\\smulq", "unsigned mul overflow test must collapse to a 
 check::expect_not[c2[..], "\\smulq", "unsigned mul overflow test must collapse to a compare at -O2 only"]?;
 check::expect_not[c2[..], "imulq \\$8", "mul 8 must become shlq 3 at -O2"]?;
 check::expect[c2[..], "shlq \\$3", "mul 8 must become shlq 3 at -O2"]?;
+// flags tested twice, a range test in two compares, masked shift counts and
+// a zero to subtract from: none of them is left at -O2
+runs["arm64", "-O0", "tests/sigil/test_opt_flags.sigil", "opt_flags_0", "", 0, "test_opt_flags edge values"]?;
+runs["arm64", "-O2", "tests/sigil/test_opt_flags.sigil", "opt_flags_2", "", 0, "test_opt_flags edge values"]?;
+runs["amd64_sysv", "-O2", "tests/sigil/test_opt_flags.sigil", "opt_flags_x", "", 0, "test_opt_flags edge values"]?;
+runs["rv64", "-O2", "tests/sigil/test_opt_flags.sigil", "opt_flags_r", "", 0, "test_opt_flags edge values"]?;
+expr fl  = asm_text["-O2", "arm64", "tests/sigil/test_opt_flags.sigil"]?;
+expr fch = sigil::section[fl[..], "^chain:", "^\\.size chain"]?;
+expr fab = sigil::section[fl[..], "^above:", "^\\.size above"]?;
+expr fat = sigil::section[fl[..], "^atleast:", "^\\.size atleast"]?;
+expr fsh = sigil::section[fl[..], "^left63:", "^\\.size left63"]?;
+expr fs3 = sigil::section[fl[..], "^left31:", "^\\.size left31"]?;
+expr fne = sigil::section[fl[..], "^minus:", "^\\.size minus"]?;
+check::expect_not[fch[..], "\\s(cset|cbnz|cbz)\\s", "a chain of || must branch on its compares alone"]?;
+check::ok[sigil::count[fab[..], "\\s(cmp|cmn|tbnz|tbz)\\s"]? == 1, "x < 0 | x > c must be one compare"]?;
+check::ok[sigil::count[fat[..], "\\s(cmp|cmn|tbnz|tbz)\\s"]? == 1, "x >= c | x < 0 must be one compare"]?;
+check::expect_not[fsh[..], "\\sand\\s", "a 64-bit shift needs no mask of 63 on its count"]?;
+check::expect[fs3[..], "\\sand\\s", "a 64-bit shift needs its mask of 31"]?;
+check::expect[fne[..], "\\sneg\\s", "0 - x must be a neg"]?;
+// a pointer steps after its last access, and three counting loops go
+runs["arm64", "-O0", "tests/sigil/test_opt_steps.sigil", "opt_steps_0", "", 0, "test_opt_steps"]?;
+runs["arm64", "-O2", "tests/sigil/test_opt_steps.sigil", "opt_steps_2", "", 0, "test_opt_steps"]?;
+runs["amd64_sysv", "-O2", "tests/sigil/test_opt_steps.sigil", "opt_steps_x", "", 0, "test_opt_steps"]?;
+runs["rv64", "-O2", "tests/sigil/test_opt_steps.sigil", "opt_steps_r", "", 0, "test_opt_steps"]?;
+expr st  = asm_text["-O2", "arm64", "tests/sigil/test_opt_steps.sigil"]?;
+expr sst = sigil::section[st[..], "^steps:", "^\\.size steps"]?;
+expr ssp = sigil::section[st[..], "^spin:", "^\\.size spin"]?;
+check::ok[sigil::count[sst[..], "\\smov\\s"]? <= 3, "a pointer must step after its last access, in one register"]?;
+check::expect_not[ssp[..], "\\sblt\\s", "a test threaded into a loop's header must not keep the loop"]?;
+expr ac = sigil::text_of[["-O2", "--strict-aliasing", "-t", "arm64", "tests/sigil/test_opt_access_types.sigil"]]?;
+check::expect[ac[..], "\\.4s", "jump threading must keep the access types a vectorized loop needs"]?;
+// a 32-bit and a 64-bit phi of the same constants stay two values
+runs["arm64", "-O0", "tests/sigil/test_opt_phi_width.sigil", "opt_phi_width_0", "", 0, "test_opt_phi_width"]?;
+runs["arm64", "-O2", "tests/sigil/test_opt_phi_width.sigil", "opt_phi_width_2", "", 0, "test_opt_phi_width"]?;
+runs["amd64_sysv", "-O2", "tests/sigil/test_opt_phi_width.sigil", "opt_phi_width_x", "", 0, "test_opt_phi_width"]?;
+runs["rv64", "-O2", "tests/sigil/test_opt_phi_width.sigil", "opt_phi_width_r", "", 0, "test_opt_phi_width"]?;
+// a 32-bit store or compare needs no mask of the low 32 bits before it
+runs["arm64", "-O0", "tests/sigil/test_opt_low32.sigil", "opt_low32_0", "", 0, "test_opt_low32"]?;
+runs["arm64", "-O2", "tests/sigil/test_opt_low32.sigil", "opt_low32_2", "", 0, "test_opt_low32"]?;
+runs["amd64_sysv", "-O2", "tests/sigil/test_opt_low32.sigil", "opt_low32_x", "", 0, "test_opt_low32"]?;
+runs["rv64", "-O2", "tests/sigil/test_opt_low32.sigil", "opt_low32_r", "", 0, "test_opt_low32"]?;
+expr lo  = asm_text["-O2", "arm64", "tests/sigil/test_opt_low32.sigil"]?;
+expr lpu = sigil::section[lo[..], "^put:", "^\\.size put"]?;
+expr lal = sigil::section[lo[..], "^alike:", "^\\.size alike"]?;
+expr lfe = sigil::section[lo[..], "^fewer:", "^\\.size fewer"]?;
+check::expect_not[lpu[..], "4294967295", "a 32-bit store needs no mask of the low 32 bits"]?;
+check::expect_not[lal[..], "4294967295", "a 32-bit compare needs no mask of the low 32 bits"]?;
+check::expect[lfe[..], "16777215|ubfx", "a mask of fewer bits must stay before a 32-bit store"]?;
+// a prefetch stays though nothing uses it, and is no memory access
+runs["arm64", "-O0", "tests/sigil/test_opt_prefetch.sigil", "opt_prefetch_0", "", 0, "test_opt_prefetch"]?;
+runs["arm64", "-O2", "tests/sigil/test_opt_prefetch.sigil", "opt_prefetch_2", "", 0, "test_opt_prefetch"]?;
+runs["amd64_sysv", "-O2", "tests/sigil/test_opt_prefetch.sigil", "opt_prefetch_x", "", 0, "test_opt_prefetch"]?;
+runs["rv64", "-O2", "tests/sigil/test_opt_prefetch.sigil", "opt_prefetch_r", "", 0, "test_opt_prefetch"]?;
+expr pfa = asm_text["-O2", "arm64", "tests/sigil/test_opt_prefetch.sigil"]?;
+expr pfx = asm_text["-O2", "amd64_sysv", "tests/sigil/test_opt_prefetch.sigil"]?;
+expr pfs = sigil::section[pfa[..], "^some:", "^\\.size some"]?;
+expr pft = sigil::section[pfx[..], "^some:", "^\\.size some"]?;
+check::ok[sigil::count[pfs[..], "prfm.pldl1keep"]? == 3, "arm64 lost a prefetch"]?;
+check::ok[sigil::count[pft[..], "prefetcht0"]? == 3, "amd64 lost a prefetch"]?;
+check::ok[sigil::count[pfs[..], "ldr.x"]? == 1, "a prefetch must not stop a load being known"]?;
 // AArch64 fuses compare-with-zero branches to cbz/cbnz
 expr cb = asm_text["-O2", "arm64", "tests/sigil/test_arm64_cbz.sigil"]?;
 check::expect[cb[..], "^\\s*cbnz?\\s", "arm64 jnz of a boolean parameter should use cbz/cbnz"]?;

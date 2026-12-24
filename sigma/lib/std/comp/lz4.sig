@@ -14,7 +14,7 @@ mode[functional];
 
 use[std::comp::error];
 use[std::comp::checksum];
-use[read_le32, read_le64 from std::comp::checksum];
+use[load32, load64 from std::comp::wire];
 
 const HASH_ENTRIES: i64     = 4096;
 const FRAME_BLOCK_MAX: i64  = 65536;
@@ -60,7 +60,7 @@ private func put_le64[dst: mut slice[u8], at: i64, value: u64] {
 }
 
 private func hash4[data: slice[u8], at: i64] return[i64] {
-    expr v = read_le32[data, at];
+    expr v = load32[data, at];
     return (((v *% 2654435761) >> 20) & 4095) as i64;
 }
 
@@ -317,7 +317,7 @@ func decompress_frame[src: slice[u8], dst: mut slice[u8]] return[i64!error::Comp
     if[src[4] != 108 || src[5] != 64] {
         return Err[error::CompError.UnsupportedVersion];
     };
-    expr content_size = read_le64[src, 6];
+    expr content_size = load64[src, 6];
     if[content_size > (cap as u64)] {
         return Err[error::CompError.OutputTooSmall];
     };
@@ -333,7 +333,7 @@ func decompress_frame[src: slice[u8], dst: mut slice[u8]] return[i64!error::Comp
         if[ip + 4 > n] {
             return Err[error::CompError.Truncated];
         };
-        expr block_word = read_le32[src, ip];
+        expr block_word = load32[src, ip];
         set ip += 4;
         if[block_word == 0] {
             set ended = true;
@@ -378,7 +378,7 @@ func decompress_frame[src: slice[u8], dst: mut slice[u8]] return[i64!error::Comp
     if[(out_pos as u64) != content_size] {
         return Err[error::CompError.CorruptData];
     };
-    if[read_le32[src, ip] != checksum::xxh32[dst[0 until out_pos], 0]] {
+    if[load32[src, ip] != checksum::xxh32[dst[0 until out_pos], 0]] {
         return Err[error::CompError.BadChecksum];
     };
     return Ok[out_pos];

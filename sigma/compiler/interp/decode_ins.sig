@@ -52,6 +52,7 @@ use[
     K_OR,
     K_PHI,
     K_POPCNT,
+    K_PREFETCH,
     K_PROV,
     K_RANGE,
     K_REM,
@@ -867,7 +868,7 @@ export func decode_ins[ins: i64] return[i64] {
         set_ins[ins, O_HALT, 0, 0 -% 1, 0, 0, 0, 0, 0];
         return 1;
     };
-    if[k == K_BARRIER] {
+    if[k == K_BARRIER || k == K_PREFETCH] {
         set_ins[ins, O_NOP, 0, 0 -% 1, 0, 0, 0, 0, 0];
         return 1;
     };

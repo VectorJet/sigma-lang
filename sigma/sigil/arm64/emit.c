@@ -83,6 +83,7 @@ static Omap omap[] = {
 	{ Ostorel, Kw, "str %L0, %M1" },
 	{ Ostores, Kw, "str %S0, %M1" },
 	{ Ostored, Kw, "str %D0, %M1" },
+	{ Oprefetch, Kw, "prfm pldl1keep, %M0" },
 	{ Oloadsb, Ki, "ldrsb %=, %M0" },
 	{ Oloadub, Ki, "ldrb %W=, %M0" },
 	{ Oloadsh, Ki, "ldrsh %=, %M0" },
@@ -339,6 +340,8 @@ emitf_direct(char *s, Ins *i, E *e)
 					a64_shift(p, sht, (int)amt);
 				} else if (!strcmp(lit, "sp"))
 					a64_reg(p, 'x', 31, 1);
+				else if (!strcmp(lit, "pldl1keep"))
+					; /* the only kind of prfm */
 				else if (a64_cond(p, lit))
 					goto fail;
 			} else {
@@ -2387,7 +2390,10 @@ arm64_emitfn(Fn *fn, FILE *out)
 			c = b->jmp.type - Jjf;
 			if (c < 0 || c > NCmp)
 				die("unhandled jump %d", b->jmp.type);
-			if (b->link == b->s2) {
+			/* neither is next: the conditional branch is the one that
+			 * goes back, so that a loop runs one branch a turn */
+			if (b->link == b->s2 || (b->link != b->s1
+			&& b->s1->id <= b->id && b->s2->id > b->id)) {
 				t = b->s1;
 				b->s1 = b->s2;
 				b->s2 = t;

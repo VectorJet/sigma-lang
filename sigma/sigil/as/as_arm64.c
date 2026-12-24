@@ -415,6 +415,12 @@ parse_op(As *a, char *s, Op *o)
 		o->imm = 10;
 		return 0;
 	}
+	if (!strcasecmp(s, "pldl1keep")) { /* prfm: read soon, keep in every cache */
+		o->kind = OP_IMM;
+		o->isconst = 1;
+		o->imm = 0;
+		return 0;
+	}
 	if (!strcasecmp(s, "ish")) {
 		o->kind = OP_IMM;
 		o->isconst = 1;
@@ -597,7 +603,11 @@ ldst(Ctx *c, const char *mn, Op *o, int n)
 		m->hasoff = 1;
 	}
 	load = mn[0] == 'l';
-	if (!strcmp(mn, "ldr") || !strcmp(mn, "str")) {
+	if (!strcmp(mn, "prfm")) {
+		/* encoded as a load whose register number is the kind */
+		size = 3;
+		opc = 2;
+	} else if (!strcmp(mn, "ldr") || !strcmp(mn, "str")) {
 		switch (rt->k) {
 		case K_X: size = 3; opc = load; break;
 		case K_W: size = 2; opc = load; break;
@@ -1462,6 +1472,23 @@ enc_ldst(Ctx *c, const char *mn, uint32_t arg, Op *o, int n)
 	return ldst(c, mn, o, n);
 }
 
+/* prfm pldl1keep, [mem]; the compiler's own emitter leaves the kind out */
+static int
+enc_prfm(Ctx *c, const char *mn, uint32_t arg, Op *o, int n)
+{
+	Op p[2];
+
+	(void)arg;
+	if (n < 1 || n > 2 || o[n - 1].kind != OP_MEM || o[n - 1].mode
+	|| (n == 2 && (o[0].kind != OP_IMM || o[0].imm != 0)))
+		return bad(c);
+	memset(p, 0, sizeof p);
+	p[0].kind = OP_REG;
+	p[0].r.k = K_X;
+	p[1] = o[n - 1];
+	return ldst(c, mn, p, 2);
+}
+
 static int
 enc_ldstp(Ctx *c, const char *mn, uint32_t arg, Op *o, int n)
 {
@@ -1804,6 +1831,7 @@ static const Enc enctab[] = {
 	E("nop",   enc_put0, 0xd503201fu),
 	G("orn",   enc_logical, 4 | 1),
 	G("orr",   enc_logical, 1),
+	E("prfm",  enc_prfm, 0),
 	E("rbit",  enc_clz, 0),
 	E("ret",   enc_ret, 0),
 	G("ror",   enc_shift, 11),

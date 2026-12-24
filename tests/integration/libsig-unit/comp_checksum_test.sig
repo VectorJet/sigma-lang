@@ -1,7 +1,7 @@
 // std::comp checksums: IEEE / Castagnoli CRC-32, Adler-32 and xxHash vectors.
 // flags: --test
 // args: -q
-// expect-out: test result: ok. 6 passed; 0 failed; 0 filtered out
+// expect-out: test result: ok. 8 passed; 0 failed; 0 filtered out
 use[std::comp::checksum];
 
 func test_crc[] {
@@ -9,6 +9,25 @@ func test_crc[] {
     test::eq[checksum::crc32c["123456789" as slice[u8]] as i64, 3808858755 as i64];
     test::eq[checksum::crc32["" as slice[u8]] as i64, 0];
     test::eq[checksum::crc32c["" as slice[u8]] as i64, 0];
+}
+
+func test_crc64[] {
+    test::check[checksum::crc64["123456789" as slice[u8]] == 0x995DC9BBDF1939FA, "the check value of CRC-64/XZ"];
+    test::check[checksum::crc64["" as slice[u8]] == 0, "nothing sums to nothing"];
+}
+
+// It goes 16 bytes at a time from 4096 on. The sums are from a program that goes bit by bit.
+func test_crc64_long[] {
+    mut data: array[u8, 5000];
+    over[i = 0 until 5000] { set data[i] = ((i * 7 + (i >> 8) * 13) & 255) as u8; };
+    test::check[checksum::crc64[data[0 until 4095]] == 0x909C2242E760C9A7, "4095 bytes"];
+    test::check[checksum::crc64[data[0 until 4096]] == 0xD2AD6189234A7A8B, "4096 bytes"];
+    test::check[checksum::crc64[data[0 until 4097]] == 0xB6597B00034DD799, "4097 bytes"];
+    test::check[checksum::crc64[data[0 until 4103]] == 0x516D7E79A8BA3F2B, "4103 bytes"];
+    test::check[checksum::crc64[data[0 until 4111]] == 0x10EC381CEC95658D, "4111 bytes"];
+    test::check[checksum::crc64[data[0 until 4112]] == 0x2BAD3A12A3D65196, "4112 bytes"];
+    test::check[checksum::crc64[data[0 until 5000]] == 0xAB26819C837B7CC6, "5000 bytes"];
+    test::check[checksum::crc64[data[3 until 4500]] == 0x2E2E0E54644083D4, "off a word"];
 }
 
 func test_adler[] {

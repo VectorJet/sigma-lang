@@ -492,6 +492,7 @@ sel(Ins i, Num *tn, Fn *fn)
 		seladdr(&i.arg[1], tn, fn);
 		goto Emit;
 	case Oqld:
+	case Oprefetch:
 	case_Oload:
 		seladdr(&i.arg[0], tn, fn);
 		goto Emit;

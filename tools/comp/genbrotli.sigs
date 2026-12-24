@@ -1,0 +1,47 @@
+#!/usr/bin/env -S sigc run
+/*
+ * tools/comp/genbrotli.sigs — generate sigma/lib/std/comp/brotli/dictionary.sig,
+ * the static dictionary of RFC 7932 appendix A, from the binary copy in
+ * google/brotli:
+ *
+ *     git clone --depth 1 https://github.com/google/brotli refs/brotli
+ *     build/sigc run tools/comp/genbrotli.sigs
+ */
+caps[fs, proc, env];
+use[std::io];
+use[std::script];
+use[std::comp::checksum];
+use[std::collections::text];
+use[std::alloc::heap];
+
+const IN: str  = "refs/brotli/c/common/dictionary.bin";
+const OUT: str = "sigma/lib/std/comp/brotli/dictionary.sig";
+
+const LEN: u64 = 122784;
+const CRC: u32 = 0x5136cb04; // given in the RFC
+
+const HEAD: str = "/*\n * std/comp/brotli/dictionary — the words every brotli decoder knows (RFC 7932\n * appendix A). GENERATED, DO NOT EDIT.\n *\n * Regenerate with: build/sigc run tools/comp/genbrotli.sigs\n *\n * Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors, MIT license\n * (licenses/BROTLI-LICENSE).\n */\n\nmode[functional];\n\n// words of 4 to 24 bytes, shortest first\nexpr WORDS: str = \"";
+const HEX: str  = "0123456789abcdef";
+
+expr words = script::read[IN]?;
+if[words.len != LEN || checksum::crc32[words as slice[u8]] != CRC] {
+    io::eprint[[IN, ": not the dictionary of RFC 7932\n"]];
+    return 1;
+};
+mut out = text::builder_new[heap::default_allocator[]];
+out.append[HEAD]?;
+over[i = 0 until words.len] {
+    expr c = words[i];
+    if[c == 34 || c == 92] {
+        out.append["\\"]?;
+        out.append[words[i until i + 1]]?;
+    } elif[c >= 32 && c < 127] {
+        out.append[words[i until i + 1]]?;
+    } else {
+        out.append["\\x"]?;
+        out.append[HEX[(c >> 4) as u64 until (c >> 4) as u64 + 1]]?;
+        out.append[HEX[(c & 15) as u64 until (c & 15) as u64 + 1]]?;
+    };
+};
+out.append["\";\n"]?;
+script::write[OUT, out.as_str[]]?;

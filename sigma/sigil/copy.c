@@ -412,6 +412,9 @@ phieq(Phi *pa, Phi *pb)
 	Ref r;
 	uint n;
 
+	/* -1 as a w is not -1 as an l */
+	if (pa->cls != pb->cls)
+		return 0;
 	if ((sigil_type_is_address(pa->sigil_ty)
 	|| sigil_type_is_address(pb->sigil_ty))
 	&& (!pa->sigil_ty || !pb->sigil_ty

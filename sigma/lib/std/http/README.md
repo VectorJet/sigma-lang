@@ -34,8 +34,8 @@ std::http::codec (re-exported by std::http) provides:
 - Buffered read_request, read_request_from, and read_response, plus
   write_request_to, write_response_to, and write_response_head_to.
 - `std::http::encoding::decode_response_body`, which decodes one already-framed
-  `Content-Encoding: gzip` or `Content-Encoding: deflate` representation into
-  caller-provided storage. HTTP `deflate` uses the zlib wrapper. Stacked content
+  `gzip`, `deflate` or `zstd` representation into caller-provided storage;
+  `decode_response_body_with` also takes the working memory `br` needs. HTTP `deflate` uses the zlib wrapper. Stacked content
   codings are explicit successive decode steps, in reverse application order.
 
 parse_request and parse_response parse a complete framed message from the

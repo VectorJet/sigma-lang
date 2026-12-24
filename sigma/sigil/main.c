@@ -1100,6 +1100,8 @@ func_body(Sink *sink, Fn *fn)
 		abiregs(fn);
 	fillcfg(fn);
 	filluse(fn);
+	if (optlevel >= 2 && !skip("latestep"))
+		latestep(fn);
 	T.isel(fn);
 	if (optlevel >= 1)
 		run_pass(PSRemat, fn);

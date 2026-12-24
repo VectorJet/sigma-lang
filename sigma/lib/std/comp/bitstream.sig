@@ -4,8 +4,8 @@
  * DEFLATE numbers bits from the low bit of each byte. Reader and Writer keep
  * an absolute bit cursor and borrow caller-owned byte slices. StreamReader
  * and StreamWriter bridge the same bit order to std::io with fixed 1 KiB
- * buffers. None of these APIs allocates. The backward reader used by
- * Zstandard's FSE/Huffman formats will live beside this API when added.
+ * buffers. None of these APIs allocates. Zstandard reads its bits backwards;
+ * that is in std::comp::zstd.
  */
 
 mode[functional];

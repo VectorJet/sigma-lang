@@ -1,9 +1,10 @@
 // HTTP Content-Encoding integration after message framing.
 // flags: --test
 // args: -q
-// expect-out: test result: ok. 4 passed; 0 failed; 0 filtered out
+// expect-out: test result: ok. 6 passed; 0 failed; 0 filtered out
 use[std::http::codec];
 use[std::http::encoding];
+use[std::comp::brotli];
 use[std::comp::error];
 
 func test_gzip_content_encoding[] {
@@ -47,7 +48,7 @@ func test_identity_content_encoding[] {
 
 func test_unknown_content_encoding[] {
     mut headers = codec::headers_new[];
-    headers.add["Content-Encoding", "br"];
+    headers.add["Content-Encoding", "compress"];
     mut response = codec::Response[major = 1, minor = 1, status = 200, reason = "OK",
         headers = headers, body = "encoded", chunked = false, consumed = 0];
     mut out: array[u8, 64];
@@ -59,5 +60,40 @@ func test_unknown_content_encoding[] {
     match encoding::decode_response_body[response, out[..]] {
         Ok[n] => { test::check[false, "duplicate HTTP coding accepted"]; },
         Err[e] => { test::check[e == error::CompError.UnsupportedVersion, "duplicate HTTP coding error"]; },
+    };
+}
+
+func test_zstd_content_encoding[] {
+    mut packed: array[u8, 26] = [
+        40, 181, 47, 253, 36, 30, 109, 0, 0, 56, 104, 101, 108, 108, 111, 32,
+        33, 1, 0, 169, 75, 17, 95, 89, 154, 200];
+    mut headers = codec::headers_new[];
+    headers.add["Content-Encoding", "zstd"];
+    mut response = codec::Response[major = 1, minor = 1, status = 200, reason = "OK",
+        headers = headers, body = packed[..] as str, chunked = false, consumed = 0];
+    mut out: array[u8, 64];
+    match encoding::decode_response_body[response, out[..]] {
+        Ok[n] => { test::eq[n, 30]; test::eq_str[out[0 until (n as u64)] as str, "hello hello hello hello hello!"]; },
+        Err[e] => { test::check[false, "HTTP zstd content encoding"]; },
+    };
+}
+
+func test_br_content_encoding[] {
+    mut packed: array[u8, 24] = [
+        27, 29, 0, 248, 141, 148, 110, 222, 68, 85, 134, 214, 32, 33, 108, 111,
+        74, 17, 122, 226, 128, 82, 13, 1];
+    mut headers = codec::headers_new[];
+    headers.add["Content-Encoding", "br"];
+    mut response = codec::Response[major = 1, minor = 1, status = 200, reason = "OK",
+        headers = headers, body = packed[..] as str, chunked = false, consumed = 0];
+    mut out: array[u8, 64];
+    mut work: array[u32, brotli::MIN_WORK];
+    match encoding::decode_response_body_with[response, out[..], work[..]] {
+        Ok[n] => { test::eq[n, 30]; test::eq_str[out[0 until (n as u64)] as str, "hello hello hello hello hello!"]; },
+        Err[e] => { test::check[false, "HTTP br content encoding"]; },
+    };
+    match encoding::decode_response_body[response, out[..]] {
+        Ok[n] => { test::check[false, "br decoded without work"]; },
+        Err[e] => { test::check[e == error::CompError.ScratchTooSmall, "br asks for work"]; },
     };
 }

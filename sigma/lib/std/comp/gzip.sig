@@ -11,7 +11,7 @@ mode[functional];
 
 use[std::comp::error];
 use[std::comp::checksum];
-use[read_le32 from std::comp::checksum];
+use[load32 from std::comp::wire];
 use[std::comp::bitstream];
 use[std::comp::deflate];
 
@@ -125,8 +125,8 @@ func decompress[src: slice[u8], dst: mut slice[u8]] return[i64!error::CompError]
     if[trailer + 8 < n] {
         return Err[error::CompError.CorruptData];
     };
-    if[read_le32[src, trailer] != checksum::crc32[dst[0 until (written as u64)]] ||
-        read_le32[src, trailer + 4] != (written as u32)] {
+    if[load32[src, trailer] != checksum::crc32[dst[0 until (written as u64)]] ||
+        load32[src, trailer + 4] != (written as u32)] {
         return Err[error::CompError.BadChecksum];
     };
     return Ok[written];

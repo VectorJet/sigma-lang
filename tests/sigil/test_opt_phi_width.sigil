@@ -1,0 +1,48 @@
+// -O2: a 32-bit and a 64-bit phi of the same constants are not one value
+// (copy.c, phieq). gvn kept the one written last for both: here the narrow
+// one, and rv64's isel refuses a 32-bit value in a 64-bit compare.
+// Exit code: 0, else the failing step.
+data @out = { skip 8 }
+noinline func i64 @twin(i64 %c, i64 %x, ptr(i32) %o) {
+@entry:
+    %z = cne i64 %c, 0
+    jnz %z, @a, @b
+@a:
+    store i32 9, ptr(i32) %o
+    jmp @join
+@b:
+    jmp @join
+@join:
+    %w = phi i64 @a 7, @b 5
+    %n = phi i32 @a 7, @b 5
+    %l = cslt i64 %w, %x
+    jnz %l, @less, @more
+@less:
+    store i32 %n, ptr(i32) %o
+    ret i64 %w
+@more:
+    ret i64 0
+}
+pub func i64 @main() {
+@start:
+    %o = bitcast ptr(u8) @out to ptr(i32)
+    %r1 = call i64 @twin(i64 1, i64 4294967296, ptr(i32) %o)
+    %e1 = cne i64 %r1, 7
+    jnz %e1, @f1, @s1
+@f1:
+    ret i64 1
+@s1:
+    %r2 = call i64 @twin(i64 0, i64 -1, ptr(i32) %o)
+    %e2 = cne i64 %r2, 0
+    jnz %e2, @f2, @s2
+@f2:
+    ret i64 2
+@s2:
+    %v = load i32, ptr(i32) %o
+    %e3 = cne i32 %v, 7
+    jnz %e3, @f3, @s3
+@f3:
+    ret i64 3
+@s3:
+    ret i64 0
+}

@@ -1,16 +1,22 @@
 #!/usr/bin/env -S sigc run
 /*
- * tools/compiler-tools/reference_check.sigs — the language reference's code
- * blocks as tests. Every ```sigma run block in a docs/reference page is
- * extracted, compiled, and run; its stdout and exit status must match the
- * ```text expect=N block that follows it. A ```sigma compile block must
- * type-check with `-S --fragment`.
+ * tools/compiler-tools/reference_check.sigs — the documentation's code
+ * blocks as tests. Every ```sigma run block of a page in docs/reference or one
+ * of its folders is extracted, compiled, and run; its stdout and exit status
+ * must match the ```text expect=N block that follows it. A ```sigma compile
+ * block must type-check with `-S --fragment`.
  *
  * The doc is the test: there is no copy to keep in sync. Run it from the
  * repository root:
  *
- *   build/sigc run tools/tasks/reference.sigs
+ *   build/sigc run tools/tasks/reference.sigs                every page
+ *   build/sigc run tools/tasks/reference.sigs std-fs learn-  these pages
  *   build/sigc run tools/compiler-tools/reference_check.sigs --list
+ *
+ * A page is named as on the site: learn/x.md is learn-x, the same for concepts/ and std/, and
+ * any other folder's x.md is x. An argument that ends in - takes every page
+ * that begins with it. --shard=I/N checks block I of every N only; the task
+ * runs the N shards at once, each in its own directory under build/reference.
  *
  * A missing output block, a compile error, a changed line of output, or a
  * different exit status fails the gate.
@@ -23,8 +29,7 @@ use[std::collections::text];
 use[std::alloc::heap];
 use[std::process::cmd];
 
-const REF: str = "docs/reference";
-const OUT: str = "build/reference";
+const OUT: str = "build/reference/check";
 
 func slen[s: str] return[i64] {
     return strings::len[s];
@@ -34,16 +39,56 @@ func cat[parts: noescape slice[str]] return[own str!_] {
     return Ok[text::join[parts, ""]?];
 }
 
-mut list_only = false;
+// path's page: its folder counts only for learn and std
+func page_of[path: str] return[own str!_] {
+    expr base  = script::basename[path];
+    expr stem  = base[0 until slen[base] - 3] as str;
+    expr group = script::basename[script::dirname[path]];
+    if[strings::equal[group, "learn"] || strings::equal[group, "concepts"] || strings::equal[group, "std"]] {
+        return Ok[cat[[group, "-", stem]]?];
+    };
+    return Ok[cat[[stem]]?];
+}
+
+// whether the arguments ask for page: none of them names one, or one is it
+func wanted[page: str] return[bool] {
+    mut named = false;
+    over[i = 0 until script::arg_count[]] {
+        expr a = script::arg[i];
+        if[strings::starts_with[a, "--"]] {
+            continue;
+        };
+        set named = true;
+        if[strings::equal[a, page] || strings::ends_with[a, "-"] && strings::starts_with[page, a]] {
+            return true;
+        };
+    };
+    return !named;
+}
+
+script::set_echo[false];
+mut list_only  = false;
+mut shard: i64 = 0;
+mut nshard     = 1;
 over[i = 0 until script::arg_count[]] {
-    if[strings::equal[script::arg[i], "--list"]] {
+    expr a = script::arg[i];
+    if[strings::equal[a, "--list"]] {
         set list_only = true;
+    };
+    if[strings::starts_with[a, "--shard="]] {
+        expr sep   = strings::find_byte[a, 47];
+        set shard  = strings::parse_i64[a[8 until sep] as str]?;
+        set nshard = strings::parse_i64[a[sep + 1 until slen[a]] as str]?;
     };
 }
 
-script::run[["rm", "-rf", OUT]]?;
-script::run[["mkdir", "-p", OUT]]?;
+expr shard_no  = script::pad_num[shard, 0]?;
+expr shard_dir = cat[[OUT, "/", shard_no[..]]]?;
+script::run[["rm", "-rf", shard_dir[..]]]?;
+script::run[["mkdir", "-p", shard_dir[..]]]?;
 
+mut nblock       = 0;
+mut skipped      = false;
 mut nruns        = 0;
 mut ncomp        = 0;
 mut nfail        = 0;
@@ -53,9 +98,11 @@ mut pline: i64   = 0;
 mut have_rc: i64 = 0;
 mut want_rc: i64 = 0;
 
-expr pages = script::glob["docs/reference/*.md"]?;
-expr ps    = pages[..];
-mut pp     = 0;
+expr top    = script::glob["docs/reference/*.md"]?;
+expr nested = script::glob["docs/reference/*/*.md"]?;
+expr pages  = cat[[top[..], nested[..]]]?;
+expr ps     = pages[..];
+mut pp      = 0;
 limit[pp < slen[ps]] {
     expr pe   = script::line_end[ps, pp];
     expr path = ps[pp until pe] as str;
@@ -64,7 +111,11 @@ limit[pp < slen[ps]] {
     if[strings::equal[base, "README.md"]] {
         continue;
     };
-    expr page     = base[0 until slen[base] - 3] as str;
+    expr page_s = page_of[path]?;
+    expr page   = page_s[..];
+    if[!wanted[page]] {
+        continue;
+    };
     expr src      = script::read[path]?;
     expr s        = src[..];
     mut inside    = false;
@@ -114,9 +165,14 @@ limit[pp < slen[ps]] {
                     set pending = false;
                 };
                 set n += 1;
+                set nblock += 1;
+                set skipped = nblock % nshard != shard;
+                if[skipped] {
+                    continue;
+                };
                 expr num  = script::pad_num[n, 2]?;
                 expr name = cat[[page, "_", num[..]]]?;
-                expr dir  = cat[[OUT, "/", name[..]]]?;
+                expr dir  = cat[[shard_dir[..], "/", name[..]]]?;
                 script::run[["mkdir", "-p", dir[..]]]?;
                 expr sp  = cat[[dir[..], "/main.sig"]]?;
                 expr exe = cat[[dir[..], "/prog"]]?;
@@ -187,7 +243,7 @@ limit[pp < slen[ps]] {
                 continue;
             };
             if[strings::equal[kind, "expect"]] {
-                if[list_only] {
+                if[list_only || skipped] {
                     continue;
                 };
                 if[!pending] {
@@ -195,7 +251,7 @@ limit[pp < slen[ps]] {
                     io::print[cat[["  FAIL ", page, ":", sl[..], " has output but no program above it\n"]]?[..]];
                     continue;
                 };
-                expr dir = cat[[OUT, "/", pname]]?;
+                expr dir = cat[[shard_dir[..], "/", pname]]?;
                 expr oup = cat[[dir[..], "/out.txt"]]?;
                 expr ot  = script::read[oup[..]]?;
                 expr got = ot[..];

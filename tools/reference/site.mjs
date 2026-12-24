@@ -4,9 +4,15 @@
  *
  *   node tools/reference/site.mjs
  *
- * Reads docs/reference/*.md and writes build/reference/site/:
- *   index.html          the reference home
- *   <page>.html         one page per section
+ * Reads docs/reference/ and writes build/reference/site/:
+ *   index.html          the home page; its lists are the sidebar and its order
+ *   <page>.html         one page per Markdown file. learn/x.md is learn-x.html,
+ *                       concepts/x.md is concepts-x.html,
+ *                       std/x.md is std-x.html, any other folder's x.md is x.html
+ *   api-<module>.html   the declarations of each std module, from `sigc doc`
+ *                       (only when build/sigc exists); a `std::x` in a page
+ *                       links to its API page
+ *   <old page>.html     a redirect for each page that moved (MOVED below)
  *   search.json         headings and text for the client-side search
  *   site.css, site.js   copied from tools/reference/web/
  *   mark.svg            the bracket mark, also used as the favicon
@@ -16,7 +22,8 @@
  * previous/next links. No dependencies and no framework: the Markdown
  * renderer covers the subset the reference uses (headings, paragraphs,
  * lists, tables, quotes, fences). A ```sigma run fence becomes a block with
- * a Run button.
+ * a Run button. A link to a page or heading that does not exist, or a page
+ * the home page does not list, fails the build.
  *
  *   node tools/reference/site.mjs --run
  *
@@ -36,9 +43,9 @@
 import { readFile, writeFile, mkdir, readdir, copyFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, mkdtempSync, rmSync, writeFileSync, existsSync, utimesSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, relative, resolve } from "node:path";
 import { hl } from "./web/highlight.js";
 import { fileURLToPath } from "node:url";
 
@@ -56,6 +63,61 @@ const sigFlags = ["-t", "aarch64", "-O1", "--no-receipt"]; // also in web/playgr
 let compiled = 0;
 const examples = []; // every runnable block, for the playground
 let curPage = "";
+let curDir = srcDir; // the folder of the page being rendered: its links start there
+const REPO = "https://github.com/VectorJet/sigma-lang/blob/main/";
+
+/* Pages that merged into another one or changed name; their old address
+   redirects. */
+const MOVED = {
+  allocation: "std-alloc",
+  collections: "std-collections",
+  "comptime-blocks": "comptime",
+  concurrency: "std-concurrency",
+  "error-recovery": "errors",
+  examples: "learn-examples",
+  "function-values": "closures",
+  io: "std-io",
+  strings: "std-strings",
+  values: "types",
+  visibility: "modules",
+};
+
+/* The Markdown files under a folder, relative to it, sorted. */
+const mdFiles = (dir) =>
+  readdirSync(dir, { recursive: true })
+    .map((f) => String(f).replaceAll("\\", "/"))
+    .filter((f) => f.endsWith(".md") && !f.endsWith("README.md") && !f.startsWith("playground/"))
+    .sort();
+
+/* A file's page name. reference_check.sigs names pages the same way. */
+function pageOf(f) {
+  const parts = f.slice(0, -3).split("/");
+  return ["learn", "concepts", "std"].includes(parts[0]) ? parts.join("-") : parts[parts.length - 1];
+}
+
+const pageAt = new Map(mdFiles(srcDir).map((f) => [join(srcDir, f), pageOf(f)]));
+const apiPages = new Map(); // std::core::strings -> api-std-core-strings
+const pageLinks = []; // { from, page, id }: checked once every page is rendered
+const broken = [];
+
+/* The address of a Markdown link: another page, a file of the repository, or
+   the link as written. */
+function href(link) {
+  if (/^[a-z]+:/.test(link)) return link;
+  const [path, id] = link.split("#");
+  if (!path) {
+    pageLinks.push({ from: curPage, page: curPage, id });
+    return link;
+  }
+  const at = resolve(curDir, path);
+  const page = pageAt.get(at);
+  if (page) {
+    pageLinks.push({ from: curPage, page, id });
+    return `${page}.html${id ? `#${id}` : ""}`;
+  }
+  if (at.startsWith(srcDir) || !existsSync(at)) broken.push(`${curPage}: no page or file ${link}`);
+  return REPO + relative(root, at) + (id ? `#${id}` : "");
+}
 /* The guest is aarch64, so play/sdk.tgz needs an aarch64 sig. On another
    host that is build/sig-arm64 (SIG_TARGET=arm64 sh tools/sig/link.sh),
    run here under qemu-aarch64 to compile the examples and warm the cache. */
@@ -134,11 +196,19 @@ function inline(s) {
     return `\u0000${kept.length - 1}\u0000`;
   });
   s = esc(s);
-  s = s.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
+  // Code goes aside first: nothing inside it is markup.
+  s = s.replace(/`([^`]+)`/g, (_, c) => {
+    const api = apiPages.get(c);
+    kept.push(api && api !== curPage ? `<a class="api" href="${api}.html"><code>${c}</code></a>` : `<code>${c}</code>`);
+    return `\u0000${kept.length - 1}\u0000`;
+  });
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, href) =>
-    `<a href="${href.endsWith(".md") ? href.slice(0, -3) + ".html" : href}">${text}</a>`,
-  );
+  s = s.replace(/(^|\s)\*([^*\s](?:[^*]*[^*\s])?)\*(?=$|[\s.,:;)])/g, "$1<em>$2</em>");
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, link) => {
+    // A link's own code is not linked again.
+    const label = text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)].replace(/<\/?a\b[^>]*>/g, ""));
+    return `<a href="${href(link)}">${label}</a>`;
+  });
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
   return s;
 }
@@ -302,7 +372,6 @@ function renderExample(code, runnable, title = "") {
 
 /* ---- Navigation --------------------------------------------------------- */
 
-const files = (await readdir(srcDir)).filter((f) => f.endsWith(".md") && f !== "README.md").sort();
 if (withRun) {
   if (!existsSync(join(unkernelDir, "web.mjs")))
     throw new Error("--run needs unkernel: cd docs/reference/playground && npm ci");
@@ -310,13 +379,49 @@ if (withRun) {
   stageSdk();
 }
 
+/* The API pages: what `sigc doc` writes for the public declarations of std,
+   without the modules a program does not import. */
+const API_SKIP = /^std\/(platform|syntax|nit|doc|build\/(driver|executor)|test\/driver|fmt\/(driver|source)|text\/idna_tables|comp\/crc_tables)\b/;
+const apiDir = join(root, "build", "reference", "api");
+const apiFiles = [];
+if (existsSync(join(root, "build", "sigc"))) {
+  rmSync(apiDir, { recursive: true, force: true });
+  execFileSync(join(root, "build", "sigc"), ["doc", "--public", "sigma/lib/std", "-o", apiDir], {
+    cwd: root,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  for (const f of mdFiles(apiDir)) {
+    if (!f.startsWith("std") || API_SKIP.test(f)) continue;
+    apiFiles.push(f);
+    apiPages.set(f.slice(0, -3).replaceAll("/", "::"), `api-${f.slice(0, -3).replaceAll("/", "-")}`);
+  }
+} else {
+  console.log("reference site: no build/sigc, so no API pages");
+}
+
 const pages = [];
-for (const f of files) {
-  const md = await readFile(join(srcDir, f), "utf8");
-  const page = f.slice(0, -3);
+for (const [file, page] of pageAt) {
+  const md = await readFile(file, "utf8");
   curPage = page;
+  curDir = dirname(file);
   const { title, html, search, toc } = render(md);
   pages.push({ page, title, html, search, toc });
+}
+
+for (const f of apiFiles) {
+  const mod = f.slice(0, -3).replaceAll("/", "::");
+  curPage = apiPages.get(mod);
+  curDir = apiDir;
+  // The anchors are already the headings' own ids, and the concept pages are
+  // not part of the site.
+  const md = (await readFile(join(apiDir, f), "utf8"))
+    .replace(/^<a id="[^"]*"><\/a>\n/gm, "")
+    .replace(/^See also: .*? · (`[^`]*`)$/gm, "$1")
+    .replace(/\[(`?[^\]]+`?)\]\([^)#]*\.md\)/g, "$1")
+    // sigc doc keeps the dash of a name such as `and_`; slug() drops it
+    .replace(/\]\(#([^)]*?)-\)/g, "](#$1)");
+  const { html, toc } = render(md);
+  pages.push({ page: curPage, title: mod, html, toc, api: true, search: [{ section: mod, text: "API", url: "" }] });
 }
 
 const byPage = new Map(pages.map((p) => [p.page, p]));
@@ -331,18 +436,22 @@ for (const line of indexMd.split("\n")) {
     groups.push(group);
     continue;
   }
-  const m = line.match(/^-\s+\[([^\]]+)\]\(([^)]+)\)\s*(?:—\s*(.*))?$/);
+  const m = line.match(/^(?:-|\d+\.)\s+\[((?:`[^`]*`|[^\]])+)\]\(([^)]+)\)/);
   if (m && group) {
-    const page = m[2].replace(/\.md$/, "");
-    if (!byPage.has(page)) continue;
-    group.items.push({ page, title: m[1], desc: m[3] || "" });
+    const page = pageAt.get(join(srcDir, m[2]));
+    if (!page) continue;
+    group.items.push({ page, title: m[1].replace(/`/g, "") });
     seen.add(page);
   }
 }
-const missing = pages.filter((p) => !seen.has(p.page) && p.page !== "index");
-if (missing.length) {
-  const last = groups[groups.length - 1];
-  last.items.push(...missing.map((p) => ({ page: p.page, title: p.title, desc: "" })));
+for (const p of pages) if (!p.api && !seen.has(p.page) && p.page !== "index") broken.push(`${p.page}: index.md does not list it`);
+for (const l of pageLinks)
+  if (l.id && !byPage.get(l.page)?.html.includes(` id="${l.id}"`)) broken.push(`${l.from}: no heading #${l.id} on ${l.page}`);
+for (const [old, page] of Object.entries(MOVED))
+  if (byPage.has(old) || !byPage.has(page)) broken.push(`MOVED: ${old} -> ${page}`);
+if (broken.length) {
+  console.error(`reference site: ${broken.length} broken links\n  ${broken.join("\n  ")}`);
+  process.exit(1);
 }
 groups = groups.filter((g) => g.items.length);
 
@@ -357,20 +466,23 @@ for (const g of groups) for (const i of g.items) groupOf.set(i.page, g.title);
 function sidebar(current) {
   return groups
     .map(
-      (g) => `<div class="side-group"><div class="side-head">${esc(g.title)}</div><ul>${g.items
+      (g) => `<details class="side-group"${
+        g.items.some((i) => i.page === current) || (current === "index" && g === groups[0]) ? " open" : ""
+      }><summary class="side-head">${esc(g.title)}</summary><ul>${g.items
         .map(
           (i) =>
             `<li><a href="${i.page}.html"${
               i.page === current ? ' class="active" aria-current="page"' : ""
             }>${esc(i.title)}</a></li>`,
         )
-        .join("")}</ul></div>`,
+        .join("")}</ul></details>`,
     )
     .join("");
 }
 
 function pager(page) {
-  const i = pos.get(page) ?? 0;
+  if (!pos.has(page)) return "";
+  const i = pos.get(page);
   const prev = order[i - 1];
   const next = order[i + 1];
   const half = (p, dir) =>
@@ -394,18 +506,18 @@ const mark = `<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><path d
 
 function shell(page, title, html, toc) {
   const isIndex = page === "index";
-  const base = isIndex ? "The Sigma language reference" : `${title} · Sigma reference`;
-  const group = isIndex ? "Overview" : groupOf.get(page) || "Reference";
+  const base = isIndex ? "Sigma documentation" : `${title} · Sigma`;
+  const group = isIndex ? "Overview" : groupOf.get(page) || (page.startsWith("api-") ? "Standard library API" : "Reference");
   const crumbs = isIndex
-    ? `<span class="crumb-here">Reference</span>`
-    : `<a href="index.html">Reference</a><span class="sep">/</span><span>${esc(group)}</span>`;
+    ? `<span class="crumb-here">Documentation</span>`
+    : `<a href="index.html">Documentation</a><span class="sep">/</span><span>${esc(group)}</span>`;
   return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(base)}</title>
-<meta name="description" content="The Sigma language reference: ${esc(group)}.">
+<meta name="description" content="Sigma documentation: ${esc(group)}.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <script>try{const t=localStorage.getItem("sigma-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;else if(matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark";}catch(e){}</script>
@@ -415,10 +527,10 @@ function shell(page, title, html, toc) {
 <header class="top">
   <div class="top-inner">
     <button class="menu-btn" id="menu-btn" type="button" aria-label="Open navigation" aria-expanded="false"><span></span><span></span><span></span></button>
-    <a class="brand" href="index.html">${mark}<span class="word">sigma</span><span class="tag">reference</span></a>
+    <a class="brand" href="index.html">${mark}<span class="word">sigma</span><span class="tag">docs</span></a>
     <div class="top-tools">
       ${withRun ? `<a class="play-link${page === "playground" ? " active" : ""}" href="playground.html">Playground</a>` : ""}
-      <button id="search-open" type="button" class="search-btn" aria-label="Search the reference">
+      <button id="search-open" type="button" class="search-btn" aria-label="Search the documentation">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         <span>Search</span><kbd>Ctrl K</kbd>
       </button>
@@ -430,8 +542,8 @@ function shell(page, title, html, toc) {
   </div>
 </header>
 ${page === "playground" ? playBody() : `<div class="shell">
-  <aside class="side" id="side" aria-label="Reference navigation">
-    <div class="side-top">Reference</div>
+  <aside class="side" id="side" aria-label="Documentation navigation">
+    <div class="side-top">Documentation</div>
     ${sidebar(page)}
   </aside>
   <main class="main" id="content">
@@ -446,7 +558,7 @@ ${page === "playground" ? playBody() : `<div class="shell">
 </div>
 <footer class="foot">
   <div class="foot-inner">
-    <span>${mark}<strong>sigma</strong> reference</span>
+    <span>${mark}<strong>sigma</strong> documentation</span>
     <span>Every <code>sigma run</code> block is compiled, run, and checked.</span>
   </div>
 </footer>`}
@@ -501,8 +613,15 @@ await copyFile(join(webDir, "site.js"), join(outDir, "site.js"));
 await copyFile(join(webDir, "mark.svg"), join(outDir, "mark.svg"));
 
 for (const p of pages) {
-  const title = p.page === "index" ? "The Sigma language reference" : p.title;
+  const title = p.page === "index" ? "Sigma documentation" : p.title;
   await writeFile(join(outDir, `${p.page}.html`), shell(p.page, title, p.html, p.toc));
+}
+
+for (const [old, page] of Object.entries(MOVED)) {
+  await writeFile(
+    join(outDir, `${old}.html`),
+    `<!doctype html><meta charset="utf-8"><title>Moved</title><meta http-equiv="refresh" content="0; url=${page}.html"><link rel="canonical" href="${page}.html"><a href="${page}.html">This page moved.</a>\n`,
+  );
 }
 
 const index = pages.flatMap((p) =>
@@ -559,7 +678,7 @@ if (withRun) {
   for (const e of examples) {
     if (ids.has(e.id)) continue;
     ids.add(e.id);
-    const page = `Reference · ${titles.get(e.page) || e.page}`;
+    const page = `${e.page.startsWith("learn-") ? "Learn" : e.page.startsWith("concepts-") ? "In depth" : e.page.startsWith("std-") ? "Library" : "Reference"} · ${titles.get(e.page) || e.page}`;
     if (!e.section) e.section = titles.get(e.page) || e.page;
     const same = list.filter((x) => x.page === page && x.base === e.section).length;
     list.push({ id: e.id, page, base: e.section, section: same ? `${e.section} (${same + 1})` : e.section, code: e.code });
@@ -599,4 +718,4 @@ if (withRun) {
   console.log(`reference site: ${compiled} examples compiled for aarch64`);
 }
 
-console.log(`reference site: ${pages.length} pages in build/reference/site/`);
+console.log(`reference site: ${pages.length - apiFiles.length} pages and ${apiFiles.length} API pages in build/reference/site/`);

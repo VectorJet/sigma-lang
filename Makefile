@@ -156,23 +156,23 @@ SUDO   ?= $(if $(filter 0,$(shell id -u)),,sudo)
 # (its native gcc is that one)
 DEB_HOST     := $(subst x86_64,x86-64,$(HOSTM))
 DEB_ARCH     := $(subst aarch64,arm64,$(subst x86_64,amd64,$(HOSTM)))
-DEPS_debian  := build-essential nasm git qemu-user gdb-multiarch \
+DEPS_debian  := build-essential nasm git zstd qemu-user gdb-multiarch \
 	$(filter-out gcc-$(DEB_HOST)-linux-gnu,gcc-aarch64-linux-gnu gcc-riscv64-linux-gnu gcc-x86-64-linux-gnu) \
 	$(filter-out libc6-dev-$(DEB_ARCH)-cross,libc6-dev-arm64-cross libc6-dev-riscv64-cross libc6-dev-amd64-cross) \
 	gcc-arm-linux-gnueabihf gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
-DEPS_arch    := base-devel nasm git qemu-user gdb \
+DEPS_arch    := base-devel nasm git zstd qemu-user gdb \
 	aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib
-DEPS_fedora  := gcc make nasm git qemu-user gdb \
+DEPS_fedora  := gcc make nasm git zstd qemu-user gdb \
 	gcc-aarch64-linux-gnu gcc-riscv64-linux-gnu gcc-x86_64-linux-gnu \
 	arm-none-eabi-gcc-cs arm-none-eabi-binutils-cs arm-none-eabi-newlib
-DEPS_alpine  := build-base nasm git bash gdb-multiarch \
+DEPS_alpine  := build-base nasm git zstd bash gdb-multiarch \
 	qemu-aarch64 qemu-x86_64 qemu-riscv64 qemu-arm \
 	gcc-arm-none-eabi binutils-arm-none-eabi newlib-arm-none-eabi
 # Void packages cross toolchains for x86_64 hosts only (no cross-x86_64-*)
-DEPS_void    := base-devel nasm git gdb-multiarch \
+DEPS_void    := base-devel nasm git zstd gdb-multiarch \
 	qemu-user-aarch64 qemu-user-amd64 qemu-user-riscv64 qemu-user-arm \
 	$(if $(filter x86_64,$(HOSTM)),cross-aarch64-linux-gnu cross-riscv64-linux-gnu cross-arm-none-eabi)
-DEPS_gentoo  := dev-lang/nasm dev-vcs/git sys-devel/crossdev dev-debug/gdb app-emulation/qemu
+DEPS_gentoo  := dev-lang/nasm dev-vcs/git app-arch/zstd sys-devel/crossdev dev-debug/gdb app-emulation/qemu
 
 # `dev`: profiling/debugging tools, LLVM (clang/lld/llvm-objcopy also stand in
 # for a missing x86-64 cross toolchain in the bootstrap, x86tools.sh) and

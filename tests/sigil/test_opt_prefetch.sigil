@@ -1,0 +1,29 @@
+# `prefetch` is a hint: it stays where it is although nothing uses it, reads
+# nothing, and any address will do, also 0 and one past everything. What is
+# loaded before a prefetch is still known after it.
+data @cells = { skip 64 }
+noinline func i64 @some(ptr(i64) %p, i64 %i) {
+@entry:
+    prefetch ptr(i64) %p
+    %o = mul i64 %i, 8
+    %a = bitcast ptr(i64) %p to i64
+    %b = add i64 %a, %o
+    %q = bitcast i64 %b to ptr(i64)
+    prefetch ptr(i64) %q
+    %x = load i64, ptr(i64) %p
+    prefetch ptr(i64) %p
+    %y = load i64, ptr(i64) %p
+    %r = add i64 %x, %y
+    ret i64 %r
+}
+pub func i64 @main() {
+@entry:
+    %p = bitcast ptr(u8) @cells to ptr(i64)
+    store i64 21, ptr(i64) %p
+    %r = call i64 @some(ptr(i64) %p, i64 -4096)
+    %n = bitcast i64 0 to ptr(i64)
+    prefetch ptr(i64) %n
+    %c = cne i64 %r, 42
+    %e = zext i1 %c to i64
+    ret i64 %e
+}

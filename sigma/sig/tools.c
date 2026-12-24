@@ -9,8 +9,8 @@
  * here through sigcc's sig_tool_child hook.
  *
  * sig also carries the tree the compiler reads (the runtime, std's sources,
- * sigcc's headers: tools/sig/pack.c, gzip'd; sig's Sigma side inflates it
- * with std::comp::gzip). Run from a checkout (build/sig) it uses the
+ * sigcc's headers: tools/sig/pack.c, zstd-packed; sig's Sigma side unpacks
+ * it with std::comp::zstd). Run from a checkout (build/sig) it uses the
  * checkout's; anywhere else it unpacks its own once, into
  * $SIGMA_HOME/<id>/ (default $XDG_CACHE_HOME/sigma or ~/.cache/sigma), and
  * that is the root sigc's paths start from. The tools are named in the
@@ -32,7 +32,7 @@
 
 #include "sig.h"
 
-/* the packed tree, gzip'd, pulled in by the assembler (SIG_TREE: its path;
+/* the packed tree (zstd), pulled in by the assembler (SIG_TREE: its path;
    SIG_TREE_ID: its id, SIG_TREE_RAW: its size unpacked) */
 #ifdef SIG_TREE
 __asm__(".section .rodata.sig_tree,\"a\"\n"
@@ -217,7 +217,7 @@ long sig_root_find(void) {
   return need_unpack;
 }
 
-const unsigned char *sig_tree_gz(void) {
+const unsigned char *sig_tree_packed(void) {
 #ifdef SIG_TREE
   return sig_tree_start;
 #else
@@ -225,7 +225,7 @@ const unsigned char *sig_tree_gz(void) {
 #endif
 }
 
-long sig_tree_gz_len(void) {
+long sig_tree_packed_len(void) {
 #ifdef SIG_TREE
   return sig_tree_end - sig_tree_start;
 #else

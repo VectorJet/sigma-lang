@@ -1,0 +1,394 @@
+// -O2: a chain of `||` keeps no flag it has tested before (jthread.c), `x < 0
+// | x > c` is one unsigned compare, a mask on a shift count goes when the
+// shift ignores those bits, and 0 - x takes no register for the zero
+// (simpl.c). Every function is called on the edges of what it decides.
+// Exit code: 0, else the failing step.
+pub func i32 @chain(i64 %p0, i64 %p1, i64 %p2) {
+@entry:
+    %f = alloca i1
+    %g = alloca i1
+    %a = cslt i64 %p0, 2
+    store i1 %a, ptr(i1) %g
+    jnz %a, @L2, @L1
+@L1:
+    %b = cslt i64 %p1, 120
+    store i1 %b, ptr(i1) %g
+    jmp @L2
+@L2:
+    %c = load i1, ptr(i1) %g
+    store i1 %c, ptr(i1) %f
+    jnz %c, @L4, @L3
+@L3:
+    %d = csgt i64 %p2, 7
+    store i1 %d, ptr(i1) %f
+    jmp @L4
+@L4:
+    %e = load i1, ptr(i1) %f
+    jnz %e, @yes, @no
+@yes:
+    ret i32 5
+@no:
+    ret i32 9
+}
+pub func i64 @above(i64 %x) {
+@entry:
+    %a = cslt i64 %x, 0
+    %b = csgt i64 %x, 255
+    %o = or i1 %a, %b
+    jnz %o, @y, @n
+@y:
+    ret i64 1
+@n:
+    ret i64 0
+}
+pub func i64 @atleast(i64 %x) {
+@entry:
+    %a = cslt i64 %x, 0
+    %b = csge i64 %x, 256
+    %o = or i1 %b, %a
+    jnz %o, @y, @n
+@y:
+    ret i64 1
+@n:
+    ret i64 0
+}
+pub func u64 @left63(u64 %x, u64 %n) {
+@entry:
+    %c = and u64 %n, 63
+    %r = shl u64 %x, %c
+    ret u64 %r
+}
+pub func u64 @left31(u64 %x, u64 %n) {
+@entry:
+    %c = and u64 %n, 31
+    %r = shl u64 %x, %c
+    ret u64 %r
+}
+pub func i64 @right255(i64 %x, i64 %n) {
+@entry:
+    %c = and i64 %n, 255
+    %r = sar i64 %x, %c
+    ret i64 %r
+}
+pub func i64 @minus(i64 %x, i64 %n) {
+@entry:
+    %z = sub i64 0, %x
+    %r = and i64 %z, %n
+    ret i64 %r
+}
+pub func i64 @main() {
+@entry:
+    %r1 = call i32 @chain(i64 1, i64 200, i64 0)
+    %e1 = cne i32 %r1, 5
+    jnz %e1, @f1, @s1
+@f1:
+    ret i64 1
+@s1:
+    %r2 = call i32 @chain(i64 2, i64 119, i64 0)
+    %e2 = cne i32 %r2, 5
+    jnz %e2, @f2, @s2
+@f2:
+    ret i64 2
+@s2:
+    %r3 = call i32 @chain(i64 2, i64 120, i64 7)
+    %e3 = cne i32 %r3, 9
+    jnz %e3, @f3, @s3
+@f3:
+    ret i64 3
+@s3:
+    %r4 = call i32 @chain(i64 2, i64 120, i64 8)
+    %e4 = cne i32 %r4, 5
+    jnz %e4, @f4, @s4
+@f4:
+    ret i64 4
+@s4:
+    %r5 = call i32 @chain(i64 -5, i64 0, i64 9)
+    %e5 = cne i32 %r5, 5
+    jnz %e5, @f5, @s5
+@f5:
+    ret i64 5
+@s5:
+    %r6 = call i32 @chain(i64 3, i64 500, i64 -1)
+    %e6 = cne i32 %r6, 9
+    jnz %e6, @f6, @s6
+@f6:
+    ret i64 6
+@s6:
+    %r7 = call i64 @above(i64 0)
+    %e7 = cne i64 %r7, 0
+    jnz %e7, @f7, @s7
+@f7:
+    ret i64 7
+@s7:
+    %r8 = call i64 @atleast(i64 0)
+    %e8 = cne i64 %r8, 0
+    jnz %e8, @f8, @s8
+@f8:
+    ret i64 8
+@s8:
+    %r9 = call i64 @above(i64 255)
+    %e9 = cne i64 %r9, 0
+    jnz %e9, @f9, @s9
+@f9:
+    ret i64 9
+@s9:
+    %r10 = call i64 @atleast(i64 255)
+    %e10 = cne i64 %r10, 0
+    jnz %e10, @f10, @s10
+@f10:
+    ret i64 10
+@s10:
+    %r11 = call i64 @above(i64 256)
+    %e11 = cne i64 %r11, 1
+    jnz %e11, @f11, @s11
+@f11:
+    ret i64 11
+@s11:
+    %r12 = call i64 @atleast(i64 256)
+    %e12 = cne i64 %r12, 1
+    jnz %e12, @f12, @s12
+@f12:
+    ret i64 12
+@s12:
+    %r13 = call i64 @above(i64 -1)
+    %e13 = cne i64 %r13, 1
+    jnz %e13, @f13, @s13
+@f13:
+    ret i64 13
+@s13:
+    %r14 = call i64 @atleast(i64 -1)
+    %e14 = cne i64 %r14, 1
+    jnz %e14, @f14, @s14
+@f14:
+    ret i64 14
+@s14:
+    %r15 = call i64 @above(i64 9223372036854775807)
+    %e15 = cne i64 %r15, 1
+    jnz %e15, @f15, @s15
+@f15:
+    ret i64 15
+@s15:
+    %r16 = call i64 @atleast(i64 9223372036854775807)
+    %e16 = cne i64 %r16, 1
+    jnz %e16, @f16, @s16
+@f16:
+    ret i64 16
+@s16:
+    %r17 = call i64 @above(i64 -9223372036854775808)
+    %e17 = cne i64 %r17, 1
+    jnz %e17, @f17, @s17
+@f17:
+    ret i64 17
+@s17:
+    %r18 = call i64 @atleast(i64 -9223372036854775808)
+    %e18 = cne i64 %r18, 1
+    jnz %e18, @f18, @s18
+@f18:
+    ret i64 18
+@s18:
+    %r19 = call i64 @above(i64 1)
+    %e19 = cne i64 %r19, 0
+    jnz %e19, @f19, @s19
+@f19:
+    ret i64 19
+@s19:
+    %r20 = call i64 @atleast(i64 1)
+    %e20 = cne i64 %r20, 0
+    jnz %e20, @f20, @s20
+@f20:
+    ret i64 20
+@s20:
+    %r21 = call u64 @left63(u64 5, u64 0)
+    %e21 = cne u64 %r21, 5
+    jnz %e21, @f21, @s21
+@f21:
+    ret i64 21
+@s21:
+    %r22 = call u64 @left31(u64 5, u64 0)
+    %e22 = cne u64 %r22, 5
+    jnz %e22, @f22, @s22
+@f22:
+    ret i64 22
+@s22:
+    %r23 = call i64 @right255(i64 -1000000007, i64 0)
+    %e23 = cne i64 %r23, -1000000007
+    jnz %e23, @f23, @s23
+@f23:
+    ret i64 23
+@s23:
+    %r24 = call u64 @left63(u64 5, u64 1)
+    %e24 = cne u64 %r24, 10
+    jnz %e24, @f24, @s24
+@f24:
+    ret i64 24
+@s24:
+    %r25 = call u64 @left31(u64 5, u64 1)
+    %e25 = cne u64 %r25, 10
+    jnz %e25, @f25, @s25
+@f25:
+    ret i64 25
+@s25:
+    %r26 = call i64 @right255(i64 -1000000007, i64 1)
+    %e26 = cne i64 %r26, -500000004
+    jnz %e26, @f26, @s26
+@f26:
+    ret i64 26
+@s26:
+    %r27 = call u64 @left63(u64 5, u64 31)
+    %e27 = cne u64 %r27, 10737418240
+    jnz %e27, @f27, @s27
+@f27:
+    ret i64 27
+@s27:
+    %r28 = call u64 @left31(u64 5, u64 31)
+    %e28 = cne u64 %r28, 10737418240
+    jnz %e28, @f28, @s28
+@f28:
+    ret i64 28
+@s28:
+    %r29 = call i64 @right255(i64 -1000000007, i64 31)
+    %e29 = cne i64 %r29, -1
+    jnz %e29, @f29, @s29
+@f29:
+    ret i64 29
+@s29:
+    %r30 = call u64 @left63(u64 5, u64 32)
+    %e30 = cne u64 %r30, 21474836480
+    jnz %e30, @f30, @s30
+@f30:
+    ret i64 30
+@s30:
+    %r31 = call u64 @left31(u64 5, u64 32)
+    %e31 = cne u64 %r31, 5
+    jnz %e31, @f31, @s31
+@f31:
+    ret i64 31
+@s31:
+    %r32 = call i64 @right255(i64 -1000000007, i64 32)
+    %e32 = cne i64 %r32, -1
+    jnz %e32, @f32, @s32
+@f32:
+    ret i64 32
+@s32:
+    %r33 = call u64 @left63(u64 5, u64 63)
+    %e33 = cne u64 %r33, 9223372036854775808
+    jnz %e33, @f33, @s33
+@f33:
+    ret i64 33
+@s33:
+    %r34 = call u64 @left31(u64 5, u64 63)
+    %e34 = cne u64 %r34, 10737418240
+    jnz %e34, @f34, @s34
+@f34:
+    ret i64 34
+@s34:
+    %r35 = call i64 @right255(i64 -1000000007, i64 63)
+    %e35 = cne i64 %r35, -1
+    jnz %e35, @f35, @s35
+@f35:
+    ret i64 35
+@s35:
+    %r36 = call u64 @left63(u64 5, u64 64)
+    %e36 = cne u64 %r36, 5
+    jnz %e36, @f36, @s36
+@f36:
+    ret i64 36
+@s36:
+    %r37 = call u64 @left31(u64 5, u64 64)
+    %e37 = cne u64 %r37, 5
+    jnz %e37, @f37, @s37
+@f37:
+    ret i64 37
+@s37:
+    %r38 = call i64 @right255(i64 -1000000007, i64 64)
+    %e38 = cne i64 %r38, -1000000007
+    jnz %e38, @f38, @s38
+@f38:
+    ret i64 38
+@s38:
+    %r39 = call u64 @left63(u64 5, u64 65)
+    %e39 = cne u64 %r39, 10
+    jnz %e39, @f39, @s39
+@f39:
+    ret i64 39
+@s39:
+    %r40 = call u64 @left31(u64 5, u64 65)
+    %e40 = cne u64 %r40, 10
+    jnz %e40, @f40, @s40
+@f40:
+    ret i64 40
+@s40:
+    %r41 = call i64 @right255(i64 -1000000007, i64 65)
+    %e41 = cne i64 %r41, -500000004
+    jnz %e41, @f41, @s41
+@f41:
+    ret i64 41
+@s41:
+    %r42 = call u64 @left63(u64 5, u64 127)
+    %e42 = cne u64 %r42, 9223372036854775808
+    jnz %e42, @f42, @s42
+@f42:
+    ret i64 42
+@s42:
+    %r43 = call u64 @left31(u64 5, u64 127)
+    %e43 = cne u64 %r43, 10737418240
+    jnz %e43, @f43, @s43
+@f43:
+    ret i64 43
+@s43:
+    %r44 = call i64 @right255(i64 -1000000007, i64 127)
+    %e44 = cne i64 %r44, -1
+    jnz %e44, @f44, @s44
+@f44:
+    ret i64 44
+@s44:
+    %r45 = call u64 @left63(u64 5, u64 255)
+    %e45 = cne u64 %r45, 9223372036854775808
+    jnz %e45, @f45, @s45
+@f45:
+    ret i64 45
+@s45:
+    %r46 = call u64 @left31(u64 5, u64 255)
+    %e46 = cne u64 %r46, 10737418240
+    jnz %e46, @f46, @s46
+@f46:
+    ret i64 46
+@s46:
+    %r47 = call i64 @right255(i64 -1000000007, i64 255)
+    %e47 = cne i64 %r47, -1
+    jnz %e47, @f47, @s47
+@f47:
+    ret i64 47
+@s47:
+    %r48 = call i64 @minus(i64 1, i64 7)
+    %e48 = cne i64 %r48, 7
+    jnz %e48, @f48, @s48
+@f48:
+    ret i64 48
+@s48:
+    %r49 = call i64 @minus(i64 0, i64 7)
+    %e49 = cne i64 %r49, 0
+    jnz %e49, @f49, @s49
+@f49:
+    ret i64 49
+@s49:
+    %r50 = call i64 @minus(i64 8, i64 7)
+    %e50 = cne i64 %r50, 0
+    jnz %e50, @f50, @s50
+@f50:
+    ret i64 50
+@s50:
+    %r51 = call i64 @minus(i64 -3, i64 7)
+    %e51 = cne i64 %r51, 3
+    jnz %e51, @f51, @s51
+@f51:
+    ret i64 51
+@s51:
+    %r52 = call i64 @minus(i64 -9223372036854775808, i64 -1)
+    %e52 = cne i64 %r52, -9223372036854775808
+    jnz %e52, @f52, @s52
+@f52:
+    ret i64 52
+@s52:
+    ret i64 0
+}

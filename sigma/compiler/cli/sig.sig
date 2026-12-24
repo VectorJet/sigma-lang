@@ -2,7 +2,7 @@
  * compiler/cli/sig.sig — `sig`, the whole toolchain in one executable
  * (tools/sig/link.sh): sigc with sigil and sigcc linked into its image
  * (sigma/sig) and sigld compiled into it (sigma/sigld/link.sig). It
- * carries the runtime and std's sources too (gzip'd), unpacked on first
+ * carries the runtime and std's sources too (zstd-packed), unpacked on first
  * use outside a checkout (unpack_tree).
  * `sig sigil ...`, `sig cc ...` and `sig ld ...` (or the image run under
  * the name sigil, sigcc or sigld) are those tools; anything else is sigc.
@@ -17,7 +17,7 @@ use[cli_help_as_sig from sigma::compiler::cli::help];
 use[drv_preset_root, drv_preset_self, drv_set_inproc from sigma::compiler::driver::driver];
 use[std::alloc::heap];
 use[alloc_slice from std::alloc::allocator];
-use[std::comp::gzip];
+use[std::comp::zstd];
 use[sigld_main from sigma::sigld::link];
 use[std::build::executor];
 use[std::test::harness];
@@ -36,17 +36,17 @@ func set_args[argc: i64, argv: i64] = @sigil {
     ret void
 };
 
-// the packed tree inflated and written out where sig_root_find named it;
+// the packed tree unpacked and written out where sig_root_find named it;
 // 1 when it is in place
 #[unsafe_ffi]
 // the tree's bytes are sig's own read-only data, of the length C reports
 func unpack_tree[] return[i64] {
     @unsafe {
         expr n   = sig::sig_tree_raw_len[];
-        expr src = view[bitcast[sig::sig_tree_gz[], ptr[u8]], sig::sig_tree_gz_len[]];
+        expr src = view[bitcast[sig::sig_tree_packed[], ptr[u8]], sig::sig_tree_packed_len[]];
         match alloc_slice[u8][heap::default_allocator[], n] {
             Ok[buf] => {
-                match gzip::decompress[src, buf] {
+                match zstd::decompress[src, buf] {
                     Ok[k] => {
                         return (sig::sig_root_unpack[bitcast[addr[buf[0]], rawptr], k] == 0) as i64;
                     },

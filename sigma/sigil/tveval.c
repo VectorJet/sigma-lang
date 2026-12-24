@@ -623,6 +623,8 @@ step(St *s, Ins *i)
 		return tv_qop(s, i);
 	if (op == Ocopy && (k = tv_qcopy(s, i->to, i->arg[0])))
 		return k == 1;
+	if (op == Oprefetch)
+		return 0;
 	if (op >= Onop) {
 		if (getenv("SIGIL_TV_DEBUG"))
 			fprintf(stderr, "tv: op %s\n", optab[op].name);

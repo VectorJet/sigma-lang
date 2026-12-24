@@ -857,6 +857,7 @@ int loopvec(Fn *);
 /* gcm.c */
 int pinned(Ins *);
 void gcm(Fn *);
+void latestep(Fn *);
 
 /* ifopt.c */
 void ifconvert(Fn *fn);

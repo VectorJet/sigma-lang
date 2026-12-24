@@ -85,24 +85,25 @@ public const K_CALL: i64 = 76;
 public const K_SYSCALL: i64 = 77;
 public const K_TRAP: i64 = 78;
 public const K_BARRIER: i64 = 79;
-public const K_ATOMIC: i64 = 80;
-public const K_CHK: i64 = 81;
-public const K_BOUNDS: i64 = 82;
-public const K_NULL: i64 = 83;
-public const K_ALIGN: i64 = 84;
-public const K_RANGE: i64 = 85;
-public const K_VASTART: i64 = 86;
-public const K_VAARG: i64 = 87;
-public const K_LOC: i64 = 88;
-public const K_FILE: i64 = 89;
-public const K_STATIC: i64 = 90;
-public const K_THREAD: i64 = 91;
-public const K_VOLATILE: i64 = 92;
-public const K_PACKED: i64 = 93;
-public const K_OVERLAP: i64 = 94;
-public const K_B: i64 = 95;
-public const K_COMPARE_EXCHANGE: i64 = 96;
-public const K_COUNT: i64 = 96;
+public const K_PREFETCH: i64 = 80;
+public const K_ATOMIC: i64 = 81;
+public const K_CHK: i64 = 82;
+public const K_BOUNDS: i64 = 83;
+public const K_NULL: i64 = 84;
+public const K_ALIGN: i64 = 85;
+public const K_RANGE: i64 = 86;
+public const K_VASTART: i64 = 87;
+public const K_VAARG: i64 = 88;
+public const K_LOC: i64 = 89;
+public const K_FILE: i64 = 90;
+public const K_STATIC: i64 = 91;
+public const K_THREAD: i64 = 92;
+public const K_VOLATILE: i64 = 93;
+public const K_PACKED: i64 = 94;
+public const K_OVERLAP: i64 = 95;
+public const K_B: i64 = 96;
+public const K_COMPARE_EXCHANGE: i64 = 97;
+public const K_COUNT: i64 = 97;
 
 // the K_ of the word of n bytes at p, or 0 for any other name
 export func sigil_word[p_text: cstr, n: i64] return[i64] {
@@ -413,6 +414,9 @@ export func sigil_word[p_text: cstr, n: i64] return[i64] {
     if[n == 8] {
         if[range_is[p, n, "noinline"] == 1] {
             return K_NOINLINE;
+        };
+        if[range_is[p, n, "prefetch"] == 1] {
+            return K_PREFETCH;
         };
         if[range_is[p, n, "volatile"] == 1] {
             return K_VOLATILE;

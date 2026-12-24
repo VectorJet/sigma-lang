@@ -18,13 +18,13 @@ const char *sig_self(void);
  * <checkout>/build/sig, else the tree packed into sig, unpacked once into
  * $SIGMA_HOME/<id>/ (default ~/.cache/sigma/<id>/). At start:
  * sig_root_find() names it, 1 when it still has to be unpacked: the caller
- * inflates sig_tree_gz (sig_tree_gz_len bytes of gzip, sig_tree_raw_len
+ * unpacks sig_tree_packed (sig_tree_packed_len bytes of zstd, sig_tree_raw_len
  * unpacked) and hands the result to sig_root_unpack (0, or -1 on failure).
  * sig_root_path() is the tree, with its '/'.
  */
 long sig_root_find(void);
-const unsigned char *sig_tree_gz(void);
-long sig_tree_gz_len(void);
+const unsigned char *sig_tree_packed(void);
+long sig_tree_packed_len(void);
 long sig_tree_raw_len(void);
 long sig_root_unpack(const unsigned char *raw, long n);
 const char *sig_root_path(void);

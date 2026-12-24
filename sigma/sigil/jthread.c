@@ -77,6 +77,23 @@ effects(Ins *i)
 	return pinned(i);
 }
 
+/* a value of type src where dst is expected would fail verify_sigil_ssa() */
+static int
+untyped(SigilType *src, SigilType *dst)
+{
+	return (sigil_type_is_address(src) || sigil_type_is_address(dst))
+		&& !sigil_value_compatible(src, dst);
+}
+
+/* is argument m of i the address of an access that says what it accesses?
+ * C's aliasing rule goes by that type (licm.c, acctype) */
+static int
+typedaddr(Ins *i, int m)
+{
+	return ((isload(i->op) && m == 0) || (isstore(i->op) && m == 1))
+		&& i->sigil_arg_ty[m];
+}
+
 /* copies, constants, dead code; ssa form and use info on entry and exit */
 static int
 tidy(Fn *fn, int late)
@@ -88,7 +105,7 @@ tidy(Fn *fn, int late)
 	Ref *val, r;
 	char *live;
 	uint n, k, nw, *wl;
-	int m, chg, any, nt, par;
+	int m, chg, any, nt, par, keep;
 	int64_t v;
 
 	/* late (main.c, abiregs): a wide constant keeps the register the
@@ -128,9 +145,14 @@ tidy(Fn *fn, int late)
 				for (m=0; m<2; m++) {
 					r = look(val, i->arg[m]);
 					if (!req(r, i->arg[m])) {
+						keep = typedaddr(i, m);
+						/* the copy that made it an address stays */
+						if (keep && (rtype(r) != RTmp || untyped(
+						fn->tmp[r.val].sigil_ty, i->sigil_arg_ty[m])))
+							continue;
 						i->arg[m] = r;
 						/* a vector's width is in its type */
-						if (!isqop(i->op))
+						if (!isqop(i->op) && !keep)
 							i->sigil_arg_ty[m] = NULL;
 						any = 1;
 					}
@@ -316,6 +338,31 @@ merge(Fn *fn)
 	}
 }
 
+/* what r is a copy of; tidy() has not run yet when threadable() asks. Not
+ * through a copy that cuts a value to 32 bits: that is another value */
+static Ref
+source(Fn *fn, Ref r)
+{
+	Tmp *t;
+	Ref a;
+	int n;
+
+	for (n=0; n<16 && rtype(r) == RTmp && r.val >= Tmp0; n++) {
+		t = &fn->tmp[r.val];
+		if (t->ndef != 1 || !t->def || t->def->op != Ocopy
+		|| !req(t->def->to, r))
+			break;
+		a = t->def->arg[0];
+		if (rtype(a) == RTmp
+		? a.val < Tmp0 || fn->tmp[a.val].cls != t->cls
+		: !bitcon(fn, a) || (t->cls == Kw
+		  && fn->con[a.val].bits.i != (fn->con[a.val].bits.i & 0xffffffff)))
+			break;
+		r = a;
+	}
+	return r;
+}
+
 /* r is 0 or 1 */
 static int
 truth(Fn *fn, Ref r)
@@ -340,10 +387,10 @@ decided(Fn *fn, Blk *b, Blk *pred, Ref *kv)
 	int m;
 
 	for (p=b->phi; p; p=p->link) {
-		r = phiarg(p, pred);
+		r = source(fn, phiarg(p, pred));
 		/* `a || b`: the phi of a itself, which was just tested */
 		if (rtype(r) == RTmp && pred->jmp.type == Jjnz
-		&& req(r, pred->jmp.arg) && pred->s1 != pred->s2) {
+		&& req(r, source(fn, pred->jmp.arg)) && pred->s1 != pred->s2) {
 			if (pred->s2 == b)
 				r = getcon(0, fn);
 			else if (truth(fn, r))
@@ -356,7 +403,7 @@ decided(Fn *fn, Blk *b, Blk *pred, Ref *kv)
 			continue;
 		kv[i->to.val] = R;
 		for (m=0; m<2; m++) {
-			a[m] = i->arg[m];
+			a[m] = source(fn, i->arg[m]);
 			if (rtype(a[m]) == RTmp && a[m].val >= Tmp0
 			&& fn->tmp[a[m].val].bid == b->id
 			&& !req(kv[a[m].val], R))
@@ -367,7 +414,7 @@ decided(Fn *fn, Blk *b, Blk *pred, Ref *kv)
 		else if (foldins(fn, i, a[0], a[1], &r))
 			kv[i->to.val] = r;
 	}
-	r = b->jmp.arg;
+	r = source(fn, b->jmp.arg);
 	if (rtype(r) == RTmp && fn->tmp[r.val].bid == b->id)
 		r = kv[r.val];
 	if (!bitcon(fn, r))
@@ -375,19 +422,41 @@ decided(Fn *fn, Blk *b, Blk *pred, Ref *kv)
 	return (fn->con[r.val].bits.i & 0xffffffff) != 0;
 }
 
+/* does a loop begin at b? One more way in, or back, and the loop passes no
+ * longer find the one block before it, or its one latch */
+static int
+isheader(Blk *b)
+{
+	uint k;
+
+	for (k=0; k<b->npred; k++)
+		if (b->pred[k]->id >= b->id)
+			return 1;
+	return 0;
+}
+
+/* the branch a copy of b for its predecessor q may take, or -1 */
+static int
+threads(Fn *fn, Blk *b, Blk *q, Ref *kv)
+{
+	int t;
+
+	t = decided(fn, b, q, kv);
+	return t >= 0 && isheader(t ? b->s1 : b->s2) ? -1 : t;
+}
+
 static int
 cloneable(Fn *fn, Blk *b)
 {
 	Ins *i;
-	uint k, n;
+	uint n;
 
 	if (b == fn->start || !b->phi || b->jmp.type != Jjnz || b->npred < 2
 	|| b->s1 == b->s2 || b->s1 == b || b->s2 == b)
 		return 0;
 	/* not a loop's header: its test stays where the loop passes look */
-	for (k=0; k<b->npred; k++)
-		if (b->pred[k]->id >= b->id)
-			return 0;
+	if (isheader(b))
+		return 0;
 	n = 0;
 	for (i=b->ins; i<&b->ins[b->nins]; i++) {
 		if (i->op == Ocall || i->op == Ocallhi || isarg(i->op)
@@ -426,6 +495,13 @@ thread(Fn *fn, Blk *b, Blk **pr, int *tk, uint npr, char *busy, uint nblk)
 	Ref in, f, *fresh;
 	uint k, m, nphi, ncp, nown;
 	Ins *cps;
+	int bit;
+
+	/* what b tests is known in a copy: 0, or 1 where that is all it can be */
+	bit = rtype(b->jmp.arg) == RTmp && fn->tmp[b->jmp.arg.val].cls == Kw
+		&& fn->tmp[b->jmp.arg.val].bid == b->id;
+	if (bit && truth(fn, b->jmp.arg))
+		bit = 2;
 
 	/* the phis: a fresh temporary set in every predecessor */
 	nphi = 0;
@@ -499,6 +575,16 @@ thread(Fn *fn, Blk *b, Blk **pr, int *tk, uint npr, char *busy, uint nblk)
 		n = newblk();
 		n->name = strf(PFn, "jt.%u", nclone++);
 		idup(n, b->ins, b->nins);
+		if (bit == 2 || (bit && !tk[k]))
+			for (m=0; m<nown; m++) {
+				i = &n->ins[m];
+				if (!req(i->to, b->jmp.arg))
+					continue;
+				i->op = Ocopy;
+				i->arg[0] = getcon(tk[k], fn);
+				i->arg[1] = R;
+				i->sigil_arg_ty[0] = i->sigil_arg_ty[1] = NULL;
+			}
 		n->jmp.type = Jjmp;
 		n->jmp.arg = R;
 		n->s1 = s;
@@ -529,27 +615,27 @@ thread(Fn *fn, Blk *b, Blk **pr, int *tk, uint npr, char *busy, uint nblk)
 	}
 }
 
-/* does fn have a block jthread() might clone: one that branches after a phi
- * a predecessor may decide? For most functions the answer is no, and the
- * cleanup there does not pay */
+/* does fn have a block jthread() would clone? For most functions the answer
+ * is no, and those keep the shape they have: the cleanup alone does not pay */
 int
 threadable(Fn *fn)
 {
 	Blk *b;
-	Phi *p;
-	uint k;
+	Ref *kv;
+	uint n, k;
+	int yes;
 
-	for (b=fn->start; b; b=b->link) {
-		if (!b->phi || b->jmp.type != Jjnz)
+	yes = 0;
+	kv = emalloc(fn->ntmp * sizeof kv[0]);
+	for (n=0; n<fn->nblk && !yes; n++) {
+		b = fn->rpo[n];
+		if (!cloneable(fn, b))
 			continue;
-		for (p=b->phi; p; p=p->link)
-			for (k=0; k<p->narg; k++)
-				if (rtype(p->arg[k]) == RCon
-				|| (p->blk[k]->jmp.type == Jjnz
-				    && req(p->arg[k], p->blk[k]->jmp.arg)))
-					return p->narg > 1;
+		for (k=0; k<b->npred && !yes; k++)
+			yes = threads(fn, b, b->pred[k], kv) >= 0;
 	}
-	return 0;
+	free(kv);
+	return yes;
 }
 
 /* requires ssa form, cfg and use info; keeps them */
@@ -580,7 +666,7 @@ jthread(Fn *fn)
 			npr = 0;
 			for (k=0; k<b->npred; k++) {
 				q = b->pred[k];
-				if (busy[q->id] || (t = decided(fn, b, q, kv)) < 0)
+				if (busy[q->id] || (t = threads(fn, b, q, kv)) < 0)
 					continue;
 				pr[npr] = q;
 				tk[npr++] = t;
@@ -614,14 +700,6 @@ jthread(Fn *fn)
 		merge(fn);
 	}
 	filldom(fn);
-}
-
-/* a value of type src where dst is expected would fail verify_sigil_ssa() */
-static int
-untyped(SigilType *src, SigilType *dst)
-{
-	return (sigil_type_is_address(src) || sigil_type_is_address(dst))
-		&& !sigil_value_compatible(src, dst);
 }
 
 /* After inlining, sroa and ssa() ran over a function whose types were

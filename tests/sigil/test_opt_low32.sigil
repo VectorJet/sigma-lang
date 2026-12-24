@@ -1,0 +1,72 @@
+# A 32-bit store or compare reads the low half of its value alone, so a mask
+# of the low 32 bits before it goes. A mask read as 64 bits as well, or one
+# that cuts lower bits off, stays.
+data @cell = { skip 8 }
+noinline func void @put(i64 %x, ptr(u32) %p) {
+@entry:
+    %y = add i64 %x, 3
+    %m = and i64 %y, 4294967295
+    %t = trunc i64 %m to u32
+    store u32 %t, ptr(u32) %p
+    ret void
+}
+noinline func i64 @alike(i64 %x, i64 %y) {
+@entry:
+    %a = and i64 %x, 4294967295
+    %b = and i64 %y, 4294967295
+    %s = trunc i64 %a to u32
+    %t = trunc i64 %b to u32
+    %c = ceq u32 %s, %t
+    %r = zext i1 %c to i64
+    ret i64 %r
+}
+noinline func i64 @both(i64 %x, ptr(u32) %p) {
+@entry:
+    %m = and i64 %x, 4294967295
+    %t = trunc i64 %m to u32
+    store u32 %t, ptr(u32) %p
+    ret i64 %m
+}
+noinline func void @fewer(i64 %x, ptr(u32) %p) {
+@entry:
+    %m = and i64 %x, 16777215
+    %t = trunc i64 %m to u32
+    store u32 %t, ptr(u32) %p
+    ret void
+}
+pub func i64 @main() {
+@entry:
+    %p = bitcast ptr(u8) @cell to ptr(u32)
+    call void @put(i64 81985529216486895, ptr(u32) %p)
+    %v1 = load u32, ptr(u32) %p
+    %e1 = cne u32 %v1, 2309737970
+    jnz %e1, @f1, @s1
+@f1:
+    ret i64 1
+@s1:
+    %r2 = call i64 @alike(i64 4294967301, i64 5)
+    %e2 = cne i64 %r2, 1
+    jnz %e2, @f2, @s2
+@f2:
+    ret i64 2
+@s2:
+    %r3 = call i64 @alike(i64 6, i64 5)
+    jnz %r3, @f3, @s3
+@f3:
+    ret i64 3
+@s3:
+    %r4 = call i64 @both(i64 81985529216486895, ptr(u32) %p)
+    %e4 = cne i64 %r4, 2309737967
+    jnz %e4, @f4, @s4
+@f4:
+    ret i64 4
+@s4:
+    call void @fewer(i64 81985529216486895, ptr(u32) %p)
+    %v5 = load u32, ptr(u32) %p
+    %e5 = cne u32 %v5, 11259375
+    jnz %e5, @f5, @s5
+@f5:
+    ret i64 5
+@s5:
+    ret i64 0
+}

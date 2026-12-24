@@ -438,6 +438,16 @@ lateins(Ins *i)
 	int k;
 
 	k = i->cls;
+	if (i->op == Osub && isunk(k) && rtype(i->arg[1]) == RTmp
+	&& cval(i->arg[0], k, &c) && c == 0) {
+		/* no register for the zero */
+		i->op = Oneg;
+		i->arg[0] = i->arg[1];
+		i->sigil_arg_ty[0] = i->sigil_arg_ty[1];
+		i->arg[1] = R;
+		i->sigil_arg_ty[1] = NULL;
+		return;
+	}
 	if (!isunk(k) || rtype(i->arg[1]) != RCon)
 		return;
 	if (!cval(i->arg[1], k, &c))
@@ -519,14 +529,121 @@ narrowstore(Ins *i)
 	}
 }
 
+/* argument n is read as a w: what a mask or an extension did to the bits
+ * above, for this reader alone, is not needed. (With another reader the
+ * value before it would have to live next to the one after it.) */
+static void
+readw(Ins *i, int n)
+{
+	Ins *d;
+	Ref r;
+	int64_t c;
+	int k;
+
+	if (T.ptrsz == 4)
+		return;
+	for (k=0; k<8 && (d = cd(i->arg[n])); k++) {
+		if (cfn->tmp[i->arg[n].val].nuse != 1)
+			return;
+		switch (d->op) {
+		case Oextsw: case Oextuw:
+			break;
+		case Ocopy:
+			if (!isunk(d->cls))
+				return;
+			break;
+		case Oand:
+			if (!isunk(d->cls) || !cval(d->arg[1], d->cls, &c)
+			|| (c & 0xffffffff) != 0xffffffff)
+				return;
+			break;
+		default:
+			return;
+		}
+		r = d->arg[0];
+		if (rtype(r) != RTmp || KBASE(cfn->tmp[r.val].cls) != 0
+		|| sigil_type_is_address(cfn->tmp[r.val].sigil_ty))
+			return;
+		i->arg[n] = r;
+	}
+}
+
+/* a shift reads the low 5 or 6 bits of its count alone: what an extension
+ * or a mask did to the others is not needed */
+static void
+shiftby(Ins *i)
+{
+	Ins *d;
+	Ref r;
+	int64_t c, m;
+	int n;
+
+	if (!isunk(i->cls) || T.ptrsz == 4)
+		return;
+	m = i->cls == Kl ? 63 : 31;
+	for (n=0; n<8 && (d = cd(i->arg[1])); n++) {
+		if (!isunk(d->cls))
+			return;
+		switch (d->op) {
+		case Oextsb: case Oextub: case Oextsh: case Oextuh:
+		case Oextsw: case Oextuw: case Ocopy:
+			break;
+		case Oand:
+			if (!cval(d->arg[1], d->cls, &c) || (c & m) != m)
+				return;
+			break;
+		default:
+			return;
+		}
+		r = d->arg[0];
+		if (rtype(r) != RTmp || KBASE(cfn->tmp[r.val].cls) != 0
+		|| sigil_type_is_address(cfn->tmp[r.val].sigil_ty))
+			return;
+		i->arg[1] = r;
+	}
+}
+
+/* x < 0 | x > c, c >= 0: one unsigned x > c, what every checked conversion
+ * to an unsigned type comes down to. Either order; also x >= c */
+static void
+outside(Ins *i)
+{
+	Ins *lo, *hi, *t;
+	int64_t z, c;
+	int lk, hk, lc, hc;
+
+	if (i->cls != Kw || !(lo = cd(i->arg[0])) || !(hi = cd(i->arg[1]))
+	|| !iscmp(lo->op, &lk, &lc) || !iscmp(hi->op, &hk, &hc)
+	|| lk != hk || !isunk(lk))
+		return;
+	if (lc != Cislt) {
+		t = lo, lo = hi, hi = t;
+		lc = hc;
+		iscmp(hi->op, &hk, &hc);
+	}
+	if (lc != Cislt || (hc != Cisgt && hc != Cisge)
+	|| rtype(lo->arg[0]) != RTmp || !req(lo->arg[0], hi->arg[0])
+	|| !cval(lo->arg[1], lk, &z) || z != 0
+	|| !cval(hi->arg[1], lk, &c) || c < 0)
+		return;
+	i->op = (lk == Kw ? Ocmpw : Ocmpl) + (hc == Cisgt ? Ciugt : Ciuge);
+	i->arg[0] = hi->arg[0];
+	i->arg[1] = hi->arg[1];
+	i->sigil_arg_ty[0] = hi->sigil_arg_ty[0];
+	i->sigil_arg_ty[1] = hi->sigil_arg_ty[1];
+}
+
 void
 combine(Fn *fn, int late)
 {
 	Blk *b;
 	Ins *i, n;
 	uint k, t;
-	int ck, cc;
+	int ck, cc, rdw;
 
+	rdw = late && !skip("readw");
+	if (rdw)
+		filluse(fn);
 	cfn = fn;
 	cnt = fn->ntmp;
 	cdef = emalloc(cnt * sizeof cdef[0]);
@@ -543,10 +660,24 @@ combine(Fn *fn, int late)
 				n.arg[0] = cres(n.arg[0]);
 				n.arg[1] = cres(n.arg[1]);
 			}
-			if (late)
+			if (late) {
 				lateins(&n);
+				/* late, when the checks that read the value as well
+				 * are gone */
+				if (n.op == Ostorew && rdw)
+					readw(&n, 0);
+				else if (iscmp(n.op, &ck, &cc) && ck == Kw && rdw) {
+					readw(&n, 0);
+					readw(&n, 1);
+				}
+			}
 			else if ((n.op == Ostoreb || n.op == Ostoreh) && !skip("narrowst"))
 				narrowstore(&n);
+			else if (n.op == Oor && !skip("outside"))
+				outside(&n);
+			else if ((n.op == Oshl || n.op == Oshr || n.op == Osar)
+			&& !skip("shiftby"))
+				shiftby(&n);
 			cpush(n);
 			t = n.to.val;
 			if (rtype(n.to) == RTmp && t < cnt) {

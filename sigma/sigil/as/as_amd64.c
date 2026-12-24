@@ -1643,6 +1643,19 @@ enc_lea(Ins *in, AsStmt *st, const char *mn, uint64_t arg, Op *o, int n)
 	return emit_rm(in, &opc, 1, o[1].reg, &o[0], 0);
 }
 
+static int
+enc_prefetch(Ins *in, AsStmt *st, const char *mn, uint64_t arg, Op *o, int n)
+{
+	static const uint8_t opc[2] = {0x0f, 0x18};
+
+	(void)st;
+	(void)mn;
+	(void)arg;
+	if (n != 1 || !ismem(&o[0]))
+		return as_err(in->a, "bad operands");
+	return emit_rm(in, opc, 2, 1, &o[0], 0);
+}
+
 /* movz and movs extensions: arg's k is the source size, its size field
  * the destination size, bits 8-15 the opcode byte after 0x0f (or the
  * only byte, for movslq's 0x63) */
@@ -1950,6 +1963,7 @@ static const Enc enctab[] = {
 	{"pause",      enc_bytes, B(2, 0xf3, 0x90, 0x00, 0x00)},
 	{"pop",        enc_push, 0},
 	{"popq",       enc_push, 0},
+	{"prefetcht0", enc_prefetch, 0},
 	{"push",       enc_push, 1},
 	{"pushq",      enc_push, 1},
 	{"rcl",        enc_shift, K(2, 0)},

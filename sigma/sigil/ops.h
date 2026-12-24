@@ -198,6 +198,10 @@ O(vloaduh, T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(vloadsw, T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(vloaduw, T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(vload,   T(m,m,m,m, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
+/* a hint that the bytes at arg[0] will be read soon. It reads nothing itself,
+ * so any address will do and no memory pass has to know of it; pinned, as
+ * nothing uses it. Only the sigIL parser emits it, for arm64 and amd64. */
+O(prefetch, T(m,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 /* 128-bit SIMD (book 29.15; amd64 SSE2). Values are Kd-class temps holding a
  * whole xmm register; the lane type is in the op. qld/qst move 16 bytes
  * (pinned; load.c treats qst as a clobber, promote() turns qld/qst-only
