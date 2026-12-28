@@ -22,11 +22,11 @@ use[std::fmt::value];
 store Buffer {
     mut inner: text::builder;
 
-    op append[self: Buffer, value: str] return[i64!heap::AllocError] {
+    op append[self: inout Buffer, value: str] return[i64!heap::AllocError] {
         return self.inner.append[value];
     }
 
-    op clear[self: Buffer] {
+    op clear[self: inout Buffer] {
         self.inner.clear[];
     }
 
@@ -42,7 +42,7 @@ store Buffer {
         return self.inner.count[];
     }
 
-    op rewind[self: Buffer, mark: i64] return[bool] {
+    op rewind[self: inout Buffer, mark: i64] return[bool] {
         return self.inner.rewind[mark];
     }
 
@@ -74,7 +74,7 @@ store Buffer {
         return self.inner.to_owned[];
     }
 
-    op release[self: Buffer] {
+    op release[self: inout Buffer] {
         self.inner.release[];
     }
 

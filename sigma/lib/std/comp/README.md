@@ -15,6 +15,7 @@ buffers and the `std::io` reader/writer interfaces. Errors are reported as
 | `bitstream` | Slice-backed and pull/push IO bit readers/writers for DEFLATE |
 | `huffman` | Canonical Huffman table construction and symbol decoding |
 | `deflate` | RFC 1951 stored/fixed/dynamic decoding and fixed-Huffman LZ77 encoding |
+| `inflate` | The table-driven block decoder both forms of `deflate` share; of no use outside |
 | `gzip` | RFC 1952 single-member encode/decode, optional headers and CRC/size checks |
 | `zlib` | RFC 1950 encode/decode, FCHECK, CINFO window and Adler-32 validation |
 | `zstd` | RFC 8878 frames, both ways, with content checksums |
@@ -94,6 +95,12 @@ features (dictionary IDs and block checksums, for example) are rejected with
 - `huffman::Huffman` uses canonical counts and symbol order, not a large
   pre-expanded lookup table. Oversubscribed and empty alphabets are rejected;
   incomplete alphabets are retained for formats that permit them.
+- `inflate` decodes with a 10-bit root table for literals and lengths and an
+  8-bit one for distances, with subtables for longer codes, from 64-bit loads.
+  Near the ends of its buffers it takes one symbol at a time.
+- `StreamReader` never asks its source for more while it holds enough bits.
+- `StreamOutput` works its checksums out when it writes, over the whole window;
+  `deflate::stream_output_with` says which, `stream_output_new` keeps both.
 - `deflate::decompress` accepts a raw RFC 1951 stream. `inflate` is the lower
   level used by wrappers when the compressed byte boundary is needed. The
   destination itself is the history window, so callers must provide enough
@@ -137,7 +144,7 @@ vectors. `comp_lz4_test.sig` covers literal blocks, round trips, a raw-block
 vector emitted by liblz4, malformed blocks, caller-scratch validation,
 multi-block frame decoding, frame checksums and the empty-frame edge case.
 `comp_bitstream_test.sig`, `comp_deflate_test.sig`, `comp_wrappers_test.sig`,
-`comp_stream_test.sig` and `comp_stream_io_test.sig` exercise the forward
+`comp_stream_test.sig`, `comp_stream_io_test.sig` and `comp_inflate_test.sig` exercise the forward
 bitstream, canonical Huffman,
 stored/fixed/dynamic DEFLATE, the fixed-Huffman encoder, gzip/zlib wrappers,
 optional gzip headers, bounded one-shot adapters, and incremental reader/

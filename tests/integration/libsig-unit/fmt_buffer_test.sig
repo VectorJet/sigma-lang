@@ -58,6 +58,9 @@ func test_integers[] {
 }
 
 func test_literals[] {
+    // a word of text whose top bit is set
+    test::check[says["seven: é ünd größer {}", ["eins é zwölf größe"], "seven: é ünd größer eins é zwölf größe"], "fmt_buffer"];
+    test::check[says["{:?}", ["sevenn é zwölf größe"], "\"sevenn é zwölf größe\""], "fmt_buffer"];
     // a field, a quoted brace or the end at each place of a word
     test::check[says["{}", ["x"], "x"], "fmt_buffer"];
     test::check[says["a{}b", [1], "a1b"], "fmt_buffer"];

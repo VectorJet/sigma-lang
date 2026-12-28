@@ -24,7 +24,7 @@ const MAXLEN: i64 = 32;
 // one a line. For a word of length len (0: any), its tests into tests; for
 // every non-alias, its constant into consts (when consts is wanted). The
 // number of constants.
-func scan[s: str, len: i64, want_consts: bool, consts: text::builder, tests: text::builder] return[i64!_] {
+func scan[s: str, len: i64, want_consts: bool, consts: inout text::builder, tests: inout text::builder] return[i64!_] {
     mut n: i64 = 0;
     mut at = 0;
     limit[at < strings::len[s]] {

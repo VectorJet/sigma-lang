@@ -45,7 +45,7 @@ func checks_new[] return[checks] {
 }
 
 // add a check; body lines separated by "\n"
-func add[c: checks, ty: str, body: str, want: str] return[i64!_] {
+func add[c: inout checks, ty: str, body: str, want: str] return[i64!_] {
     expr bb = script::replace[body, "\n", "\x1e"]?;
     expr l  = cat[[ty, "\x1f", bb[..], "\x1f", want, "\n"]]?;
     c.t.append[l[..]]?;

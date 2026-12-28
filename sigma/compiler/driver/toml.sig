@@ -33,7 +33,17 @@ use[
 use[zork_add_source from sigma::zork::sources];
 use[zork_actual, zork_expected, zork_reason, zork_symbol, zork_what from sigma::zork::context];
 use[zork_report from sigma::zork::zork];
-use[cat3, int_text, smap_get, smap_new, smap_put from util];
+use[cat2, cat3, int_text, smap_get, smap_new, smap_put, vec_new, vec_push from util];
+
+/*
+ * a SIGMA.toml among a compile's inputs, noted when its settings were read. A
+ * module's key takes only the settings a module compile reads (driver/unit),
+ * so an edit to the others rebuilds nothing; a file embedded or named in any
+ * other way counts whole
+ */
+export func toml_mark[] return[cstr] {
+    return "!toml ";
+}
 
 mut G_nocache: i64  = 0; // a C input (use header, internc): not cached
 mut G_inputs: i64   = 0; // [path, next]
@@ -475,62 +485,151 @@ export func toml_get[t: i64, key_text: cstr] return[i64] {
     };
 }
 
-// a string setting, or 0; D047 when the key holds another kind of value
-export func toml_str[t: i64, key_text: cstr] return[i64] {
+// ── an entry's fields ──
+
+export func toml_first[t: i64] return[i64] {
     @unsafe {
-        expr e = toml_get[t, key_text];
-        if[e == 0] {
-            return 0;
-        };
-        if[deref[bitcast[e +% 8, rawptr], i64] != 1] {
-            expr b = buf_new[64];
-            buf_cstr[b, "Invalid SIGMA.toml: "];
-            buf_cstr[b, key_text];
-            buf_cstr[b, " must be a string"];
-            zork_what["SIGMA.toml"];
-            zork_reason["toml-kind"];
-            zork_symbol[key_text, cstr_len[key_text]];
-            zork_expected["a string"];
-            zork_report[
-                PH_DRIVER,
-                "D047",
-                cstr_at[buf_cstr_copy[b]],
-                toml_sid[t],
-                deref[bitcast[e +% 32, rawptr], i64],
-            ];
-            return 0;
-        };
+        return deref[bitcast[t, rawptr], i64];
+    };
+}
+
+export func toml_entry_key[e: i64] return[i64] {
+    @unsafe {
+        return deref[bitcast[e, rawptr], i64];
+    };
+}
+
+// 1 string, 2 true/false, 3 whole number, 4 array, 5 inline table, 6 other
+export func toml_entry_kind[e: i64] return[i64] {
+    @unsafe {
+        return deref[bitcast[e +% 8, rawptr], i64];
+    };
+}
+
+// a string's decoded text, any other value's source text
+export func toml_entry_text[e: i64] return[i64] {
+    @unsafe {
         return deref[bitcast[e +% 16, rawptr], i64];
     };
 }
 
-// a true/false setting: 1 or 0 (0 when unset); D047 for another kind of value
-export func toml_flag[t: i64, key_text: cstr] return[i64] {
+export func toml_entry_pos[e: i64] return[i64] {
     @unsafe {
-        expr e = toml_get[t, key_text];
-        if[e == 0] {
-            return 0;
-        };
-        if[deref[bitcast[e +% 8, rawptr], i64] == 2] {
-            return cstr_eq[deref[bitcast[e +% 16, rawptr], i64], "true"];
-        };
-        expr b = buf_new[64];
-        buf_cstr[b, "Invalid SIGMA.toml: "];
-        buf_cstr[b, key_text];
-        buf_cstr[b, " must be true or false"];
-        zork_what["SIGMA.toml"];
-        zork_reason["toml-kind"];
-        zork_symbol[key_text, cstr_len[key_text]];
-        zork_expected["true or false"];
-        zork_report[
-            PH_DRIVER,
-            "D047",
-            cstr_at[buf_cstr_copy[b]],
-            toml_sid[t],
-            deref[bitcast[e +% 32, rawptr], i64],
-        ];
+        return deref[bitcast[e +% 32, rawptr], i64];
+    };
+}
+
+export func toml_entry_next[e: i64] return[i64] {
+    @unsafe {
+        return deref[bitcast[e +% 40, rawptr], i64];
+    };
+}
+
+// the directory of a SIGMA.toml, with its trailing '/'
+export func toml_dir[t: i64] return[i64] {
+    @unsafe {
+        return deref[bitcast[t +% 16, rawptr], i64];
+    };
+}
+
+// D047: entry e of t is not of the kind the setting has
+export func toml_kind_error[t: i64, e: i64, kind_text: cstr] {
+    expr key: cstr = cstr_at[toml_entry_key[e]];
+    zork_what["SIGMA.toml"];
+    zork_reason["toml-kind"];
+    zork_symbol[key, cstr_len[key]];
+    zork_expected[kind_text];
+    zork_report[
+        PH_DRIVER,
+        "D047",
+        cat2["Invalid SIGMA.toml: ", cat3[key, " must be ", kind_text]],
+        toml_sid[t],
+        toml_entry_pos[e],
+    ];
+}
+
+// D047: entry e of t is a string, but not one of the setting's values
+export func toml_value_error[t: i64, e: i64, allowed: cstr] {
+    expr key: cstr = cstr_at[toml_entry_key[e]];
+    zork_reason["toml-value"];
+    zork_what["SIGMA.toml"];
+    zork_symbol[key, cstr_len[key]];
+    zork_expected[allowed];
+    zork_actual[cat3["\"", cstr_at[toml_entry_text[e]], "\""]];
+    zork_report[
+        PH_DRIVER,
+        "D047",
+        cat2["Invalid SIGMA.toml: ", cat3[key, " is ", allowed]],
+        toml_sid[t],
+        toml_entry_pos[e],
+    ];
+}
+
+// a string setting, or 0; D047 when the key holds another kind of value
+export func toml_str[t: i64, key_text: cstr] return[i64] {
+    expr e = toml_get[t, key_text];
+    if[e == 0] {
         return 0;
     };
+    if[toml_entry_kind[e] != 1] {
+        toml_kind_error[t, e, "a string"];
+        return 0;
+    };
+    return toml_entry_text[e];
+}
+
+// a true/false setting: 1 or 0 (0 when unset); D047 for another kind of value
+export func toml_flag[t: i64, key_text: cstr] return[i64] {
+    expr e = toml_get[t, key_text];
+    if[e == 0] {
+        return 0;
+    };
+    if[toml_entry_kind[e] != 2] {
+        toml_kind_error[t, e, "true or false"];
+        return 0;
+    };
+    return cstr_eq[toml_entry_text[e], "true"];
+}
+
+// an array-of-strings setting as a vector (empty when unset); D047 for
+// another kind of value or element
+export func toml_list[t: i64, key_text: cstr] return[i64] {
+    expr out = vec_new[];
+    expr e   = toml_get[t, key_text];
+    if[e == 0] {
+        return out;
+    };
+    if[toml_entry_kind[e] != 4] {
+        toml_kind_error[t, e, "an array of strings"];
+        return out;
+    };
+    // the array's own text, read again with the parser's scanner
+    expr text   = toml_entry_text[e];
+    set G_tdata = text;
+    set G_tlen  = cstr_len[cstr_at[text]];
+    set G_tpos  = 1;
+    limit {
+        t_skip_all[];
+        expr c = tc[];
+        if[c == 93] {
+            return out;
+        };
+        expr b      = buf_new[32];
+        mut ok: i64 = 0;
+        if[c == 34 || c == 39] {
+            set ok = t_string[b];
+            t_skip_all[];
+        };
+        if[ok == 0 || (tc[] != 44 && tc[] != 93)] {
+            toml_kind_error[t, e, "an array of strings"];
+            return vec_new[];
+        };
+        vec_push[out, cstr_at[buf_cstr_copy[b]]];
+        if[tc[] == 44] {
+            set G_tpos += 1;
+        };
+    };
+    return out;
 }
 
 mut G_tomlmap: i64 = 0; // toml_in_dir's memo: directory -> its G_tomls cell
@@ -557,7 +656,7 @@ export func toml_in_dir[dir: i64] return[i64] {
             set t                                    = toml_parse[path, src];
             set deref[bitcast[t +% 16, rawptr], i64] = dir;
             set deref[bitcast[t +% 24, rawptr], i64] = path;
-            fe_note_input[path];
+            fe_note_input[cstr_addr[cat2[toml_mark[], cstr_at[path]]]];
         };
         expr cell                                   = fe_alloc[24];
         set deref[bitcast[cell, rawptr], i64]       = dir;
@@ -808,9 +907,19 @@ export func fe_note_nocache[] {
     set G_nocache = 1;
 }
 
+// the path of a SIGMA.toml input, or 0 for any other input
+export func toml_input[path: i64] return[i64] {
+    expr n = cstr_len[toml_mark[]];
+    if[cstr_len[cstr_at[path]] > n && mem_eq[path, n, toml_mark[], n] == 1] {
+        return path +% n;
+    };
+    return 0;
+}
+
 // every file the compilation read, one absolute path per line; a header
-// or internc block makes the line "!nocache" (their C includes are not tracked)
-export func write_deps[outp: i64] return[i64] {
+// or internc block makes the line "!nocache" (their C includes are not
+// tracked). marks: 1 keeps the SIGMA.toml mark, for a module's inputs file
+export func write_deps[outp: i64, marks: i64] return[i64] {
     @unsafe {
         expr b = buf_new[1024];
         if[G_nocache == 1] {
@@ -818,7 +927,15 @@ export func write_deps[outp: i64] return[i64] {
         };
         mut c: i64 = G_inputs;
         limit[c != 0] {
-            buf_cstr[b, path_abs[cstr_at[deref[bitcast[c, rawptr], i64]]]];
+            mut f: i64 = deref[bitcast[c, rawptr], i64];
+            expr tp    = toml_input[f];
+            if[tp != 0] {
+                set f = tp;
+                if[marks == 1] {
+                    buf_cstr[b, toml_mark[]];
+                };
+            };
+            buf_cstr[b, path_abs[cstr_at[f]]];
             buf_byte[b, 10];
             set c = deref[bitcast[c +% 8, rawptr], i64];
         };

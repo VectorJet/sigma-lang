@@ -218,7 +218,7 @@ store BankPacker {
         return self.requests.count[] > 0;
     }
 
-    op set_text[self: BankPacker, k: i64] return[str] {
+    op set_text[self: BankPacker, k: i64] return[str from self] {
         expr all = self.texts.as_str[];
         expr a   = self.starts.get[k];
         expr b   = self.starts.get[k + 1];
@@ -226,7 +226,7 @@ store BankPacker {
     }
 
     // register a colour set; it is its own key
-    op request[self: BankPacker, s: str] return[i64!_] {
+    op request[self: inout BankPacker, s: str] return[i64!_] {
         if[set_len[s] > 15] {
             core::fail[core::cat[["internal: ", self.what, " request of ", set_len[s], " colours"]]?[..]];
             return Err[core::failed[]];
@@ -566,12 +566,12 @@ store TileSet {
         return self.banks.count[];
     }
 
-    op tile[self: TileSet, k: i64] return[str] {
+    op tile[self: TileSet, k: i64] return[str from self] {
         expr all = self.data.as_str[];
         return all[k * 64 until k * 64 + 64] as str;
     }
 
-    op add[self: TileSet, ix: str, bank: i64] return[i64!_] {
+    op add[self: inout TileSet, ix: str, bank: i64] return[i64!_] {
         set self.requested += 1;
         mut blank = true;
         over[i = 0 until core::slen[ix]] {
@@ -604,7 +604,7 @@ store TileSet {
     }
 
     // a new tile that is never shared (an animated tile: its graphics change in place)
-    op add_unique[self: TileSet, ix: str, bank: i64] return[i64!_] {
+    op add_unique[self: inout TileSet, ix: str, bank: i64] return[i64!_] {
         set self.requested += 1;
         self.data.append[ix]?;
         self.banks.push[bank];

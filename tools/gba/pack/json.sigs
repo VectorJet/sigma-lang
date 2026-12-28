@@ -17,43 +17,43 @@ export func arr[d: document::document] return[i64!_] {
 }
 
 // a key's value in a table: one of the helpers below for each kind
-export func put[d: document::document, o: i64, key: str, child: i64] return[i64!_] {
+export func put[d: inout document::document, o: i64, key: str, child: i64] return[i64!_] {
     d.put_key[o, key, child]?;
     return Ok[child];
 }
 
-export func put_int[d: document::document, o: i64, key: str, v: i64] return[i64!_] {
+export func put_int[d: inout document::document, o: i64, key: str, v: i64] return[i64!_] {
     expr n = d.add_int[v]?;
     d.put_key[o, key, n]?;
     return Ok[n];
 }
 
-export func put_str[d: document::document, o: i64, key: str, v: str] return[i64!_] {
+export func put_str[d: inout document::document, o: i64, key: str, v: str] return[i64!_] {
     expr n = d.add_string[v]?;
     d.put_key[o, key, n]?;
     return Ok[n];
 }
 
-export func put_bool[d: document::document, o: i64, key: str, v: bool] return[i64!_] {
+export func put_bool[d: inout document::document, o: i64, key: str, v: bool] return[i64!_] {
     expr n = d.add_bool[v]?;
     d.put_key[o, key, n]?;
     return Ok[n];
 }
 
-export func put_obj[d: document::document, o: i64, key: str] return[i64!_] {
+export func put_obj[d: inout document::document, o: i64, key: str] return[i64!_] {
     expr n = d.add_table[]?;
     d.put_key[o, key, n]?;
     return Ok[n];
 }
 
-export func put_arr[d: document::document, o: i64, key: str] return[i64!_] {
+export func put_arr[d: inout document::document, o: i64, key: str] return[i64!_] {
     expr n = d.add_array[]?;
     d.put_key[o, key, n]?;
     return Ok[n];
 }
 
 // an array of ints
-export func put_ints[d: document::document, o: i64, key: str, v: vector::vector[i64]] return[i64!_] {
+export func put_ints[d: inout document::document, o: i64, key: str, v: vector::vector[i64]] return[i64!_] {
     expr a = put_arr[d, o, key]?;
     over[i = 0 until v.count[]] {
         d.append[a, d.add_int[v.get[i]]?];
@@ -67,7 +67,7 @@ export func push_int[d: document::document, a: i64, v: i64] return[i64!_] {
     return Ok[n];
 }
 
-export func push_str[d: document::document, a: i64, v: str] return[i64!_] {
+export func push_str[d: inout document::document, a: i64, v: str] return[i64!_] {
     expr n = d.add_string[v]?;
     d.append[a, n];
     return Ok[n];
@@ -79,14 +79,14 @@ export func push_obj[d: document::document, a: i64] return[i64!_] {
     return Ok[n];
 }
 
-func indent[b: text::builder, level: i64] return[i64!_] {
+func indent[b: inout text::builder, level: i64] return[i64!_] {
     over[i = 0 until level * 2] {
         b.append[" "]?;
     };
     return Ok[0];
 }
 
-export func dump[d: document::document, n: i64, b: text::builder, level: i64] return[i64!_] {
+export func dump[d: document::document, n: i64, b: inout text::builder, level: i64] return[i64!_] {
     expr k = d.kind[n];
     if[k == 0] {
         b.append["null"]?;

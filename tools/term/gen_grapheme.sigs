@@ -130,7 +130,7 @@ func each[path: str, which: i64, val: vector::vector[i64]] return[i64!_] {
     return Ok[0];
 }
 
-func put_byte[b: text::builder, v: i64] return[i64!_] {
+func put_byte[b: inout text::builder, v: i64] return[i64!_] {
     expr d = "0123456789abcdef";
     b.append["\\x"]?;
     b.append[d[(v >> 4) & 15 until ((v >> 4) & 15) + 1] as str]?;
@@ -138,7 +138,7 @@ func put_byte[b: text::builder, v: i64] return[i64!_] {
     return Ok[0];
 }
 
-func put3[b: text::builder, v: i64] return[i64!_] {
+func put3[b: inout text::builder, v: i64] return[i64!_] {
     put_byte[b, (v >> 16) & 255]?;
     put_byte[b, (v >> 8) & 255]?;
     put_byte[b, v & 255]?;

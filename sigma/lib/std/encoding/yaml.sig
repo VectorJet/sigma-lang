@@ -285,7 +285,7 @@ private func implicit_key_ahead[src: str, pos: i64] return[bool] {
 
 // ---- scalars ---------------------------------------------------------------------------------
 
-private func push_n[d: document::document, ch: u8, k: i64] return[i64!document::FormatError] {
+private func push_n[d: inout document::document, ch: u8, k: i64] return[i64!document::FormatError] {
     over[i = 0 until k] {
         d.push_byte[ch]?;
     };
@@ -300,7 +300,7 @@ private func push_n[d: document::document, ch: u8, k: i64] return[i64!document::
  * marker. Returns false at the end of input.
  */
 private func fold_break[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     emit: bool,
@@ -333,7 +333,7 @@ private func fold_break[
 }
 
 private func double_quoted[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     indent: i64,
@@ -426,7 +426,7 @@ private func double_quoted[
 }
 
 private func single_quoted[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     indent: i64,
@@ -540,7 +540,7 @@ private func plain_start[src: str, i: i64, flow: bool] return[bool] {
 // A plain scalar; continuation lines must be indented past `indent`.
 // The pool offset of its folded text.
 private func plain[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     indent: i64,
@@ -616,7 +616,7 @@ private func plain[
 
 // a literal (|) or folded (>) block scalar; c.pos on the indicator
 private func block_scalar[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     indent: i64,
@@ -848,12 +848,15 @@ private func is_float_text[s: str] return[bool] {
     return i == n;
 }
 
+// -1 when the number is more than an i64 holds
 private func radix_value[s: str, beg: i64, radix: i64] return[i64] {
-    mut v: u64 = 0;
+    mut v: i64 = 0;
     over[i = beg until s.len as i64] {
-        set v = v * (radix as u64) + (document::hex_value[s[i]] as u64);
+        expr digit = document::hex_value[s[i]] as i64;
+        if[v > (0x7fffffffffffffff - digit) / radix] { return -1; };
+        set v = v * radix + digit;
     };
-    return v as i64;
+    return v;
 }
 
 // a node for the scalar text at pool [off, off+len), typed by tag / schema
@@ -900,10 +903,12 @@ private func scalar_node[
     };
     if[want == NONE || want == document::INT] {
         if[len > 2 && s[0] == 48 && s[1] == 111 && all_digits[s, 2, 8]] {
-            return d.add_int[radix_value[s, 2, 8]];
+            expr v = radix_value[s, 2, 8];
+            if[v >= 0] { return d.add_int[v]; };
         };
         if[len > 2 && s[0] == 48 && s[1] == 120 && all_digits[s, 2, 16]] {
-            return d.add_int[radix_value[s, 2, 16]];
+            expr v = radix_value[s, 2, 16];
+            if[v >= 0] { return d.add_int[v]; };
         };
         mut beg: i64 = 0;
         if[len > 1 && (s[0] == 45 || s[0] == 43)] {
@@ -952,7 +957,7 @@ private func clear_props[st: state] {
 // & anchors and ! tags at the cursor (any order, separated by blanks,
 // possibly across lines in block context)
 private func properties[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1121,7 +1126,7 @@ private func flow_skip[
 
 // one flow node (scalar, alias or collection), with its properties
 private func flow_node[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1178,7 +1183,7 @@ private func key_from_node[d: document::document, st: state, node: i64] {
     };
 }
 
-private func key_text_into[d: document::document, st: state, node: i64] return[i64!document::FormatError] {
+private func key_text_into[d: inout document::document, st: state, node: i64] return[i64!document::FormatError] {
     expr k = d.kind[node];
     key_from_node[d, st, node];
     if[k == document::INT || k == document::FLOAT || k == document::BOOL || k == document::NULL] {
@@ -1239,7 +1244,7 @@ private func put_entry[
 }
 
 private func flow_collection[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1360,7 +1365,7 @@ private func value_indicator[src: str, pos: i64] return[bool] {
 // later lines must be deeper, except a sequence directly under a mapping
 // key when seq_at_parent. ctx says what may appear on the current line.
 private func block_node[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1504,7 +1509,7 @@ private func next_entry[d: document::document, src: str, c: document::cursor] re
 }
 
 private func block_sequence[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1537,7 +1542,7 @@ private func block_sequence[
 
 // one implicit (single-line) key at the cursor into st.koff/klen/kscalar
 private func implicit_key[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1588,7 +1593,7 @@ private func implicit_key[
 }
 
 private func block_mapping[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1660,7 +1665,7 @@ private func word_end[src: str, i0: i64] return[i64] {
 
 // %YAML major.minor, %TAG !handle! prefix, or a reserved directive
 private func directive[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1718,7 +1723,7 @@ private func directive[
 
 // directives, "---", the root node, "..."; NONE when the stream is done
 private func document_node[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1817,7 +1822,7 @@ private func bom[src: str, c: document::cursor] {
 }
 
 // Every document of a YAML stream, as an ARRAY node (possibly empty).
-func parse_stream[d: document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
+func parse_stream[d: inout document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
     mut c = document::cursor_new[];
     bom[src, c];
     mut st = state_new[a];
@@ -1828,7 +1833,7 @@ func parse_stream[d: document::document, src: str, a: allocator::allocator] retu
 }
 
 private func stream_into[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1850,7 +1855,7 @@ private func stream_into[
 
 // A YAML text holding at most one document; its root (null when empty).
 // Use parse_stream for multi-document streams.
-func parse[d: document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
+func parse[d: inout document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
     expr docs  = parse_stream[d, src, a]?;
     expr count = d.len[docs];
     if[count == 0] {

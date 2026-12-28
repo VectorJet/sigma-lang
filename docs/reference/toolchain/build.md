@@ -38,13 +38,52 @@ ships no separate build language.
   output. `plan::target` creates it; `plan::emit[]` writes the graph.
 - The build program is itself compiled and cached. Editing it, or a module it
   imports, rebuilds the runner; an unchanged runner starts at once.
-- `SIGMA.toml` keys: `[sigma] mode`, `[sigma] target`, `[build] optimize`,
-  `[build.cache] ...`, `[fmt] rules`, `[nit] rules`, `[zork] prose`.
-- A syntax error in `SIGMA.toml` is D047. A wrong key kind is D047 too.
+- A syntax error in `SIGMA.toml` is D047. A wrong key kind is D047 too. An
+  unknown key in a table listed under [Settings](#settings) is warning D055.
 - Paths in a build program are relative to the file's directory, which is
   also the directory the build runs in.
 - Dependencies between targets are explicit with `t.depends[...]`. The
   scheduler runs independent targets in parallel.
+
+## Settings
+
+Each key is the default of a command-line option. The option wins.
+
+| Key | Values | Option |
+|---|---|---|
+| `[sigma] mode` | `"classic"`, `"mixed"`, `"functional"` | none |
+| `[sigma] target` | a target triple | `-t` |
+| `[build] optimize` | `"O0"`, `"O1"`, `"O2"`, `"Os"` | `-O` |
+| `[build] debug` | `true`, `false` | `-g` |
+| `[build] jobs` | a number | `-j` |
+| `[build] linker` | `"sigld"`, `"cc"` | `--linker` |
+| `[build] lib_dirs` | array of directories | `-L` |
+| `[build] libs` | array of names | `-l` |
+| `[build] link` | `"static"`, `"dynamic"`, `"pie"` | `--dynamic`, `--pie` |
+| `[build] libc` | `true`, `false` | `--libc`, `--no-libc` |
+| `[build] runtime` | `"default"`, `"none"` | `--runtime none` |
+| `[build.cache] ...` | see [Cache](#cache) | none |
+| `[checks] bounds` | `true`, `false` | `-C bounds-check` |
+| `[checks] contracts` | `true`, `false` | `-Z contract-off` |
+| `[checks] deny_unchecked` | `true`, `false` | `-Z deny-unchecked` |
+| `[checks] report` | `true`, `false` | `-Z report-checks` |
+| `[checks] unsafe_pointers` | `true`, `false` | `-C unsafe-pointers` |
+| `[checks] unsafe_union_cast` | `true`, `false` | `-C unsafe-union-cast` |
+| `[comptime] max_ops`, `max_depth` | a number | `-Z cte-ops`, `-Z cte-depth` |
+| `[profile.MODE] optimize`, `debug` | as in `[build]` | `--profile MODE` |
+| `[zork] prose`, `traces` | `true`, `false` | `-Z zork-prose`, `-Z zork-traces` |
+| `[zork] max_errors` | a number, `0` for no limit | `-Z zork-max-errors` |
+| `[zork] format` | `"text"`, `"json"` | `-Z zork-format` |
+| `[fmt] rules`, `[nit] rules` | a path or an array of paths | none |
+
+- The root module's `SIGMA.toml` supplies the settings of the whole program.
+  A nested `SIGMA.toml` cannot remove a check; it can keep one for its own
+  modules.
+- `debug`, `link`, `libc`, `runtime`, and `libs` apply to a program compiled
+  by name. A build target states its own link, and its mode sets its level
+  and debug information. `[profile.MODE]` changes that mode.
+- `--no-settings` ignores the settings, except mode, target, `optimize`,
+  `prose`, the cache policy, and the tools' rules.
 
 ## Example
 
@@ -120,6 +159,8 @@ not built because of them. `std::build::summary` writes the paragraph:
 - Results live in `.sigma-cache/` next to `SIGMA.toml`.
 - A command reruns when its inputs change: source files, the compiler, and
   the build program.
+- A module reads few keys of `SIGMA.toml`. An edit to any other key, such as
+  `jobs` or a `[project]` table, recompiles no module.
 - The cache has a size and age policy in `[build.cache]`: `max_size`,
   `max_age_days`, `max_generations`, `gc_interval`, and `gc`.
 - `--force` bypasses the cache for one run. `sigc build --plan` reads no

@@ -634,7 +634,7 @@ export func decode_data[txt: str, encoding: str, compression: str, expect: i64] 
 // ---- document access (XML attributes as "@name") ----
 
 // an XML element's attribute, or the default
-func attr[d: document::document, el: i64, name: str, dflt: str] return[str from dflt] {
+func attr[d: document::document, el: i64, name: str, dflt: str] return[str from d, dflt] {
     mut c = d.first[el];
     limit[c >= 0][c = d.next[c]] {
         expr k = d.key_of[c];
@@ -727,7 +727,7 @@ func jfloat[d: document::document, n: i64, key: str] return[f64] {
     return d.as_int[v] as f64;
 }
 
-func jstr[d: document::document, n: i64, key: str, dflt: str] return[str from dflt] {
+func jstr[d: document::document, n: i64, key: str, dflt: str] return[str from dflt, d] {
     expr v = jget[d, n, key];
     if[v < 0 || d.kind[v] != 4] {
         return dflt;
@@ -947,7 +947,7 @@ func read_text[path: str] return[own str!_] {
     return Err[core::failed[]];
 }
 
-func parse_xml[d: document::document, src: str, path: str] return[i64!_] {
+func parse_xml[d: inout document::document, src: str, path: str] return[i64!_] {
     match xml::parse[d, src, heap::default_allocator[]] {
         Ok[r] => { return Ok[r]; },
         Err[e] => {
@@ -958,7 +958,7 @@ func parse_xml[d: document::document, src: str, path: str] return[i64!_] {
     return Err[core::failed[]];
 }
 
-func parse_json[d: document::document, src: str, path: str] return[i64!_] {
+func parse_json[d: inout document::document, src: str, path: str] return[i64!_] {
     match script::load_json_text[d, src] {
         Ok[r] => { return Ok[r]; },
         Err[e] => {

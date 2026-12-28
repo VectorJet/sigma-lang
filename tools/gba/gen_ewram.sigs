@@ -71,7 +71,7 @@ func upper[s: str] return[own str!_] {
 }
 
 // "const NAME: u32 = V;   // comment"
-func konst[b: text::builder, name: str, v: i64, comment: str] return[i64!_] {
+func konst[b: inout text::builder, name: str, v: i64, comment: str] return[i64!_] {
     b.append[cat[["const ", name, ": u32 = ", dec[v]?[..], ";   // ", comment, "\n"]]?[..]]?;
     return Ok[0];
 }

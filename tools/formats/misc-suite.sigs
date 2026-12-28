@@ -43,7 +43,7 @@ func run[bin: str, kind: str, path: str, r: run_result] return[own str!_] {
 }
 
 // one entry line: section \x1f name \x1f value
-func entry[b: text::builder, sec: str, name: str, value: str] return[i64!_] {
+func entry[b: inout text::builder, sec: str, name: str, value: str] return[i64!_] {
     b.append[sec]?;
     b.append["\x1f"]?;
     b.append[name]?;
@@ -54,7 +54,7 @@ func entry[b: text::builder, sec: str, name: str, value: str] return[i64!_] {
 }
 
 // each line of a multi-line value as its own entry
-func entries_of[b: text::builder, sec: str, name: str, value: str] return[i64!_] {
+func entries_of[b: inout text::builder, sec: str, name: str, value: str] return[i64!_] {
     mut at = 0;
     limit[at <= slen[value]] {
         expr e = script::line_end[value, at];

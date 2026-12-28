@@ -173,10 +173,8 @@ store EncodeStats {
     mut total:       i64;
 
     op update[self: EncodeStats, data: slice[u8]] {
-        over[i = 0 until data.len] {
-            set self.crc_state   = checksum::crc32_update_byte[self.crc_state, data[i], checksum::CRC32_IEEE];
-            set self.adler_state = checksum::adler32_update_byte[self.adler_state, data[i]];
-        };
+        set self.crc_state   = checksum::crc32_update[self.crc_state, data];
+        set self.adler_state = checksum::adler32_update[self.adler_state, data];
         set self.total += data.len as i64;
     }
 
@@ -333,7 +331,7 @@ func deflate_decompress_io[
         return Err[error::CompError.ScratchTooSmall];
     };
     mut bits     = bitstream::stream_reader_new[source];
-    mut output   = deflate::stream_output_new[sink, window, 32768];
+    mut output   = deflate::stream_output_with[sink, window, 32768, deflate::NO_SUM];
     expr written = deflate::inflate_stream[bits, output]?;
     bits.align_byte[];
     require_stream_eof[bits]?;
@@ -364,7 +362,7 @@ func zlib_decompress_io[
         return Err[error::CompError.InvalidDictionary];
     };
     expr window_size = 1 << ((cmf >> 4) + 8);
-    mut output       = deflate::stream_output_new[sink, window, window_size];
+    mut output       = deflate::stream_output_with[sink, window, window_size, deflate::ADLER];
     deflate::inflate_stream_with_window[bits, output, window_size]?;
     bits.align_byte[];
     expr expected = read_be32_stream[bits]?;
@@ -443,7 +441,7 @@ func gzip_decompress_io[
             return Err[error::CompError.BadChecksum];
         };
     };
-    mut output = deflate::stream_output_new[sink, window, 32768];
+    mut output = deflate::stream_output_with[sink, window, 32768, deflate::CRC32];
     deflate::inflate_stream[bits, output]?;
     bits.align_byte[];
     expr expected_crc  = read_le32_stream[bits]?;

@@ -360,7 +360,7 @@ store Decoder {
                 expr off_bits = (oc >> 32) & 255;
                 expr all_bits = (sums >> 32) & 255;
                 mut w         = deref[raw_at[word_at], u64] << used;
-                expr value    = ((oc & 0xffffffff) +% ((w >> 1) >> (63 ^^ off_bits))) as i64;
+                expr value    = ((oc & 0xffffffff) +% ((w >> 1) >> (63 ^^ off_bits))) as[truncate, i64];
                 expr done     = used +% all_bits;
                 mut states    = w << (all_bits & 63);
                 set w         = w << off_bits;
@@ -376,9 +376,9 @@ store Decoder {
                 if[all_bits != off_bits] {
                     expr mat_bits = (mc >> 32) & 255;
                     expr lit_bits = (lc >> 32) & 255;
-                    set match_n   = match_n +% (((w >> 1) >> (63 ^^ mat_bits)) as i64);
+                    set match_n   = match_n +% (((w >> 1) >> (63 ^^ mat_bits)) as[truncate, i64]);
                     set w         = w << mat_bits;
-                    set lit_n     = lit_n +% (((w >> 1) >> (63 ^^ lit_bits)) as i64);
+                    set lit_n     = lit_n +% (((w >> 1) >> (63 ^^ lit_bits)) as[truncate, i64]);
                 };
 
                 expr lit_to  = lit +% lit_n;
@@ -413,7 +413,7 @@ store Decoder {
                         set deref[raw_at[r_at], i64]      = distance;
                     };
                 };
-                if[((distance -% 1) as u64) >= ((mat_out -% frame) as u64)] {
+                if[((distance -% 1) as[truncate, u64]) >= ((mat_out -% frame) as[truncate, u64])] {
                     set good = false;
                     break;
                 };
@@ -422,11 +422,11 @@ store Decoder {
                 expr ln       = (lc >> 40) & 255;
                 expr mn       = (mc >> 40) & 255;
                 expr on       = (oc >> 40) & 255;
-                set lit_state = ((lc >> 48) +% ((states >> 1) >> (63 ^^ ln))) as i64;
+                set lit_state = ((lc >> 48) +% ((states >> 1) >> (63 ^^ ln))) as[truncate, i64];
                 set states    = states << ln;
-                set mat_state = ((mc >> 48) +% ((states >> 1) >> (63 ^^ mn))) as i64;
+                set mat_state = ((mc >> 48) +% ((states >> 1) >> (63 ^^ mn))) as[truncate, i64];
                 set states    = states << mn;
-                set off_state = ((oc >> 48) +% ((states >> 1) >> (63 ^^ on))) as i64;
+                set off_state = ((oc >> 48) +% ((states >> 1) >> (63 ^^ on))) as[truncate, i64];
                 expr past     = done +% ((sums >> 40) & 255);
                 set word_at   = word_at -% ((past >> 3) as i64);
                 set used      = past & 7;
@@ -471,7 +471,7 @@ store Decoder {
             set q.literal    = lit_state;
             set q.offset     = off_state;
             set q.match_     = mat_state;
-            set q.bit_at     = ((word_at -% bits_at) << 3) -% (used as i64);
+            set q.bit_at     = ((word_at -% bits_at) << 3) -% (used as[truncate, i64]);
             set q.left       = left;
             set q.op_at      = out -% dst_at;
             expr taken       = lit -% lit_base -% self.lit_at;
@@ -499,12 +499,12 @@ store Decoder {
         expr off_bits = ((oc >> 32) & 255) as i64;
         expr mat_bits = ((mc >> 32) & 255) as i64;
         mut w         = bits_below[s, q.bit_at];
-        expr value    = ((oc & 0xffffffff) as i64) +% top[w, off_bits];
+        expr value    = ((oc & 0xffffffff) as[truncate, i64]) +% top[w, off_bits];
         set q.bit_at  = q.bit_at -% off_bits;
         set w         = bits_below[s, q.bit_at];
-        expr match_n  = ((mc & 0xffffffff) as i64) +% top[w, mat_bits];
+        expr match_n  = ((mc & 0xffffffff) as[truncate, i64]) +% top[w, mat_bits];
         set w         = w << (mat_bits as u64);
-        expr lit_n    = ((lc & 0xffffffff) as i64) +% top[w, lit_bits];
+        expr lit_n    = ((lc & 0xffffffff) as[truncate, i64]) +% top[w, lit_bits];
         set q.bit_at  = q.bit_at -% mat_bits -% lit_bits;
 
         mut distance = value -% 3;

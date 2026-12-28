@@ -538,7 +538,7 @@ private func plain_byte[c: u8] return[bool] {
 }
 
 // s, single-quoted when it has anything a shell would interpret
-private func render_arg[b: text::builder, s: str] return[i64!heap::AllocError] {
+private func render_arg[b: inout text::builder, s: str] return[i64!heap::AllocError] {
     mut plain: bool = s.len > 0;
     over[i = 0 until s.len] {
         if[!plain_byte[s[i]]] {

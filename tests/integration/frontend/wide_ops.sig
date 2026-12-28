@@ -64,7 +64,7 @@ func run_u65[] {
         set acc = acc +% h_u65[ha * hb] +% h_u65[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[65] ", acc as i64, "\n"];
+    io::print["u[65] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u130[] return[u[130]] {
@@ -106,7 +106,7 @@ func run_u130[] {
         set acc = acc +% h_u130[ha * hb] +% h_u130[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[130] ", acc as i64, "\n"];
+    io::print["u[130] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u192[] return[u[192]] {
@@ -148,7 +148,7 @@ func run_u192[] {
         set acc = acc +% h_u192[ha * hb] +% h_u192[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[192] ", acc as i64, "\n"];
+    io::print["u[192] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u255[] return[u[255]] {
@@ -190,7 +190,7 @@ func run_u255[] {
         set acc = acc +% h_u255[ha * hb] +% h_u255[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[255] ", acc as i64, "\n"];
+    io::print["u[255] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u256[] return[u[256]] {
@@ -232,7 +232,7 @@ func run_u256[] {
         set acc = acc +% h_u256[ha * hb] +% h_u256[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[256] ", acc as i64, "\n"];
+    io::print["u[256] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u320[] return[u[320]] {
@@ -274,7 +274,7 @@ func run_u320[] {
         set acc = acc +% h_u320[ha * hb] +% h_u320[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[320] ", acc as i64, "\n"];
+    io::print["u[320] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u512[] return[u[512]] {
@@ -316,7 +316,7 @@ func run_u512[] {
         set acc = acc +% h_u512[ha * hb] +% h_u512[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[512] ", acc as i64, "\n"];
+    io::print["u[512] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u1000[] return[u[1000]] {
@@ -358,7 +358,7 @@ func run_u1000[] {
         set acc = acc +% h_u1000[ha * hb] +% h_u1000[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[1000] ", acc as i64, "\n"];
+    io::print["u[1000] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_u1024[] return[u[1024]] {
@@ -400,7 +400,7 @@ func run_u1024[] {
         set acc = acc +% h_u1024[ha * hb] +% h_u1024[(a >> 2) + (b >> 2)];
         set acc = acc +% ((ha as u[2048] * (b as u[2048])) % 1000000007) as u64;
     };
-    io::print["u[1024] ", acc as i64, "\n"];
+    io::print["u[1024] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_i200[] return[i[200]] {
@@ -440,9 +440,10 @@ func run_i200[] {
         expr ha = a >> 100;
         expr hb = b >> 101;
         set acc = acc +% h_i200[ha * hb] +% h_i200[(a >> 2) + (b >> 2)];
-        set acc = acc +% ((ha as i[2049] * (b as i[2049])) % 1000000007) as u64;
+        // negative for some: its low 64 bits
+        set acc = acc +% ((ha as i[2049] * (b as i[2049])) % 1000000007) as[truncate, u64];
     };
-    io::print["i[200] ", acc as i64, "\n"];
+    io::print["i[200] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_i512[] return[i[512]] {
@@ -482,9 +483,10 @@ func run_i512[] {
         expr ha = a >> 256;
         expr hb = b >> 257;
         set acc = acc +% h_i512[ha * hb] +% h_i512[(a >> 2) + (b >> 2)];
-        set acc = acc +% ((ha as i[2049] * (b as i[2049])) % 1000000007) as u64;
+        // negative for some: its low 64 bits
+        set acc = acc +% ((ha as i[2049] * (b as i[2049])) % 1000000007) as[truncate, u64];
     };
-    io::print["i[512] ", acc as i64, "\n"];
+    io::print["i[512] ", acc as[truncate, i64], "\n"];
 }
 
 func mk_i1024[] return[i[1024]] {
@@ -524,9 +526,10 @@ func run_i1024[] {
         expr ha = a >> 512;
         expr hb = b >> 513;
         set acc = acc +% h_i1024[ha * hb] +% h_i1024[(a >> 2) + (b >> 2)];
-        set acc = acc +% ((ha as i[2049] * (b as i[2049])) % 1000000007) as u64;
+        // negative for some: its low 64 bits
+        set acc = acc +% ((ha as i[2049] * (b as i[2049])) % 1000000007) as[truncate, u64];
     };
-    io::print["i[1024] ", acc as i64, "\n"];
+    io::print["i[1024] ", acc as[truncate, i64], "\n"];
 }
 
 func main[] {

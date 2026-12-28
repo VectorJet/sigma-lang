@@ -59,7 +59,7 @@ private func before_comment[src: str, a: i64, b: i64] return[i64] {
 }
 
 // Parse an INI text into d; the root TABLE.
-func parse[d: document::document, src: str] return[i64!document::FormatError] {
+func parse[d: inout document::document, src: str] return[i64!document::FormatError] {
     expr n       = src.len as i64;
     expr root    = d.add_table[]?;
     mut section  = root;
@@ -91,8 +91,7 @@ func parse[d: document::document, src: str] return[i64!document::FormatError] {
                 expr x = d.nodes.get[last];
                 // values are rebuilt at the end of the pool: copy, add "\n" + line
                 expr start = d.mark[];
-                expr old   = d.pool_str[x.a, x.b];
-                d.push_str[old]?;
+                d.push_again[x.a, x.b]?;
                 d.push_byte[10]?;
                 d.push_str[src[a until e]]?;
                 expr nv = d.add[document::STRING, start, d.mark[] - start]?;

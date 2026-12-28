@@ -4,7 +4,20 @@
 
 use[PH_SEMANTIC, PH_WARNING, TY_ERROR, TY_VOID from defs];
 use[N_IDENT from syntax];
-use[buf_cstr, buf_cstr_copy, buf_int, buf_mem, buf_new, byte_of, cstr_addr, cstr_at, range_is from rt];
+use[
+    buf_cstr,
+    buf_cstr_copy,
+    buf_int,
+    buf_mem,
+    buf_new,
+    byte_of,
+    cstr_addr,
+    cstr_at,
+    cstr_eq,
+    fe_alloc,
+    range_is,
+    from rt
+];
 use[node_binding, node_e, node_kind, node_pos, node_src from node];
 use[as_sym, as_ty, sym_some, ty_h from records];
 use[
@@ -93,10 +106,50 @@ func ctx_fill_sema[n: i64] {
     };
 }
 
+// what was reported since sem_once_begin, as [node, code, next] cells: an
+// analysis that walks a body again says a thing about a node once
+mut G_sem_once: i64     = 0;
+mut G_sem_once_on: bool = false;
+
+export func sem_once_begin[] {
+    set G_sem_once    = 0;
+    set G_sem_once_on = true;
+}
+
+export func sem_once_end[] {
+    set G_sem_once_on = false;
+}
+
+// was code reported at n already? Remembers it when not.
+func said_before[code: cstr, n: i64] return[bool] {
+    if[!G_sem_once_on] {
+        return false;
+    };
+    @unsafe {
+        mut c: i64 = G_sem_once;
+        limit[c != 0] {
+            if[deref[bitcast[c, rawptr], i64] == n && cstr_eq[deref[bitcast[c +% 8, rawptr], i64], code] == 1] {
+                return true;
+            };
+            set c = deref[bitcast[c +% 16, rawptr], i64];
+        };
+        expr cell                                   = fe_alloc[24];
+        set deref[bitcast[cell, rawptr], i64]       = n;
+        set deref[bitcast[cell +% 8, rawptr], i64]  = cstr_addr[code];
+        set deref[bitcast[cell +% 16, rawptr], i64] = G_sem_once;
+        set G_sem_once                              = cell;
+    };
+    return false;
+}
+
 // a warning at node n, with the same context as an error (book 23.12)
 export func sem_warn[code_text: cstr, n: i64, msg_text: cstr] {
     expr msg: cstr     = msg_text;
     set G_sem_poisoned = 0;
+    if[said_before[code_text, n]] {
+        ctx_diag_clear[];
+        return;
+    };
     ctx_fill_sema[n];
     mut pos: i64 = 0;
     mut src: i64 = 0;
@@ -127,7 +180,7 @@ export func sem_err[code_text: cstr, n: i64, msg_text: cstr] {
     expr code          = cstr_addr[code_text];
     mut poisoned       = G_sem_poisoned;
     set G_sem_poisoned = 0;
-    if[poisoned != 0] {
+    if[poisoned != 0 || said_before[code_text, n]] {
         ctx_diag_clear[];
         return;
     };

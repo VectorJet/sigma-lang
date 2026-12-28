@@ -142,7 +142,7 @@ use[
 ];
 use[as_sym, as_ty, as_variant, sym_h, sym_some, symbol, ty_h from records];
 use[zork_ref, zork_symbol, zork_what from sigma::zork::context];
-use[msg_name, sem_err, sem_warn from sigma::compiler::infrastructure::sema::report];
+use[msg_name, sem_err, sem_once_begin, sem_once_end, sem_warn from sigma::compiler::infrastructure::sema::report];
 use[ty_is_region from sigma::compiler::features::ownership::check];
 use[assign_operator, assign_value, bind_init, bind_type from sigma::compiler::features::bindings::ast];
 use[closure_captures from sigma::compiler::features::closures::ast];
@@ -170,6 +170,7 @@ use[
     ident_name_len,
     member_object,
     namedarg_value,
+    tuple_elements,
     unary_operand,
     from sigma::compiler::features::expressions::ast
 ];
@@ -209,6 +210,7 @@ mut G_sf_trailcap: i64 = 0;
 mut G_sf_stamp: i64    = 0; // tags an entry's scratch word as belonging to one sf_merge
 mut G_sf_gen: i64      = 0; // bumped per function: stale SSFIDX values are ignored
 mut G_sf_cap: i64      = 0;
+mut G_sf_put_min: i64  = 0; // the first entry given a root since the loop began
 mut G_sf_fn: i64       = 0; // the function being checked
 mut G_sf_ret: i64      = 0; // its return type
 mut G_sf_ret_own: i64  = 0; // 1 when it returns an own value
@@ -230,6 +232,25 @@ export func sf_bearing[t: i64] return[i64] {
         };
         if[k == TY_STORE] {
             return sf_store_bearing[t];
+        };
+        if[k == TY_UNION && as_ty[t].a != 0] {
+            // as much as any variant's payload: i64!E holds no address
+            mut v: i64 = as_ty[t].a;
+            limit[v != 0][v = as_variant[v].next] {
+                if[sf_bearing[as_variant[v].payload] == 1] {
+                    return 1;
+                };
+            };
+            return 0;
+        };
+        if[k == TY_TUPLE && as_ty[t].a != 0] {
+            mut m: i64 = as_ty[t].a;
+            limit[m != 0][m = as_ty[m].b] {
+                if[sf_bearing[as_ty[m].a] == 1] {
+                    return 1;
+                };
+            };
+            return 0;
         };
         if[k == TY_PTR || k == TY_RAWPTR || k == TY_SLICE || k == TY_STR || k == TY_CSTR || k == TY_CLOSURE || k == TY_ANY || k == TY_UNION || k == TY_TUPLE || k == TY_IFACE] {
             return 1;
@@ -375,6 +396,9 @@ export func sf_put[s: ptr[symbol], root: i64] {
         expr en = sf_entry[s];
         if[en != 0 && root != 0 && deref[bitcast[en +% 8, rawptr], i64] != root] {
             set deref[bitcast[en +% 8, rawptr], i64] = root;
+            if[(en -% G_sf_tab) / 32 < G_sf_put_min] {
+                set G_sf_put_min = (en -% G_sf_tab) / 32;
+            };
             // remember the entry under its root for sf_invalidate; a cell
             // left behind by a later sf_put is skipped there
             expr c                             = fe_alloc[16];
@@ -824,6 +848,10 @@ export func sf_call_result[n: i64] return[i64] {
         limit[fp != 0] {
             if[sf_from_lists[fnames, fp] == 1] {
                 set best = sf_tighter[best, sf_arg_prov[n, params, fidx]];
+                if[sf_is_ref_node[fp] == 1] {
+                    // what the store owns, and not only what it holds
+                    set best = sf_tighter[best, sf_root[sf_arg_value[n, params, fidx]]];
+                };
             };
             set fidx += 1;
             set fp = node_next[fp];
@@ -846,6 +874,16 @@ export func sf_call_result[n: i64] return[i64] {
         return 0;
     };
     return sf_arg_prov[n, params, which];
+}
+
+// call n's argument for parameter number which, or 0
+func sf_arg_value[n: i64, params: i64, which: i64] return[i64] {
+    expr args = fe_alloc[sf_call_argc[n] *% 16];
+    expr cnt  = sf_call_args[n, args];
+    if[which >= cnt || params == 0] {
+        return 0;
+    };
+    @unsafe { return deref[bitcast[args +% which *% 16, rawptr], i64]; };
 }
 
 // the provenance of call n's argument for parameter number which (the
@@ -1198,6 +1236,32 @@ export func sf_arg_root[v: i64, pt: i64] return[i64] {
     return sf_prov_as[v, pt];
 }
 
+// the root call n lends for argument i, value v, of inout parameter p. A store
+// that is named where a pointer to it is wanted (the instance of an op call), or
+// passed by reference, is lent itself: what it holds is not all that borrows.
+func sf_lent_root[n: i64, i: i64, v: i64, p: i64] return[i64] {
+    expr t = sf_ty[v];
+    if[t != 0 && as_ty[t].kind == TY_STORE && (as_ty[node_ty[p]].kind == TY_STORE || (i == 0 && sf_has_self[n] == 1))] {
+        return sf_root[v];
+    };
+    return sf_arg_root[v, node_ty[p]];
+}
+
+// is binding s a store the caller passed by reference, without inout? The
+// reference is implicitly noescape (book 5.9.1).
+func sf_is_ref_param[s: i64] return[i64] {
+    if[s == 0 || as_sym[s].kind != SK_PARAM] {
+        return 0;
+    };
+    expr pn = as_sym[s].decl;
+    return (pn != 0 && node_d[pn] != KW_INOUT && sf_is_ref_node[pn] == 1) as i64;
+}
+
+// does parameter pn take a store by reference?
+func sf_is_ref_node[pn: i64] return[i64] {
+    return (node_kind[pn] == N_PARAM && node_ty[pn] != 0 && as_ty[node_ty[pn]].kind == TY_STORE && sf_type_own[node_c[pn]] == 0) as i64;
+}
+
 // is binding s a parameter that only grants access (noescape or a view)?
 export func sf_is_noescape_param[s: i64] return[i64] {
     if[s == 0 || as_sym[s].kind != SK_PARAM] {
@@ -1279,14 +1343,14 @@ func sf_inout_conflict[args: i64, cnt: i64, i: i64, root: i64] return[i64] {
     };
 }
 
-func sf_check_inout_arg[args: i64, cnt: i64, i: i64] {
+func sf_check_inout_arg[n: i64, args: i64, cnt: i64, i: i64] {
     @unsafe {
         expr v = deref[bitcast[args +% i *% 16, rawptr], i64];
         expr p = deref[bitcast[args +% i *% 16 +% 8, rawptr], i64];
         guard[p != 0 && node_d[p] == KW_INOUT] else { return; };
-        expr root = sf_arg_root[v, node_ty[p]];
+        expr root = sf_lent_root[n, i, v, p];
         guard[root != 0] else { return; };
-        if[sf_is_noescape_param[root] == 1] {
+        if[sf_is_noescape_param[root] == 1 || sf_is_ref_param[root] == 1] {
             zork_symbol[cstr_at[as_sym[root].name], as_sym[root].len];
             zork_what["inout argument"];
             sem_err[
@@ -1315,7 +1379,7 @@ func sf_check_inout_arg[args: i64, cnt: i64, i: i64] {
     };
 }
 
-func sf_apply_call_arg[args: i64, i: i64] {
+func sf_apply_call_arg[n: i64, args: i64, i: i64] {
     @unsafe {
         expr v = deref[bitcast[args +% i *% 16, rawptr], i64];
         expr p = deref[bitcast[args +% i *% 16 +% 8, rawptr], i64];
@@ -1323,7 +1387,7 @@ func sf_apply_call_arg[args: i64, i: i64] {
         if[sf_type_own[node_c[p]] == 1] {
             sf_consume[v];
         } elif[node_d[p] == KW_INOUT] {
-            expr root = sf_arg_root[v, node_ty[p]];
+            expr root = sf_lent_root[n, i, v, p];
             if[root != 0] {
                 sf_invalidate[root];
             };
@@ -1338,11 +1402,11 @@ export func sf_call_effects[n: i64] {
     expr cnt   = sf_call_args[n, args];
     mut i: i64 = 0;
     limit[i < cnt][i +%= 1] {
-        sf_check_inout_arg[args, cnt, i];
+        sf_check_inout_arg[n, args, cnt, i];
     };
     set i = 0;
     limit[i < cnt][i +%= 1] {
-        sf_apply_call_arg[args, i];
+        sf_apply_call_arg[n, args, i];
     };
 }
 
@@ -1631,8 +1695,10 @@ export func sf_merge[x: i64, y: i64] return[i64] {
 }
 
 // a loop body may run zero times: assignments do not count after it,
-// moves and invalidations do (m is the mark before the body)
-export func sf_after_loop[m: i64] {
+// moves and invalidations do (m is the mark before the body). Which of these
+// are new on a binding from outside it is the result.
+func sf_after_loop[m: i64] return[i64] {
+    mut fresh: i64 = 0;
     @unsafe {
         expr body = sf_capture[m];
         sf_rewind[m];
@@ -1640,16 +1706,49 @@ export func sf_after_loop[m: i64] {
         limit[k < deref[bitcast[body +% 8, rawptr], i64]][k +%= 1] {
             expr i = deref[bitcast[body +% 16 +% k *% 16, rawptr], i64];
             if[i < deref[bitcast[m +% 8, rawptr], i64]] {
-                expr en = G_sf_tab +% i *% 32;
-                sf_wflags[
-                    en,
-                    deref[
-                        bitcast[en +% 16, rawptr],
-                        i64,
-                    ] | (deref[bitcast[body +% 24 +% k *% 16, rawptr], i64] & (SF_MOVED | SF_DEAD | SF_REPORTED)),
-                ];
+                expr en  = G_sf_tab +% i *% 32;
+                expr was = deref[bitcast[en +% 16, rawptr], i64];
+                expr add = deref[bitcast[body +% 24 +% k *% 16, rawptr], i64] & (SF_MOVED | SF_DEAD | SF_REPORTED);
+                sf_wflags[en, was | add];
+                set fresh = fresh | (add & ~was & (SF_MOVED | SF_DEAD));
             };
         };
+    };
+    return fresh;
+}
+
+/*
+ * cond, body and post_ of a loop, as they run on every turn. What the end of a
+ * turn leaves (a binding moved, invalidated, or given something scoped) the next
+ * turn starts with, so when there is any the loop is walked once more from there.
+ */
+func sf_loop[cond: i64, body: i64, post_: i64] {
+    expr outer       = G_sf_put_min;
+    expr known       = G_sf_n;
+    set G_sf_put_min = known;
+    sf_node[cond];
+    expr pre = sf_mark[];
+    sf_node[body];
+    sf_node[post_];
+    expr fresh = sf_after_loop[pre];
+    if[(fresh != 0 || G_sf_put_min < known) && sf_exits[body] == 0] {
+        sf_forget[known];
+        sf_node[cond];
+        expr again = sf_mark[];
+        sf_node[body];
+        sf_node[post_];
+        sf_after_loop[again];
+    };
+    if[outer < G_sf_put_min] {
+        set G_sf_put_min = outer;
+    };
+}
+
+// the bindings of a loop's body, entries from first on, are new on every turn
+func sf_forget[first: i64] {
+    mut i: i64 = first;
+    limit[i < G_sf_n][i +%= 1] {
+        sf_wflags[G_sf_tab +% i *% 32, 0];
     };
 }
 
@@ -1753,8 +1852,34 @@ export func sf_own_payload[pat: i64, scrut: i64] {
     sf_set_flag[s, SF_OWN];
 }
 
+// what pattern pat takes out of a value rooted at root is rooted there too
+func sf_pattern_root[pat: i64, root: i64] {
+    if[pat == 0 || root == 0] {
+        return;
+    };
+    expr k = node_kind[pat];
+    if[k == N_IDENT] {
+        expr s = node_binding[pat];
+        if[sym_some[s] && sf_is_frame_sym[s] == 1 && sf_bearing[ty_h[s.ty]] == 1] {
+            sf_entry[s];
+            sf_put[s, root];
+        };
+        return;
+    };
+    mut x: i64 = 0;
+    if[k == N_APPLY] {
+        set x = apply_args[pat];
+    } elif[k == N_TUPLE] {
+        set x = tuple_elements[pat];
+    };
+    limit[x != 0][x = node_next[x]] {
+        sf_pattern_root[x, root];
+    };
+}
+
 export func sf_match[n: i64] {
     sf_node[match_scrutinee[n]];
+    expr root      = sf_prov[match_scrutinee[n]];
     expr pre       = sf_mark[];
     mut acc: i64   = 0;
     mut arm: i64   = match_arms[n];
@@ -1764,6 +1889,7 @@ export func sf_match[n: i64] {
         if[scrut_own == 1] {
             sf_own_payload[node_a[arm], match_scrutinee[n]];
         };
+        sf_pattern_root[node_a[arm], root];
         sf_node[node_c[arm]];
         if[sf_exits[node_c[arm]] == 0] {
             expr cur = sf_capture[pre];
@@ -1781,12 +1907,6 @@ export func sf_match[n: i64] {
     if[acc != 0] {
         sf_apply[acc];
     };
-}
-
-export func sf_loop_body[b: i64] {
-    expr pre = sf_mark[];
-    sf_node[b];
-    sf_after_loop[pre];
 }
 
 // set place = value
@@ -2245,18 +2365,14 @@ export func sf_node[n: i64] {
     };
     if[k == N_LIMIT] {
         sf_node[limit_init[n]];
-        sf_node[limit_cond[n]];
-        expr pre = sf_mark[];
-        sf_node[limit_body[n]];
-        sf_node[limit_step[n]];
-        sf_after_loop[pre];
+        sf_loop[limit_cond[n], limit_body[n], limit_step[n]];
         return;
     };
     if[k == N_OVER] {
         sf_node[over_from[n]];
         sf_node[over_to[n]];
         sf_node[over_step[n]];
-        sf_loop_body[over_body[n]];
+        sf_loop[0, over_body[n], 0];
         return;
     };
     if[k == N_MATCH] {
@@ -2330,6 +2446,8 @@ export func safety_check_fn[fn: i64] {
             fe_perm_end[];
             set G_sf_trailcap = 4096;
         };
+        sem_once_begin[];
+        set G_sf_put_min = 0;
         set G_sf_ntrail  = 0;
         set G_sf_fn      = fn;
         set G_sf_ret     = node_ty[fn];
@@ -2374,7 +2492,7 @@ export func safety_check_fn[fn: i64] {
                 limit[q != 0] {
                     if[ident_name_len[x] == param_name_len[q] && mem_eq[ident_name[x], ident_name_len[x], param_name[q], param_name_len[q]] == 1] {
                         set found = 1;
-                        if[sf_param_counts[q] == 1 && node_e[q] != 0 && G_sf_nfrom < 64] {
+                        if[(sf_param_counts[q] == 1 || sf_is_ref_node[q] == 1) && node_e[q] != 0 && G_sf_nfrom < 64] {
                             set deref[bitcast[G_sf_from +% G_sf_nfrom *% 8, rawptr], i64] = node_e[q];
                             set G_sf_nfrom += 1;
                         } else {
@@ -2386,7 +2504,7 @@ export func safety_check_fn[fn: i64] {
                                     "return[... from ...] names '",
                                     ident_name[x],
                                     ident_name_len[x],
-                                    "', which is not a pointer-bearing noescape or view parameter",
+                                    "', which is not a pointer-bearing noescape or view parameter, nor a store",
                                 ],
                             ];
                         };
@@ -2413,6 +2531,7 @@ export func safety_check_fn[fn: i64] {
         if[body != 0 && node_kind[body] == N_BLOCK] {
             sf_list[block_statements[body]];
         };
+        sem_once_end[];
     };
 }
 

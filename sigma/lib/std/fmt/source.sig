@@ -188,7 +188,7 @@ func config_ignore[d: doc::document, node: i64, root: str, pats: vector[str]] {
 }
 
 // a TOML file's root in d, or -1 when it cannot be read or does not parse
-func parse_toml[d: doc::document, p: str] return[i64] {
+func parse_toml[d: inout doc::document, p: str] return[i64] {
     match file::load[p] {
         Ok[x] => {
             match toml::parse[d, cat[[x[..]]], heap::default_allocator[]] {

@@ -25,7 +25,7 @@ store builder {
     mut cap:   i64;
 
     // append s, growing the buffer when needed; the new length
-    op append[self: builder, s: str] return[i64!heap::AllocError] {
+    op append[self: inout builder, s: str] return[i64!heap::AllocError] {
         @unsafe {
             expr n = s.len as i64;
             if[self.len + n > self.cap] {
@@ -52,7 +52,7 @@ store builder {
     // append the n bytes at address at when they fit as it is; false, and
     // nothing done, when they do not
     // unsafe: integer address parameter 'at' has no typed provenance
-    internal @unsafe op append_fits[self: builder, at: i64, n: i64] return[bool] {
+    internal @unsafe op append_fits[self: inout builder, at: i64, n: i64] return[bool] {
         expr len = self.len;
         if[n > self.cap -% len] {
             return false;
@@ -65,7 +65,7 @@ store builder {
     // where the next n bytes go, for a caller that makes them in place and
     // then says how many with took; 0 when they do not fit as it is
     // unsafe: the address is good until the next append or release
-    internal @unsafe op room[self: builder, n: i64] return[i64] {
+    internal @unsafe op room[self: inout builder, n: i64] return[i64] {
         if[n > self.cap -% self.len] {
             return 0;
         };
@@ -79,7 +79,7 @@ store builder {
 
     // the text so far (the builder keeps owning it)
     // unsafe: returns or consumes a raw address/handle into the object's storage
-    internal @unsafe op text[self: builder] return[str] {
+    internal @unsafe op text[self: builder] return[str from self] {
         if[self.data == 0] {
             return "";
         };
@@ -95,7 +95,7 @@ store builder {
     }
 
     // the bytes so far, borrowed: valid until the next append or release
-    op as_str[self: builder] return[str] {
+    op as_str[self: builder] return[str from self] {
         @unsafe {
             if[self.data == 0 || self.len == 0] {
                 return "";
@@ -104,7 +104,7 @@ store builder {
         };
     }
 
-    op clear[self: builder] {
+    op clear[self: inout builder] {
         set self.len = 0;
     }
 
@@ -124,7 +124,7 @@ store builder {
 
     // Discard bytes appended after checkpoint. Invalid checkpoints leave
     // the builder unchanged.
-    op rewind[self: builder, checkpoint: i64] return[bool] {
+    op rewind[self: inout builder, checkpoint: i64] return[bool] {
         if[checkpoint < 0 || checkpoint > self.len] {
             return false;
         };
@@ -132,7 +132,7 @@ store builder {
         return true;
     }
 
-    op release[self: builder] {
+    op release[self: inout builder] {
         @unsafe {
             if[self.data != 0] {
                 self.alloc.free_addr[self.data, self.cap, 1];

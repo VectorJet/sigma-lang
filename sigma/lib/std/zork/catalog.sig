@@ -222,6 +222,7 @@ mode[functional];
 @zork code["D052", error, "Per-file build setting conflict (two sources set one key differently), or an unknown or malformed per-file setting (Section 24.12)", "24.11,24.12"];
 @zork code["D053", error, "A backend tool cannot do its job: an unknown option or target, an input or output it cannot open, or a program it runs (the assembler, the compiler proper) that cannot start or fails (Section 30.15)", "30.15"];
 @zork code["D054", error, "The compiler itself crashed (killed by a signal) while compiling a module: an internal error. The module's map is kept and the message gives the command that reproduces it (Section 24.5)", "24.5"];
+@zork code["D055", warning, "Unknown setting in a 'SIGMA.toml' table the toolchain owns, or in a table one letter from it: it has no effect", "24.2,24.11"];
 
 // ── R (runtime) ──
 @zork code["R001", error, "Bounds check failure", "2.2.3,2.2.4,5.15"];

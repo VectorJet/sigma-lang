@@ -71,7 +71,7 @@ func res_of[run: Run, i: i64] return[ctx::Res] {
     return run.auds.get[a].r;
 }
 
-func analyse[c: ctx::Ctx, run: Run, i: i64] return[i64!_] {
+func analyse[c: inout ctx::Ctx, run: Run, i: i64] return[i64!_] {
     expr k = run.kinds.get[i];
     expr a = run.at.get[i];
     if[k == K_SPRITE] {
@@ -125,7 +125,7 @@ func build[c: ctx::Ctx, run: Run, i: i64] return[i64!_] {
     return Ok[0];
 }
 
-func sigma[c: ctx::Ctx, run: Run, i: i64, L: text::builder] return[i64!_] {
+func sigma[c: ctx::Ctx, run: Run, i: i64, L: inout text::builder] return[i64!_] {
     expr k = run.kinds.get[i];
     expr a = run.at.get[i];
     if[k == K_SPRITE] {
@@ -143,7 +143,7 @@ func sigma[c: ctx::Ctx, run: Run, i: i64, L: text::builder] return[i64!_] {
     return audio::sigma[c, run.auds.get[a], L];
 }
 
-func info[c: ctx::Ctx, run: Run, i: i64, d: document::document, o: i64] return[i64!_] {
+func info[c: ctx::Ctx, run: Run, i: i64, d: inout document::document, o: i64] return[i64!_] {
     expr k = run.kinds.get[i];
     expr a = run.at.get[i];
     if[k == K_SPRITE] {
@@ -197,7 +197,7 @@ func is_dynamic[run: Run, i: i64] return[bool] {
 
 // ---- the palettes: raw blobs (one per run of used banks) and the Sigma that loads them ----
 
-func palette_blobs[c: ctx::Ctx, lines: text::builder] return[vector::vector[i64]!_] {
+func palette_blobs[c: ctx::Ctx, lines: inout text::builder] return[vector::vector[i64]!_] {
     mut out = core::ivec[];
     over[cls = 0 until 2] {
         mut entries = core::ivec_n[256, 0 - 1];
@@ -399,7 +399,7 @@ func blob_id[s: str] return[i64] {
     return v;
 }
 
-func blob_info[c: ctx::Ctx, d: document::document, o: i64, id: i64] return[i64!_] {
+func blob_info[c: ctx::Ctx, d: inout document::document, o: i64, id: i64] return[i64!_] {
     expr b = c.blobs.get[id];
     expr x = json::put_obj[d, o, b.label]?;
     json::put_int[d, x, "offset", b.off]?;
@@ -506,7 +506,7 @@ func abspath[p: str] return[own str!_] {
     return path::normalize[j[..]];
 }
 
-func load_manifest[d: document::document, p: str] return[i64!_] {
+func load_manifest[d: inout document::document, p: str] return[i64!_] {
     if[!script::exists[p]] {
         core::fail[core::cat[["cannot read ", p, ": [Errno 2] No such file or directory: ", core::repr[p]?[..]]]?[..]];
         return Err[core::failed[]];

@@ -32,7 +32,8 @@ use[
 ];
 use[node_a, node_kind, node_next from node];
 use[build_env_init, default_arch from sigma::compiler::features::build::project];
-use[path_abs, path_dir, project_root_dir from sigma::compiler::driver::toml];
+use[path_abs, path_dir, project_root_dir, project_toml from sigma::compiler::driver::toml];
+use[settings_jobs from sigma::compiler::driver::settings];
 use[
     drv_getenv,
     drv_jobs,
@@ -166,6 +167,7 @@ func build_plan_text[bname: i64, host: i64] return[i64] {
         vec_push[cav, "--deps"];
         vec_push[cav, deps];
         vec_push[cav, "--no-receipt"]; // a tool's runner: no receipt line
+        vec_push[cav, "--no-settings"]; // nor the project's [build] and [checks]
         if[drv_run[cav, cstr_at[0], 0] != 0] {
             err_cstr["sigc --build: the build program did not compile\n"];
             return 1;
@@ -259,6 +261,9 @@ func build_driver_run[plan: i64, want: i64, bname: i64] return[i64] {
     mut jobs: i64 = gget_G_jobs[];
     if[drv_getenv["SIGMA_MEMCG"] != 0] {
         set jobs = 1;
+    };
+    if[jobs < 1 && drv_getenv["SIGMA_JOBS"] == 0] {
+        set jobs = settings_jobs[project_toml[]];
     };
     if[jobs < 1] {
         set jobs = cpu_count[];
@@ -372,6 +377,7 @@ export func test_cli[argc: i64, argv: i64] return[i64] {
         vec_push[cav, "--deps"];
         vec_push[cav, deps_tmp];
         vec_push[cav, "--no-receipt"]; // a tool's runner: no receipt line
+        vec_push[cav, "--no-settings"]; // nor the project's [build] and [checks]
         if[drv_run[cav, cstr_at[0], 0] != 0] {
             err_cstr["sigc test: "];
             err_cstr[tfile];
@@ -438,6 +444,7 @@ func runner_argv[src: cstr, runner: cstr, deps: cstr] return[i64] {
     vec_push[cav, "--deps"];
     vec_push[cav, deps];
     vec_push[cav, "--no-receipt"]; // a tool's runner: no receipt line
+    vec_push[cav, "--no-settings"]; // nor the project's [build] and [checks]
     return cav;
 }
 

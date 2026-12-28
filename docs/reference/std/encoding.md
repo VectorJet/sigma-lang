@@ -116,7 +116,7 @@ func main[] return[i64!_] {
 | `std::encoding::yaml` | `parse[d, s, allocator]` | `write` | `parse_stream` reads several documents |
 | `std::encoding::xml` | `parse[d, s, allocator]` | `write`, `write_pretty` | |
 | `std::encoding::ini` | `parse[d, s]` | none | all values are text |
-| `std::encoding::csv` | `parse[d, s, b',']` | none | `parse_records` uses the first row as keys |
+| `std::encoding::csv` | `parse[d, s, b',']` | none | `parse_records` uses the first row as keys; `records` reads a record at a time |
 | `std::encoding::html` | a tokenizer | `escape_into` | does not use a document |
 
 ```sigma run title="Reading CSV with a header"
@@ -141,6 +141,53 @@ func main[] return[i64!_] {
 Ada: 36
 Hopper, G.: 85
 ```
+
+### Large CSV files
+
+`parse` keeps every field of the input in memory. A record reader holds one record at
+a time:
+
+- `csv::records[allocator, text, sep]` reads a text that is in memory.
+- `csv::records_from[allocator, reader, sep]` reads a `std::io::reader`, for example
+  `reader::fd_reader[fd]`. The reader's window is 64 KiB and grows only for a longer
+  record.
+
+```sigma run title="Reading CSV a record at a time"
+use[std::io];
+use[std::alloc::heap];
+use[std::encoding::csv];
+
+func main[] return[i64!_] {
+    mut r = csv::records[heap::default_allocator[], "name,age\nAda,36\n\"Hopper, G.\",85\n", b','];
+    defer r.deinit[];
+    if[!r.next[]?] { return Ok[0]; };
+    expr name = r.find["name"];
+    limit[r.next[]?] {
+        io::print[r.field[name], ": ", r.count[], " fields\n"];
+    };
+    return Ok[0];
+}
+```
+
+```text expect=0
+Ada: 2 fields
+Hopper, G.: 2 fields
+```
+
+| Operation | Result |
+|---|---|
+| `next[]` | moves to the next record; `false` at the end of the input |
+| `count[]` | the number of fields in the record |
+| `field[i]` | field `i`, counted from 0; a number that is out of range stops the program |
+| `find[name]` | the number of the field that is `name`, or -1 |
+| `offset[]` | the byte offset at which the record starts |
+
+The text that `field` returns is a view of the reader. The following `next[]` ends it,
+and its use after that is an error (S018); a text that is needed longer is to be
+copied. A function that is to move the reader on takes it as
+`inout ptr[csv::record_reader]`. Records and fields are those of `parse`.
+Records may differ in length. After an error, `err_code` and `err_offset` hold the
+reason and the byte offset, and each later `next[]` returns the same error.
 
 Base64 and hexadecimal encodings are provided by `std::crypto::base64` and
 `std::crypto::hex`.

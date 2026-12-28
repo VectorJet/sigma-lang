@@ -39,7 +39,7 @@ use[std::text::regex];
 use[std::alloc::heap];
 use[tools::zork::zorksrc];
 
-const MAX_TEXT: i64 = 100; // characters of a template with its slots counted as 8
+const MAX_TEXT: i64 = 100;                       // characters of a template with its slots counted as 8
 const KINDS: str    = " why fix step fact see "; // steps join into one fix row, in order
 const FIELDS: str   = " symbol expected actual suggestion module what where insert remove callee param verb role choices line earlier earlier_code ";
 
@@ -96,7 +96,7 @@ store state {
     mut n:   i64;
 }
 
-func problem[st: state, name: str, n: i64, msg: str] return[i64!_] {
+func problem[st: inout state, name: str, n: i64, msg: str] return[i64!_] {
     mut where: str = "";
     if[strings::equal[name, "catalog.reg"]] {
         set where = "sigma/lib/std/zork/catalog.sig";
@@ -122,7 +122,7 @@ func problem[st: state, name: str, n: i64, msg: str] return[i64!_] {
 }
 
 // a problem with no file:line prefix
-func problem_raw[st: state, msg: str] return[i64!_] {
+func problem_raw[st: inout state, msg: str] return[i64!_] {
     st.out.append[msg]?;
     st.out.append["\n"]?;
     set st.n += 1;
@@ -135,13 +135,13 @@ func cat[parts: noescape slice[str]] return[own str!_] {
 
 // the rows of a registry file: LINE \t ROW per line, blank and comment lines
 // left out (a tab in a row is a problem)
-func reg_rows[st: state, name: str] return[own str!_] {
-    expr p     = cat[["sigma/zork/registry/", name]]?;
-    expr src   = script::read[p[..]]?;
-    expr s     = src[..];
-    mut b = text::builder_new[heap::default_allocator[]];
-    mut n = 1;
-    mut at = 0;
+func reg_rows[st: inout state, name: str] return[own str!_] {
+    expr p   = cat[["sigma/zork/registry/", name]]?;
+    expr src = script::read[p[..]]?;
+    expr s   = src[..];
+    mut b    = text::builder_new[heap::default_allocator[]];
+    mut n    = 1;
+    mut at   = 0;
     limit[at < slen[s]][n += 1] {
         expr e    = script::line_end[s, at];
         expr line = s[at until e] as str;
@@ -181,10 +181,10 @@ func is_code[c: str] return[bool] {
     return slen[c] == 4 && c[0] >= 65 && c[0] <= 90 && strings::is_digit[c[1]] && strings::is_digit[c[2]] && strings::is_digit[c[3]];
 }
 
-func catalog[st: state, codes: script::table] return[i64!_] {
-    expr rows   = zorksrc::legacy["catalog"]?;
-    expr rs     = rows[..];
-    mut at = 0;
+func catalog[st: inout state, codes: script::table] return[i64!_] {
+    expr rows = zorksrc::legacy["catalog"]?;
+    expr rs   = rows[..];
+    mut at    = 0;
     limit[at < slen[rs]] {
         expr e    = script::line_end[rs, at];
         expr r    = rs[at until e] as str;
@@ -203,11 +203,11 @@ func catalog[st: state, codes: script::table] return[i64!_] {
 }
 
 // word -> " pos pos " (its parts of speech); the number of (word, pos) pairs
-func lexicon[st: state, words: script::table] return[i64!_] {
-    expr rows    = reg_rows[st, "lexicon.reg"]?;
-    expr rs      = rows[..];
-    mut at  = 0;
-    mut cnt = 0;
+func lexicon[st: inout state, words: script::table] return[i64!_] {
+    expr rows = reg_rows[st, "lexicon.reg"]?;
+    expr rs   = rows[..];
+    mut at    = 0;
+    mut cnt   = 0;
     limit[at < slen[rs]] {
         expr e    = script::line_end[rs, at];
         expr r    = rs[at until e] as str;
@@ -250,7 +250,15 @@ func lexicon[st: state, words: script::table] return[i64!_] {
                 expr m = cat[["'", form, "': a form is FORM=VALUE"]]?;
                 problem[st, "lexicon.reg", n, m[..]]?;
             } elif[!in_set[forms_of[pos], form[0 until eq] as str]] {
-                expr m = cat[["a ", pos, " has no form '", form[0 until eq] as str, "' (it has ", forms_list[pos], ")"]]?;
+                expr m = cat[[
+                    "a ",
+                    pos,
+                    " has no form '",
+                    form[0 until eq] as str,
+                    "' (it has ",
+                    forms_list[pos],
+                    ")",
+                ]]?;
                 problem[st, "lexicon.reg", n, m[..]]?;
             };
         };
@@ -258,7 +266,7 @@ func lexicon[st: state, words: script::table] return[i64!_] {
     return Ok[cnt];
 }
 
-func check_slot[st: state, n: i64, slot: str, words: script::table, needs: script::table] return[i64!_] {
+func check_slot[st: inout state, n: i64, slot: str, words: script::table, needs: script::table] return[i64!_] {
     mut s: str = slot;
     if[strings::starts_with[s, "a "]] {
         set s = s[2 until slen[s]] as str;
@@ -267,15 +275,15 @@ func check_slot[st: state, n: i64, slot: str, words: script::table, needs: scrip
     };
     if[strings::starts_with[s, "&"]] {
         // &w[@subject][:form]
-        expr body       = s[1 until slen[s]] as str;
-        expr colon      = strings::find_byte[body, 58];
-        mut w: str = body;
+        expr body     = s[1 until slen[s]] as str;
+        expr colon    = strings::find_byte[body, 58];
+        mut w: str    = body;
         mut form: str = "";
         if[colon >= 0] {
             set w    = body[0 until colon] as str;
             set form = body[colon + 1 until slen[body]] as str;
         };
-        expr atp              = strings::find_byte[w, 64];
+        expr atp         = strings::find_byte[w, 64];
         mut subject: str = "";
         mut has_at       = false;
         if[atp >= 0] {
@@ -349,8 +357,8 @@ func slots_of[t: str, each: script::table] return[i64!_] {
         if[o < 0] {
             break;
         };
-        expr a     = at + o;
-        mut e = a + 1;
+        expr a = at + o;
+        mut e  = a + 1;
         limit[e < slen[t] && t[e] != 123 && t[e] != 125][e += 1] {};
         if[e < slen[t] && t[e] == 125] {
             // keep repeats in order: key by position
@@ -374,8 +382,8 @@ func sub_slots[t: str, rep: str] return[own str!_] {
             b.append[t[at until slen[t]] as str]?;
             break;
         };
-        expr a     = at + o;
-        mut e = a + 1;
+        expr a = at + o;
+        mut e  = a + 1;
         limit[e < slen[t] && t[e] != 123 && t[e] != 125][e += 1] {};
         if[e < slen[t] && t[e] == 125] {
             b.append[t[at until a] as str]?;
@@ -409,15 +417,15 @@ func drop_groups[t: str] return[own str!_] {
 }
 
 // explain.sig; the reason keys it registers (one per line)
-func explain[st: state, codes: script::table, words: script::table, registered: script::table] return[i64!_] {
+func explain[st: inout state, codes: script::table, words: script::table, registered: script::table] return[i64!_] {
     // (code, reason, kind) -> "N\tNEEDS"; (code, reason) -> first line, kinds, no-fix
     mut last        = script::table_new[];
     mut group_first = script::table_new[];
     mut group_kinds = script::table_new[];
     mut group_nofix = script::table_new[];
-    expr rows   = zorksrc::legacy["explain"]?;
-    expr rs     = rows[..];
-    mut at = 0;
+    expr rows       = zorksrc::legacy["explain"]?;
+    expr rs         = rows[..];
+    mut at          = 0;
     limit[at < slen[rs]] {
         expr e    = script::line_end[rs, at];
         expr r    = rs[at until e] as str;
@@ -429,7 +437,7 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
             problem[st, "explain.reg", n, "expected CODE [REASON] KIND TEXT with KIND why or fix"]?;
             continue;
         };
-        expr code            = script::ws_field[line, 0];
+        expr code       = script::ws_field[line, 0];
         mut reason: str = "";
         mut kind: str   = "";
         mut txt: str    = "";
@@ -487,9 +495,9 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
             continue;
         };
         // \[ \] \{ \} are literal characters, not template syntax: mask them
-        expr p1   = script::replace[txt, "\\[", "\x01"]?;
-        expr p2   = script::replace[p1[..], "\\]", "\x02"]?;
-        expr p3   = script::replace[p2[..], "\\{", "\x03"]?;
+        expr p1    = script::replace[txt, "\\[", "\x01"]?;
+        expr p2    = script::replace[p1[..], "\\]", "\x02"]?;
+        expr p3    = script::replace[p2[..], "\\{", "\x03"]?;
         expr plain = script::replace[p3[..], "\\}", "\x04"]?;
         expr pl    = plain[..];
         // [groups] may not nest; slots may not hold brackets
@@ -517,7 +525,7 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
         };
         mut needs = script::table_new[];
         mut inner = script::table_new[];
-        expr ot        = outside.to_owned[]?;
+        expr ot   = outside.to_owned[]?;
         mut sl    = script::table_new[];
         slots_of[ot[..], sl]?;
         over[k = 0 until sl.count[]] {
@@ -559,9 +567,9 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
             nb.append[needs.key_at[k]]?;
             nb.append["\n"]?;
         };
-        expr nt  = nb.to_owned[]?;
-        expr ns  = script::sort_lines[nt[..]]?;
-        expr nj  = script::replace[ns[..], "\n", ", "]?;
+        expr nt      = nb.to_owned[]?;
+        expr ns      = script::sort_lines[nt[..]]?;
+        expr nj      = script::replace[ns[..], "\n", ", "]?;
         mut njs: str = nj[..];
         if[slen[njs] >= 2] {
             set njs = njs[0 until slen[njs] - 2] as str;
@@ -579,7 +587,7 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
     };
     expr gt = gb.to_owned[]?;
     expr gs = script::sort_lines[gt[..]]?;
-    mut p = 0;
+    mut p   = 0;
     limit[p < slen[gs[..]]] {
         expr e      = script::line_end[gs[..], p];
         expr gk     = gs[p until e] as str;
@@ -610,28 +618,36 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
     };
     expr lt = lb.to_owned[]?;
     expr ls = script::sort_lines[lt[..]]?;
-    set p = 0;
+    set p   = 0;
     limit[p < slen[ls[..]]] {
-        expr e     = script::line_end[ls[..], p];
-        expr lk    = ls[p until e] as str;
-        set p      = e + 1;
-        expr t1    = strings::find_byte[lk, 9];
-        expr code  = lk[0 until t1] as str;
-        expr rest  = lk[t1 + 1 until slen[lk]] as str;
-        expr t2    = strings::find_byte[rest, 9];
+        expr e      = script::line_end[ls[..], p];
+        expr lk     = ls[p until e] as str;
+        set p       = e + 1;
+        expr t1     = strings::find_byte[lk, 9];
+        expr code   = lk[0 until t1] as str;
+        expr rest   = lk[t1 + 1 until slen[lk]] as str;
+        expr t2     = strings::find_byte[rest, 9];
         expr reason = rest[0 until t2] as str;
-        expr kind  = rest[t2 + 1 until slen[rest]] as str;
-        expr v     = last.get[lk];
-        expr vt    = strings::find_byte[v, 9];
-        expr n     = strings::parse_i64[v[0 until vt] as str]?;
-        expr needs = v[vt + 1 until slen[v]] as str;
+        expr kind   = rest[t2 + 1 until slen[rest]] as str;
+        expr v      = last.get[lk];
+        expr vt     = strings::find_byte[v, 9];
+        expr n      = strings::parse_i64[v[0 until vt] as str]?;
+        expr needs  = v[vt + 1 until slen[v]] as str;
         // the * group is the fallback itself: needing context is its point
         if[slen[needs] > 0 && !strings::equal[code, "*"] && !in_set[" step fact see ", kind]] {
             mut where = cat[[code]]?;
             if[slen[reason] > 0] {
                 set where = cat[[code, " (", reason, ")"]]?;
             };
-            expr m = cat[["the last ", kind, " template of ", where[..], " needs ", needs, "; end with one that needs no context field"]]?;
+            expr m = cat[[
+                "the last ",
+                kind,
+                " template of ",
+                where[..],
+                " needs ",
+                needs,
+                "; end with one that needs no context field",
+            ]]?;
             problem[st, "explain.reg", n, m[..]]?;
         };
     };
@@ -639,12 +655,12 @@ func explain[st: state, codes: script::table, words: script::table, registered: 
 }
 
 // std/zork/nouns.sig: @zork noun[TYPE, NOUN, GLOSS, plural]; how many
-func nouns[st: state] return[i64!_] {
-    expr f      = "sigma/lib/std/zork/nouns.sig";
-    expr ds     = zorksrc::decls[f]?;
-    expr d      = ds[..];
+func nouns[st: inout state] return[i64!_] {
+    expr f   = "sigma/lib/std/zork/nouns.sig";
+    expr ds  = zorksrc::decls[f]?;
+    expr d   = ds[..];
     mut seen = script::table_new[];
-    mut at = 0;
+    mut at   = 0;
     limit[at < slen[d]] {
         expr e     = script::line_end[d, at];
         expr rec   = d[at until e] as str;
@@ -696,11 +712,11 @@ func is_pattern[p: str] return[bool] {
     return true;
 }
 
-func idioms[st: state] return[i64!_] {
+func idioms[st: inout state] return[i64!_] {
     mut patterns = script::table_new[];
-    expr rows   = zorksrc::legacy["idioms"]?;
-    expr rs     = rows[..];
-    mut at = 0;
+    expr rows    = zorksrc::legacy["idioms"]?;
+    expr rs      = rows[..];
+    mut at       = 0;
     limit[at < slen[rs]] {
         expr e    = script::line_end[rs, at];
         expr r    = rs[at until e] as str;
@@ -745,11 +761,11 @@ func idioms[st: state] return[i64!_] {
 
 // reason keys set by source files: reason -> "path:line" of its first use
 func reasons_used[found: script::table] return[i64!_] {
-    expr files   = script::walk["sigma"]?;
-    expr fs      = files[..];
-    mut re  = regex::compile["zork_reason\\[_cs\\[\"([a-z][a-z0-9-]*)\"\\]\\]", 0]?;
-    mut m   = regex::captures_new[];
-    mut at  = 0;
+    expr files = script::walk["sigma"]?;
+    expr fs    = files[..];
+    mut re     = regex::compile["zork_reason\\[_cs\\[\"([a-z][a-z0-9-]*)\"\\]\\]", 0]?;
+    mut m      = regex::captures_new[];
+    mut at     = 0;
     limit[at < slen[fs]] {
         expr e = script::line_end[fs, at];
         expr f = fs[at until e] as str;
@@ -757,8 +773,8 @@ func reasons_used[found: script::table] return[i64!_] {
         if[!strings::ends_with[f, ".sig"]] {
             continue;
         };
-        expr src    = script::read[f]?;
-        expr s      = src[..];
+        expr src = script::read[f]?;
+        expr s   = src[..];
         if[!strings::contains[s, "zork_reason["]] {
             continue;
         };
@@ -768,9 +784,9 @@ func reasons_used[found: script::table] return[i64!_] {
             expr q    = script::line_end[s, p];
             expr line = s[p until q] as str;
             set p     = q + 1;
-            mut k = 0;
+            mut k     = 0;
             limit[re.search[line, k, m]] {
-                set k = m.next[];
+                set k  = m.next[];
                 expr r = re.group[line, m, 1];
                 if[!found.has[r]] {
                     expr ns = script::pad_num[ln, 0]?;
@@ -789,19 +805,21 @@ if[script::status[["build/sigc", "run", "tools/zork/gencatalog.sigs", "--check"]
     expr m = cat[[strings::trim[o[..]], " (run tools/zork/gencatalog.sigs)"]]?;
     problem_raw[st, m[..]]?;
 };
+
 if[script::status[["build/sigc", "run", "tools/zork/genconcepts.sigs", "--check"]]? != 0] {
     expr o = script::output_all[["build/sigc", "run", "tools/zork/genconcepts.sigs", "--check"]]?;
     expr m = cat[[strings::trim[o[..]], " (run tools/zork/genconcepts.sigs)"]]?;
     problem_raw[st, m[..]]?;
 };
+
 mut codes = script::table_new[];
 catalog[st, codes]?;
-mut words = script::table_new[];
+mut words      = script::table_new[];
 expr nwords    = lexicon[st, words]?;
 mut registered = script::table_new[];
 explain[st, codes, words, registered]?;
 idioms[st]?;
-expr nn = nouns[st]?;
+expr nn  = nouns[st]?;
 mut used = script::table_new[];
 reasons_used[used]?;
 mut ub = text::builder_new[heap::default_allocator[]];
@@ -809,9 +827,10 @@ over[k = 0 until used.count[]] {
     ub.append[used.key_at[k]]?;
     ub.append["\n"]?;
 };
+
 expr ut = ub.to_owned[]?;
 expr us = script::sort_lines[ut[..]]?;
-mut p = 0;
+mut p   = 0;
 limit[p < slen[us[..]]] {
     expr e = script::line_end[us[..], p];
     expr r = us[p until e] as str;
@@ -821,9 +840,11 @@ limit[p < slen[us[..]]] {
         problem_raw[st, m[..]]?;
     };
 };
+
 expr all = st.out.to_owned[]?;
 io::print[all[..]];
 if[st.n > 0] {
     return 1;
 };
+
 io::print[f"ok: zork registry ({codes.count[]} codes, {nwords} words, 30 idioms, {nn} nouns)\n"];

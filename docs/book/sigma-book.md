@@ -8126,8 +8126,10 @@ Each module has a cache key, a SHA-256 over:
 - the interface hash (the SHA-256 of the `.sigi`) of each module it imports;
 - the identity of the compiler, the backend and the runtime;
 - the target, the optimization level, and the options in force;
-- the contents of every other file its last compilation read (an
-  embedded file, a `SIGMA.toml`).
+- the contents of every other file its last compilation read (an embedded
+  file), and of a `SIGMA.toml` only the settings a module compile reads. The
+  rest of that file, such as `[project]` or `jobs`, can change without
+  recompiling a module.
 
 File modification times are never consulted. A module whose key is
 unchanged is not recompiled: its cached interface and object are used,
@@ -11980,15 +11982,60 @@ these tables and keys:
 | `[sigma] mode` (or `[build] mode`) | The global mode (Section 18.2.4) |
 | `[sigma] target` (or `[build] target`) | The default target triple (Section 30.2), and the default `arch` of a build file's targets |
 | `[build] optimize` | The default optimization level: `"O0"`, `"O1"`, `"O2"` or `"Os"` (which maps to `-O1`) |
+| `[build] debug` | `true` compiles with debug information (`-g`) |
+| `[build] jobs` | The default `-j`; `SIGMA_JOBS` overrides it |
+| `[build] linker` | `"sigld"` or `"cc"` (`--linker`) |
+| `[build] lib_dirs` | An array of module and library search directories (`-L`), relative to the `SIGMA.toml` |
+| `[build] libs` | An array of libraries to link (`-l`) |
+| `[build] link` | `"static"` (the default), `"dynamic"` or `"pie"` |
+| `[build] libc` | `true` or `false`: `--libc` or `--no-libc` |
+| `[build] runtime` | `"default"` or `"none"` (`--runtime none`) |
+| `[checks] bounds`, `contracts` | `false` removes the bounds checks or the contract checks (Section 27.6); both default to `true` |
+| `[checks] deny_unchecked`, `report`, `unsafe_pointers`, `unsafe_union_cast` | `true` is `-Z deny-unchecked`, `-Z report-checks`, `-C unsafe-pointers` or `-C unsafe-union-cast` (Section 27.6) |
+| `[comptime] max_ops`, `max_depth` | The limits of compile-time evaluation (`-Z cte-ops`, `-Z cte-depth`) |
+| `[profile.MODE] optimize`, `debug` | The optimization level and debug information of a build mode: `debug`, `release`, `size` or `profile` (Section 24.4) |
 | `[build.cache] gc`, `gc_interval`, `max_age_days`, `max_generations`, `max_size` | The build cache's collection policy (Section 24.10) |
 | `[nit] rules` | The nit rules file, or an array of them, relative to the `SIGMA.toml`; default `nit.rules` beside it when present (Section 27.13) |
 | `[nit]`, `[nit.config]` | Lint levels and lint settings written inline; applied after the rules files |
 | `[fmt] rules` | The fmt rules file, or an array of them; default `fmt.rules` beside it when present (Section 27.12) |
 | `[fmt.config] ignore` | Paths the formatter skips, written inline; applied after the rules files |
 | `[zork] prose` | `true` prints a diagnostic's explanation as a paragraph (Section 23.12.1) |
+| `[zork] max_errors` | The number of errors after which a compilation stops; `0` is no limit |
+| `[zork] traces` | `false` removes error-return traces (Section 23.5.1) |
+| `[zork] format` | `"text"` or `"json"` |
 
-Other tables are allowed and ignored, so a project can record its own
-metadata, for example:
+```toml
+[build]
+optimize = "O2"
+lib_dirs = ["vendor/lib"]
+
+[checks]
+contracts = false
+
+[profile.release]
+debug = true
+```
+
+A setting is the default of a command-line option, and the option wins where
+both are given. `-C bounds-check=on`, `-Z contract-on`, and the `=off` form of
+the other check options restore what `[checks]` changed. `--no-settings`
+ignores every key of the table above except the mode, the target,
+`optimize`, `[zork] prose`, the cache policy, and the tools' rules.
+
+The `SIGMA.toml` that governs the root module supplies the settings of the
+whole program, including the modules it imports. A nested `SIGMA.toml`, such
+as a vendored package's, cannot remove a check from the program. It can keep
+one for its own modules that the root file removed. A `--whole` compilation
+uses the root file's settings alone.
+
+`debug`, `link`, `libc`, `runtime` and `libs` apply to a program compiled by
+name. A target of a build file states its own link, and takes its level and
+debug information from its mode. `[profile.MODE]` changes what a mode means;
+`sigc --profile MODE FILE` compiles a single program with a mode's level.
+
+An unknown key in one of these tables has no effect and is warning D055, as
+is a table one letter away from one of them (`[check]`). Other tables are
+allowed and ignored, so a project can record its own metadata, for example:
 
 ```toml
 [project]
@@ -12109,7 +12156,7 @@ func main[] {
 | `output[p]` | path | target name | Output artifact path |
 | `arch[a]` | `x86_64`, `aarch64`, `arm64`, `riscv64` | host | Selects the sigIL backend (Chapter 30) |
 | `os[o]` | `linux`, `darwin`, `windows`, `baremetal` | `linux` | Completes the target triple |
-| `mode[m]` | `debug`, `release`, `size`, `profile` | `debug` | `-O0 -g`, `-O2`, `-Os`, `-O2 -g` respectively |
+| `mode[m]` | `debug`, `release`, `size`, `profile` | `debug` | `-O0 -g`, `-O2`, `-Os`, `-O2 -g` respectively, unless `[profile.MODE]` says otherwise (Section 24.2) |
 | `depends[t]` | a `Target` | none | Built first (Section 24.5); call once per dependency |
 | `include[d]` | path | none | One more module search directory (like `-L`) |
 | `entry[name]` | name | none | The symbol `_start` calls (Section 24.7) |
@@ -12589,6 +12636,7 @@ checked with driver codes (Appendix A.5), not H codes:
 | D048 | A target's compilation, link, or build step failed (its own diagnostics come first) |
 | D050 | A build step succeeded without writing one of its declared outputs |
 | D052 | Per-file build settings: two sources set one key to different values, or an unknown or malformed setting |
+| D055 | Unknown setting in a `SIGMA.toml` table of the toolchain (a warning; Section 24.2) |
 
 ## 24.12 Per-file build settings
 
@@ -13981,11 +14029,15 @@ valgrind --leak-check=full ./main
 | `-C bounds-check=on`, `-C bounds-check=off` | Runtime bounds checks on (the default) or off for the build |
 | `-C unsafe-pointers` | Treats the whole build as an `@unsafe` context, relaxing pointer capability checks (Section 2.2.1); it changes no layout |
 | `-C unsafe-union-cast` | Removes the runtime tag check of union casts (Section 12.6) |
-| `-Z contract-off` | Removes contract checks (Chapter 17) |
+| `-Z contract-off`, `-Z contract-on` | Removes contract checks (Chapter 17), or keeps them (the default) |
 | `-Z deny-unchecked` | Requires every contract assumption at a boundary to be verified or checked (S084, Section 17.13) |
 | `-Z report-checks` | Reports the checks that remain (Section 27.1) |
 | `-C internals` | Allows calls to `internal` declarations of another package (Section 18.7), for tests of a library's raw layer |
 | `-Z zork-traces=on`, `-Z zork-traces=off` | Error-return traces of `T!E` values, on by default (Section 23.5.1) |
+
+`-C unsafe-pointers`, `-C unsafe-union-cast`, `-Z deny-unchecked` and
+`-Z report-checks` have an `=off` form. The last option given wins. A project
+sets defaults for them in the `[checks]` table of `SIGMA.toml` (Section 24.2).
 
 ## 27.7 Tooling ecosystem
 
@@ -17719,6 +17771,7 @@ implementation.
 | D052 | Per-file build setting conflict (two sources set one key differently), or an unknown or malformed per-file setting (Section 24.12) |
 | D053 | A backend tool cannot do its job: an unknown option or target, an input or output it cannot open, or a program it runs (the assembler, the compiler proper) that cannot start or fails (Section 30.15) |
 | D054 | The compiler itself crashed (killed by a signal) while compiling a module: an internal error. The module's map is kept and the message gives the command that reproduces it (Section 24.5) |
+| D055 | Unknown setting in a `SIGMA.toml` table the toolchain owns, or in a table one letter from it (warning): it has no effect (Section 24.2) |
 
 ## A.6 Runtime codes (R)
 

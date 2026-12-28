@@ -189,7 +189,7 @@ func lw[g: gen_state] return[str] {
     return ["l", "w"][pyrandom::below[g.rng, 2]];
 }
 
-func ins[g: gen_state, blk: text::builder] return[i64!_] {
+func ins[g: gen_state, blk: inout text::builder] return[i64!_] {
     expr r = pyrandom::random[g.rng];
     if[r < 0.45] {
         expr c     = lw[g];
@@ -446,7 +446,7 @@ func gen[g: gen_state] return[own str!_] {
 }
 
 // random.sample(EDGE, 3) as Python draws it for a population of 32: set selection
-func sample3[g: gen_state, out: text::builder] return[i64!_] {
+func sample3[g: gen_state, out: inout text::builder] return[i64!_] {
     mut picked = text::builder_new[heap::default_allocator[]];
     mut sel    = script::table_new[];
     over[i = 0 until 3] {

@@ -323,19 +323,19 @@ private func gather[
             if[lit_n < 64] {
                 set lw = deref[raw_at[lit_words +% (lit_n << 2)], u32] as i64;
             } else {
-                expr high = 63 -% integers::clz[lit_n as u64];
+                expr high = 63 -% integers::clz[lit_n as[truncate, u64]];
                 set lw    = (lit_n -% (1 << high)) | (high << 16) | ((high +% 19) << 24);
             };
             mut mw: i64 = 0;
             if[over_3 < 128] {
                 set mw = deref[raw_at[mat_words +% (over_3 << 2)], u32] as i64;
             } else {
-                expr high = 63 -% integers::clz[over_3 as u64];
+                expr high = 63 -% integers::clz[over_3 as[truncate, u64]];
                 set mw    = (over_3 -% (1 << high)) | (high << 16) | ((high +% 36) << 24);
             };
             expr lc                         = lw >> 24;
             expr mc                         = mw >> 24;
-            expr oc                         = 63 -% integers::clz[value as u64];
+            expr oc                         = 63 -% integers::clz[value as[truncate, u64]];
             set deref[raw_at[at], u32]      = (lw & 0xffffffff) as u32;
             set deref[raw_at[at +% 4], u32] = (mw & 0xffffffff) as u32;
             expr a                          = raw_at[lit_count +% (lc << 2)];
@@ -577,7 +577,7 @@ private func write_inside[
             expr value = deref[raw_at[at +% 8], u32] as i64;
             expr lc    = l >> 24;
             expr mc    = m >> 24;
-            expr oc    = 63 -% integers::clz[value as u64];
+            expr oc    = 63 -% integers::clz[value as[truncate, u64]];
             expr ln    = (l >> 16) & 255;
             expr more  = ln +% ((m >> 16) & 255);
             if[more +% oc > 56] { break; }; // not with windows of 2^23
@@ -585,7 +585,7 @@ private func write_inside[
             // the low bits of the states, 26 at most, on top of 7
             expr on       = (off_state +% deref[raw_at[off_bits +% (oc << 3)], i64]) >> 16;
             expr off_rest = off_state >> on;
-            set acc       = acc | (((off_state ^^ (off_rest << on)) as u64) << (held as u64));
+            set acc       = acc | (((off_state ^^ (off_rest << on)) as[truncate, u64]) << (held as[truncate, u64]));
             set held      = held +% on;
             set off_state = deref[
                 raw_at[off_states +% ((off_rest +% deref[
@@ -596,7 +596,7 @@ private func write_inside[
             ] as i64;
             expr mn       = (mat_state +% deref[raw_at[mat_bits +% (mc << 3)], i64]) >> 16;
             expr mat_rest = mat_state >> mn;
-            set acc       = acc | (((mat_state ^^ (mat_rest << mn)) as u64) << (held as u64));
+            set acc       = acc | (((mat_state ^^ (mat_rest << mn)) as[truncate, u64]) << (held as[truncate, u64]));
             set held      = held +% mn;
             set mat_state = deref[
                 raw_at[mat_states +% ((mat_rest +% deref[
@@ -607,7 +607,7 @@ private func write_inside[
             ] as i64;
             expr sn       = (lit_state +% deref[raw_at[lit_bits +% (lc << 3)], i64]) >> 16;
             expr lit_rest = lit_state >> sn;
-            set acc       = acc | (((lit_state ^^ (lit_rest << sn)) as u64) << (held as u64));
+            set acc       = acc | (((lit_state ^^ (lit_rest << sn)) as[truncate, u64]) << (held as[truncate, u64]));
             set held      = held +% sn;
             set lit_state = deref[
                 raw_at[lit_states +% ((lit_rest +% deref[
@@ -621,14 +621,14 @@ private func write_inside[
             if[held +% more +% oc > 63] {
                 poke64[out, acc];
                 set out  = out +% (held >> 3);
-                set acc  = acc >> ((held & ~7) as u64);
+                set acc  = acc >> ((held & ~7) as[truncate, u64]);
                 set held = held & 7;
             };
-            set acc  = acc | ((extra as u64) << (held as u64));
+            set acc  = acc | ((extra as[truncate, u64]) << (held as[truncate, u64]));
             set held = held +% more +% oc;
             poke64[out, acc];
             set out  = out +% (held >> 3);
-            set acc  = acc >> ((held & ~7) as u64);
+            set acc  = acc >> ((held & ~7) as[truncate, u64]);
             set held = held & 7;
             set at   = at -% 12;
         };

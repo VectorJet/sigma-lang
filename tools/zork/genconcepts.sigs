@@ -81,7 +81,7 @@ func heading_level[line: str] return[i64] {
 }
 
 // markdown emphasis out (** and *), whitespace runs collapsed; backticks stay
-func plain[b: text::builder, s: str] return[i64!_] {
+func plain[b: inout text::builder, s: str] return[i64!_] {
     mut sp = false;
     over[i = 0 until slen[s]] {
         expr c = s[i];

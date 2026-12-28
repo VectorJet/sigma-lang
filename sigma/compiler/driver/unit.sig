@@ -123,11 +123,19 @@ use[
     fe_note_nocache,
     module_toml,
     path_abs,
+    path_dir,
+    toml_entry_key,
+    toml_entry_kind,
+    toml_entry_next,
+    toml_entry_text,
+    toml_first,
     toml_get,
     toml_in_dir,
+    toml_input,
     write_deps,
     from sigma::compiler::driver::toml
 ];
+use[settings_nested from sigma::compiler::driver::settings];
 use[
     drv_append,
     drv_backoff,
@@ -178,6 +186,7 @@ use[
     smap_get,
     smap_new,
     smap_put,
+    starts_with,
     stat_bytes,
     stat_id,
     stat_mtime,
@@ -980,6 +989,9 @@ export func unit_config[shared: i64] return[cstr] {
             if[(cstr_eq[a, "-t"] == 1 || cstr_eq[a, "--provenance"] == 1 || cstr_eq[a, "-L"] == 1 || cstr_eq[a, "-l"] == 1 || cstr_eq[a, "--section"] == 1 || cstr_eq[a, "--script"] == 1 || cstr_eq[a, "--entry"] == 1) && i +% 1 < vec_len[G_ufwd]] {
                 set i +%= 1;
             } elif[cstr_eq[a, "--link"] == 1] {
+            } elif[cstr_eq[a, "-Z"] == 1 && i +% 1 < vec_len[G_ufwd] && starts_with[vec_at[G_ufwd, i +% 1], "zork-max-errors="] == 1] {
+                // when to give up on a module with errors, which is never cached
+                set i +%= 1;
             } elif[shared == 1 && cstr_eq[a, "-C"] == 1 && i +% 1 < vec_len[G_ufwd] && cstr_eq[vec_at[G_ufwd, i +% 1], "internals"] == 1] {
                 /*
                  * -C internals only lets a program see other packages'
@@ -1013,7 +1025,7 @@ export func unit_config[shared: i64] return[cstr] {
  * yet, or when a C input makes the module uncacheable
  * the SHA-256 of a file's contents (0: unreadable): core/util's file_sha,
  * remembered by stat identity in <cache>fhash across runs (a module's source
- * counts in k0 and again in K, SIGMA.toml in every module's K)
+ * counts in k0 and again in K)
  */
 // (kept per path for this compile: its sources do not change while it
 // schedules, and each module's key asks for several)
@@ -1033,6 +1045,35 @@ export func unit_file_sha[path: i64] return[i64] {
     };
     fe_perm_end[];
     return r;
+}
+
+// a setting a module compile reads itself. The rest of a SIGMA.toml reaches
+// it as options, which its key has already, or not at all
+func toml_key_counts[key: i64] return[i64] {
+    return starts_with[key, "sigma."]
+        | starts_with[key, "zork."]
+        | cstr_eq[key, "build.mode"]
+        | cstr_eq[key, "build.target"]
+        | cstr_eq[key, "build.optimize"];
+}
+
+// the hash of those settings in the SIGMA.toml at path (0: none there)
+func unit_toml_sha[path: i64] return[i64] {
+    expr t = toml_in_dir[cstr_addr[path_dir[path]]];
+    if[t == 0] {
+        return 0;
+    };
+    expr b     = buf_new[256];
+    mut e: i64 = toml_first[t];
+    limit[e != 0][e = toml_entry_next[e]] {
+        if[toml_key_counts[toml_entry_key[e]] == 1] {
+            buf_cstr[b, cstr_at[toml_entry_key[e]]];
+            buf_byte[b, 48 +% toml_entry_kind[e]];
+            buf_cstr[b, cstr_at[toml_entry_text[e]]];
+            buf_byte[b, 10];
+        };
+    };
+    return sha_buf[b];
 }
 
 mut G_ufk_in: i64  = 0; // unit_full_key's memo: .in paths ...
@@ -1103,7 +1144,13 @@ func unit_full_key_of[k0: i64, inf: i64] return[i64] {
             };
             buf_cstr[b, cstr_at[f]];
             buf_byte[b, 10];
-            expr fh: cstr = cstr_at[unit_file_sha[f]];
+            expr tp      = toml_input[f];
+            mut fh: cstr = null;
+            if[tp != 0] {
+                set fh = cstr_at[unit_toml_sha[tp]];
+            } else {
+                set fh = cstr_at[unit_file_sha[f]];
+            };
             if[fh == null] {
                 buf_cstr[b, "-missing-"];
             } else {
@@ -2509,7 +2556,7 @@ export func unit_write[path: i64, b: i64] return[i64] {
 // the object under K (book 18.12.2)
 export func unit_child_finish[out: i64, prog: i64] return[i64] {
     expr inf: cstr = cstr_at[unit_file[G_ucache, G_ucanon, G_ukey, ".in"]];
-    if[write_deps[cstr_addr[inf]] != 0] {
+    if[write_deps[cstr_addr[inf], 1] != 0] {
         zork_reason["cache-write"];
         zork_what[inf];
         zork_report[PH_DRIVER, "D041", cat2["Failed to write ", inf], 0 -% 1, 0];
@@ -2937,6 +2984,13 @@ export func unit_start[mid: i64, isroot: i64, cache: i64] return[i64] {
             buf_cstr[kb, " "];
             buf_cstr[kb, cstr_at[vec_at[tflags, tq]]];
         };
+        // the checks a nested SIGMA.toml makes stricter for its modules (24.2)
+        expr nested = settings_nested[cstr_addr[path]];
+        set tq      = 0;
+        limit[tq < vec_len[nested]][tq +%= 1] {
+            buf_cstr[kb, " "];
+            buf_cstr[kb, cstr_at[vec_at[nested, tq]]];
+        };
         // the build.sig files[...] rules that match this module (24.19)
         expr frules = vec_new[];
         expr fcs    = drv_filecfg[];
@@ -3085,6 +3139,10 @@ export func unit_start[mid: i64, isroot: i64, cache: i64] return[i64] {
             limit[fi < vec_len[G_ufwd]][fi +%= 1] {
                 vec_push[av, cstr_at[vec_at[G_ufwd, fi]]];
             };
+        };
+        mut nq: i64 = 0;
+        limit[nq < vec_len[nested]][nq +%= 1] {
+            vec_push[av, cstr_at[vec_at[nested, nq]]];
         };
         if[G_uoutbase != 0] {
             // what @ctx[].link_* asks about (not part of the key: a module

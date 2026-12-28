@@ -64,7 +64,7 @@ func hexw[v: i64, width: i64] return[own str!_] {
 
 // the ranges of file whose property (field 2) is one of props (" A B "), as
 // "LO HI" lines with 8-digit hex (so they sort numerically), appended to b
-func ranges_of[path: str, props: str, b: text::builder] return[i64!_] {
+func ranges_of[path: str, props: str, b: inout text::builder] return[i64!_] {
     expr src    = script::read[path]?;
     expr s      = src[..];
     mut at = 0;
@@ -155,7 +155,7 @@ func merge[lines: str, minus: i64] return[own str!_] {
     return Ok[b.to_owned[]?];
 }
 
-func put_range[b: text::builder, lo: i64, hi: i64] return[i64!_] {
+func put_range[b: inout text::builder, lo: i64, hi: i64] return[i64!_] {
     expr a = hexw[lo, 8]?;
     expr z = hexw[hi, 8]?;
     b.append[a[..]]?;

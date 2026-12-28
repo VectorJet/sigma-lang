@@ -76,13 +76,13 @@ internal isolated @unsafe func addr_of[p: noescape rawptr] return[i64] {
 // a typed pointer to the address at; 0 is the null pointer.
 // unsafe: integer address parameter 'at' has no typed provenance
 internal isolated @unsafe func ptr_at[T][at: i64] return[ptr[T]] {
-    return bitcast[at as Address, ptr[T]];
+    return bitcast[at as[truncate, Address], ptr[T]];
 }
 
 // a raw pointer to the address at; 0 is the null pointer.
 // unsafe: integer address parameter 'at' has no typed provenance
 internal isolated @unsafe func raw_at[at: i64] return[rawptr] {
-    return bitcast[at as Address, rawptr];
+    return bitcast[at as[truncate, Address], rawptr];
 }
 
 // typed loads and stores at an address (any alignment is the caller's

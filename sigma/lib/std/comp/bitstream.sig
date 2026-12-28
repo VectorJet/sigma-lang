@@ -14,6 +14,18 @@ use[std::comp::error];
 use[std::io::reader];
 use[std::io::writer];
 
+// count bits (24 at most) of data from bit `at` on, all of them there
+private func bits_at[data: slice[u8], at: i64, count: i64] return[u32] {
+    if[count == 0] { return 0; };
+    expr shift    = at & 7;
+    expr last     = (at + count - 1) >> 3;
+    mut word: u32 = 0;
+    over[i = at >> 3 to last] {
+        set word = word | ((data[i] as u32) << (((i - (at >> 3)) * 8) as u32));
+    };
+    return (word >> (shift as u32)) & (((1 << count) - 1) as u32);
+}
+
 store Reader {
     data:        slice[u8];
     mut bit_pos: i64;
@@ -39,16 +51,14 @@ store Reader {
         if[count > self.remaining_bits[]] {
             return Err[error::CompError.Truncated];
         };
-        mut value: u32 = 0;
-        over[i = 0 until count] {
-            expr at      = self.bit_pos + i;
-            expr byte_at = at / 8;
-            expr bit_at  = at % 8;
-            expr bit     = ((self.data[byte_at] >> bit_at) & 1) as u32;
-            set value    = value | (bit << (i as u32));
-        };
+        expr value = bits_at[self.data, self.bit_pos, count];
         set self.bit_pos += count;
         return Ok[value];
+    }
+
+    // go to a bit of data, or to its end
+    internal op seek_bits[self: Reader, at: i64] {
+        set self.bit_pos = at;
     }
 
     op read_bit[self: Reader] return[bool!error::CompError] {
@@ -155,54 +165,50 @@ func writer_new[dst: mut slice[u8]] return[Writer] {
 // byte buffer on demand, so a codec can consume arbitrarily large streams
 // without first collecting the compressed input in a caller-sized slice.
 store StreamReader {
-    source:            reader::reader;
-    mut buffer:        array[u8, 1024];
-    mut pos:           i64;
-    mut len:           i64;
-    mut current:       u8;
-    mut bits_left:     i64;
-    mut consumed_bits: i64;
+    source:              reader::reader;
+    internal mut buffer: array[u8, 1024];
+    internal mut bit_at: i64; // of buffer: the next bit
+    internal mut len:    i64; // bytes in buffer
 
-    private op next_byte[self: StreamReader] return[i64!error::CompError] {
-        if[self.pos >= self.len] {
+    internal op held_bits[self: StreamReader] return[i64] {
+        return self.len * 8 - self.bit_at;
+    }
+
+    // n bits that are held are taken
+    internal op take[self: StreamReader, n: i64] {
+        set self.bit_at += n;
+    }
+
+    // Have `count` bits (64 at most) in the buffer; false: the source ends
+    // before. It is not asked for anything while there are enough.
+    internal op need[self: StreamReader, count: i64] return[bool!error::CompError] {
+        limit[self.held_bits[] < count] {
+            expr gone = self.bit_at >> 3;
+            over[i = gone until self.len] { set self.buffer[i - gone] = self.buffer[i]; };
+            set self.len -= gone;
+            set self.bit_at -= gone * 8;
             @unsafe {
-                match self.source.read_some[bitcast[addr[self.buffer[0]], i64], 1024] {
+                match self.source.read_some[bitcast[addr[self.buffer[self.len]], i64], 1024 - self.len] {
                     Ok[n] => {
-                        if[n == 0] {
-                            return Ok[-1];
-                        };
-                        set self.pos = 0;
-                        set self.len = n;
+                        if[n == 0] { return Ok[false]; };
+                        set self.len += n;
                     },
                     Err[e] => { return Err[error::CompError.Io]; },
                 };
             };
         };
-        expr value = self.buffer[self.pos] as i64;
-        set self.pos += 1;
-        return Ok[value];
+        return Ok[true];
     }
 
     op read_bits[self: StreamReader, count: i64] return[u32!error::CompError] {
         if[count < 0 || count > 24] {
             return Err[error::CompError.CorruptData];
         };
-        mut value: u32 = 0;
-        over[i = 0 until count] {
-            if[self.bits_left == 0] {
-                expr next = self.next_byte[]?;
-                if[next < 0] {
-                    return Err[error::CompError.Truncated];
-                };
-                set self.current   = next as u8;
-                set self.bits_left = 8;
-            };
-            expr bit         = self.current & 1;
-            set value        = value | ((bit as u32) << (i as u32));
-            set self.current = self.current >> 1;
-            set self.bits_left -= 1;
-            set self.consumed_bits += 1;
+        if[!self.need[count]?] {
+            return Err[error::CompError.Truncated];
         };
+        expr value = bits_at[self.buffer[..], self.bit_at, count];
+        self.take[count];
         return Ok[value];
     }
 
@@ -212,13 +218,11 @@ store StreamReader {
 
     // Discard the unused high bits of the current byte.
     op align_byte[self: StreamReader] {
-        set self.consumed_bits += self.bits_left;
-        set self.bits_left = 0;
-        set self.current   = 0;
+        set self.bit_at = (self.bit_at + 7) & (~7);
     }
 
     op read_aligned_u8[self: StreamReader] return[u8!error::CompError] {
-        if[self.bits_left != 0] {
+        if[(self.bit_at & 7) != 0] {
             return Err[error::CompError.CorruptData];
         };
         return Ok[self.read_bits[8]? as u8];
@@ -230,20 +234,20 @@ store StreamReader {
         return Ok[lo | (hi << 8)];
     }
 
+    // the next byte, or -1 at the end of the source
     op read_byte_or_eof[self: StreamReader] return[i64!error::CompError] {
-        if[self.bits_left != 0] {
+        if[(self.bit_at & 7) != 0] {
             return Err[error::CompError.CorruptData];
         };
-        expr next = self.next_byte[]?;
-        if[next >= 0] {
-            set self.consumed_bits += 8;
+        if[!self.need[8]?] {
+            return Ok[-1];
         };
-        return Ok[next];
+        return Ok[self.read_bits[8]? as i64];
     }
 }
 
 func stream_reader_new[src: reader::reader] return[StreamReader] {
-    return StreamReader[source = src, pos = 0, len = 0, bits_left = 0, consumed_bits = 0];
+    return StreamReader[source = src, bit_at = 0, len = 0];
 }
 
 // Push-based bit writer. DEFLATE blocks can be appended without byte-aligning

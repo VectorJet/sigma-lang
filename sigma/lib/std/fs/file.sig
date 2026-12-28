@@ -144,6 +144,22 @@ func read_all[fd: i64] return[own str!error::IOError] {
         mut data: i64 = 0;
         mut len: i64  = 0;
         mut cap: i64  = 0;
+        // room for the file and one more read, which finds the end; growing
+        // copies, and a file with no length to tell (a pipe, /proc) starts small
+        match file_len[fd] {
+            Ok[whole] => {
+                if[whole > 0 && whole < (1 << 40)] {
+                    match heap::malloc[whole + 4096] {
+                        Ok[p] => {
+                            set data = bitcast[p, i64];
+                            set cap  = whole + 4096;
+                        },
+                        Err[e] => {},
+                    };
+                };
+            },
+            Err[e] => {},
+        };
         limit {
             if[len + 4096 > cap] {
                 mut ncap = cap * 2;

@@ -550,7 +550,7 @@ func clean[t: str] return[own str!_] {
 
 // the (name, value) #defines in the live branches of a header, appended to
 // names / exprs (US-separated: name \x1f value per line); macros grows
-func active_defines[t: str, macros: script::table, out: text::builder] return[i64!_] {
+func active_defines[t: str, macros: script::table, out: inout text::builder] return[i64!_] {
     // the #if stack: per level, "outer live" and "a branch taken"
     mut outer = vector::vector_new[i64][heap::default_allocator[]];
     mut taken = vector::vector_new[i64][heap::default_allocator[]];

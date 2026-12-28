@@ -50,7 +50,7 @@ const UNALIGNED: bool = @ctx[].target == "amd64" || @ctx[].target == "arm64";
  * in first, since a multiply only carries upwards.
  */
 private isolated func fib[k: i64] return[u64] {
-    expr x = k as u64;
+    expr x = k as[truncate, u64];
     return (x ^^ (x >> 32)) *% 5871781006564002453;
 }
 
@@ -174,7 +174,7 @@ store hashmap[K, V] {
 
     // unsafe: 'at' must be a slot a walk may start at
     private @unsafe op group_at[self: hashmap[K, V], at: i64] return[u64] {
-        return memory::load_i64[self.ctrl +% at] as u64;
+        return memory::load_i64[self.ctrl +% at] as[truncate, u64];
     }
 
     // unsafe: i must be a slot of the table
@@ -202,7 +202,7 @@ store hashmap[K, V] {
         };
         expr mask     = self.cap -% 1;
         expr tags     = (h >> 57) *% ONES;
-        mut at: i64   = group_of[(h as i64) & mask];
+        mut at: i64   = group_of[(h as[truncate, i64]) & mask];
         mut step: i64 = 0;
         limit {
             expr group  = self.group_at[at];
@@ -227,7 +227,7 @@ store hashmap[K, V] {
     // unsafe: the table must have an allocated block
     private @unsafe op free_slot[self: hashmap[K, V], h: u64] return[i64] {
         expr mask     = self.cap -% 1;
-        mut at: i64   = group_of[(h as i64) & mask];
+        mut at: i64   = group_of[(h as[truncate, i64]) & mask];
         mut step: i64 = 0;
         limit[match_free[self.group_at[at]] == 0] {
             set step = step +% GROUP;
@@ -242,7 +242,7 @@ store hashmap[K, V] {
         expr p        = fib[key];
         expr tags     = ((p >> 32) & 127) *% ONES;
         expr mask     = self.cap -% 1;
-        mut at: i64   = group_of[(p >> self.shift) as i64];
+        mut at: i64   = group_of[(p >> self.shift) as[truncate, i64]];
         mut step: i64 = 0;
         limit {
             expr group  = self.group_at[at];
@@ -275,7 +275,7 @@ store hashmap[K, V] {
         if[K == i64 && self.builtin] {
             expr key     = memory::load_i64[memory::addr_of[addr[k]]];
             expr p       = fib[key];
-            expr at      = group_of[(p >> self.shift) as i64];
+            expr at      = group_of[(p >> self.shift) as[truncate, i64]];
             expr group   = self.group_at[at];
             expr matches = match_tag[group, ((p >> 32) & 127) *% ONES];
             if[matches != 0] {
@@ -346,7 +346,7 @@ store hashmap[K, V] {
         self.wipe[];
         mut at: i64 = 0;
         limit[at < old_cap][at = at +% GROUP] {
-            mut full = match_full[memory::load_i64[old_ctrl +% at] as u64];
+            mut full = match_full[memory::load_i64[old_ctrl +% at] as[truncate, u64]];
             limit[full != 0] {
                 expr from = old_slots +% (at +% first_slot[full]) *% esz;
                 expr h    = self.hash_of[deref[memory::ptr_at[K][from]]];
@@ -399,7 +399,7 @@ store hashmap[K, V] {
         expr p         = fib[key];
         expr tags      = ((p >> 32) & 127) *% ONES;
         expr mask      = self.cap -% 1;
-        mut at: i64    = group_of[(p >> self.shift) as i64];
+        mut at: i64    = group_of[(p >> self.shift) as[truncate, i64]];
         mut step: i64  = 0;
         mut grave: i64 = 0 - 1;
         limit {
@@ -471,8 +471,8 @@ store hashmap[K, V] {
         mut spare = 0; // -1 when i may be EMPTY again, else 0
         if[UNALIGNED] {
             // the slots taken in a row before i and from i on, in bits
-            expr before = match_empty[memory::load_i64[back] as u64];
-            expr after  = match_empty[memory::load_i64[ctrl +% i] as u64];
+            expr before = match_empty[memory::load_i64[back] as[truncate, u64]];
+            expr after  = match_empty[memory::load_i64[ctrl +% i] as[truncate, u64]];
             // (and 7 more: 63 at most for a run of seven, 64 or more for eight)
             set spare = (integers::clz[before] +% integers::ctz[after] -% 64) >> 63;
         } else {
@@ -494,10 +494,10 @@ store hashmap[K, V] {
                 // find and erase in one, each field read once
                 expr key     = memory::load_i64[memory::addr_of[addr[k]]];
                 expr p       = fib[key];
-                expr at      = group_of[(p >> self.shift) as i64];
+                expr at      = group_of[(p >> self.shift) as[truncate, i64]];
                 expr ctrl    = self.ctrl;
                 expr mask    = self.cap -% 1;
-                expr group   = memory::load_i64[ctrl +% at] as u64;
+                expr group   = memory::load_i64[ctrl +% at] as[truncate, u64];
                 expr matches = match_tag[group, ((p >> 32) & 127) *% ONES];
                 if[matches != 0] {
                     expr first = (at +% first_slot[matches]) & mask;
@@ -626,7 +626,7 @@ store map_iter[K, V] {
             set self.group = self.group +% GROUP;
             set self.base  = self.base +% GROUP *% esz;
             @unsafe {
-                set full = match_full[memory::load_i64[self.group] as u64];
+                set full = match_full[memory::load_i64[self.group] as[truncate, u64]];
             };
         };
         set self.full = full & (full -% 1);

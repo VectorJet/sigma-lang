@@ -200,7 +200,7 @@ store script {
     }
 }
 
-private func range_text[out: text::builder, start: i64, n: i64] return[i64!heap::AllocError] {
+private func range_text[out: inout text::builder, start: i64, n: i64] return[i64!heap::AllocError] {
     mut buf: array[u8, 24];
     mut s = start + 1;
     if[n == 0] {
@@ -216,7 +216,7 @@ private func range_text[out: text::builder, start: i64, n: i64] return[i64!heap:
     return Ok[0];
 }
 
-private func emit_line[out: text::builder, tag: str, line: str] return[i64!heap::AllocError] {
+private func emit_line[out: inout text::builder, tag: str, line: str] return[i64!heap::AllocError] {
     out.append[tag]?;
     out.append[line]?;
     expr n = strings::len[line];

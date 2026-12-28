@@ -149,6 +149,7 @@ use[
     N_UNARY,
     from syntax
 ];
+use[bi_add, bi_fits, bi_mul, bi_neg, bi_parse, bi_sub from bigint];
 use[
     buf_byte,
     buf_cstr,
@@ -642,6 +643,55 @@ export func is_literal_tree[n: i64] return[i64] {
 
 // give every still-untyped node under n the type t
 export func concretize[n: i64, t: i64] {
+    if[n != 0 && as_ty[t].kind == TY_INT && as_ty[t].a == 64 && as_ty[t].b == 1 && node_ty[n] != 0 && as_ty[node_ty[n]].kind == TY_ULIT && has_big_decimal[n] == 1 && fits_i64[n] == 0] {
+        sem_actual[t];
+        sem_err["S005", n, msg_types["Value out of range for ", t, "", ty_void[], ""]];
+    };
+    concretize_in[n, t];
+}
+
+// is there a decimal literal of 2^63 or more in the literal expression n? In
+// hexadecimal, octal and binary one is a bit pattern, which an i64 may take.
+func has_big_decimal[n: i64] return[i64] {
+    expr k = node_kind[n];
+    if[k == N_UNARY] { return has_big_decimal[unary_operand[n]]; };
+    if[k == N_BINARY] { return has_big_decimal[binary_lhs[n]] | has_big_decimal[binary_rhs[n]]; };
+    // 2^63 has 19 digits
+    if[k != N_INT || node_b[n] < 19 || byte_at[node_a[n], 1] > '_' as i64 || byte_at[node_a[n], 1] == 'X' as i64 || byte_at[node_a[n], 1] == 'B' as i64 || byte_at[node_a[n], 1] == 'O' as i64] {
+        return 0;
+    };
+    // from 20 digits on concretize_in refuses it
+    if[lit_is_wide[node_a[n], node_b[n]] == 1] { return 0; };
+    return bool_int[bi_fits[bi_parse[node_a[n], node_b[n]], 64, 1] == 0];
+}
+
+func fits_i64[n: i64] return[i64] {
+    expr v = literal_value[n];
+    return bool_int[v != 0 && bi_fits[v, 64, 1] == 1];
+}
+
+// the exact value of a literal expression of + - *, as a bigint, or 0: of these
+// the 64-bit fold is right whenever the value fits, whatever is on the way to it
+func literal_value[n: i64] return[i64] {
+    expr k = node_kind[n];
+    if[k == N_INT] { return bi_parse[node_a[n], node_b[n]]; };
+    if[k == N_UNARY && unary_operator[n] == T_MINUS] {
+        expr v = literal_value[unary_operand[n]];
+        if[v == 0] { return 0; };
+        return bi_neg[v];
+    };
+    if[k != N_BINARY] { return 0; };
+    expr l = literal_value[binary_lhs[n]];
+    expr r = literal_value[binary_rhs[n]];
+    if[l == 0 || r == 0] { return 0; };
+    expr o = binary_operator[n];
+    if[o == T_PLUS] { return bi_add[l, r]; };
+    if[o == T_MINUS] { return bi_sub[l, r]; };
+    if[o == T_STAR] { return bi_mul[l, r]; };
+    return 0;
+}
+
+func concretize_in[n: i64, t: i64] {
     if[n == 0] {
         return;
     };
@@ -652,14 +702,31 @@ export func concretize[n: i64, t: i64] {
     node_set_ty[n, t];
     expr k = node_kind[n];
     if[k == N_UNARY] {
-        concretize[unary_operand[n], t];
+        expr x = unary_operand[n];
+        if[unary_operator[n] == T_MINUS && node_kind[x] == N_INT && as_ty[t].kind == TY_INT && as_ty[t].a > 64 && as_ty[t].b == 1] {
+            // checked with its sign: the least value has no positive counterpart
+            node_set_ty[x, t];
+            wide_literal_fits[n, bi_neg[bi_parse[node_a[x], node_b[x]]], t];
+            return;
+        };
+        concretize_in[x, t];
     } elif[k == N_BINARY] {
         expr o = binary_operator[n];
         if[is_compare_op[o] == 0] {
-            concretize[binary_lhs[n], t];
-            concretize[binary_rhs[n], t];
+            concretize_in[binary_lhs[n], t];
+            concretize_in[binary_rhs[n], t];
         };
-    } elif[k == N_INT && as_ty[t].kind == TY_INT && as_ty[t].a <= 64 && lit_is_wide[node_a[n], node_b[n]] == 1 && (as_ty[t].a != 64 || as_ty[t].b != 0 || lit_fits_u64[node_a[n], node_b[n]] == 0)] {
+    } elif[k == N_INT && as_ty[t].kind == TY_INT && as_ty[t].a <= 64 && lit_is_wide[node_a[n], node_b[n]] == 1 && (as_ty[t].a != 64 || (as_ty[t].b != 0 && (byte_at[node_a[n], 1] | 32) != 'o' as i64) || lit_fits_u64[node_a[n], node_b[n]] == 0)] {
+        sem_actual[t];
+        sem_err["S005", n, msg_types["Literal out of range for ", t, "", ty_void[], ""]];
+    } elif[k == N_INT && as_ty[t].kind == TY_INT && as_ty[t].a > 64] {
+        wide_literal_fits[n, bi_parse[node_a[n], node_b[n]], t];
+    };
+}
+
+// S005 unless v, the value of the literal n, fits t, wider than 64 bits
+func wide_literal_fits[n: i64, v: i64, t: i64] {
+    if[bi_fits[v, as_ty[t].a, as_ty[t].b] == 0] {
         sem_actual[t];
         sem_err["S005", n, msg_types["Literal out of range for ", t, "", ty_void[], ""]];
     };
@@ -1061,6 +1128,10 @@ export func check_ident[n: i64] return[i64] {
         if[ty_h[s.ty] == 0 && sk == SK_FUNC && s.decl != 0 && node_kind[s.decl] == N_FUNC] {
             // used before its declaration was resolved (a CTE dimension)
             set s.ty = as_ty[func_signature[s.decl, 0]];
+        } elif[ty_h[s.ty] == 0 && sk == SK_CONST && s.owner == 0 && gget_G_fn[] == 0] {
+            // a module constant read before pass 4 reached it (a store's
+            // array dimension is sized in pass 3): resolved now
+            resolve_decl_now[sym_h[s]];
         };
         if[ty_h[s.ty] == 0] {
             return set_ty[n, ty_error[]];

@@ -230,13 +230,13 @@ func indent[ind: i64] return[own str!_] {
     return Ok[b.to_owned[]?];
 }
 
-func emit[g: g_state, l: str] return[i64!_] {
+func emit[g: inout g_state, l: str] return[i64!_] {
     g.lines.append[l]?;
     g.lines.append["\n"]?;
     return Ok[0];
 }
 
-func stmt[g: g_state, ind: i64, d: i64] return[i64!_] {
+func stmt[g: inout g_state, ind: i64, d: i64] return[i64!_] {
     expr r = pyrandom::random[g.rng];
     expr p = indent[ind]?;
     if[r < 0.5 || d > 2] {
@@ -326,7 +326,7 @@ func stmt[g: g_state, ind: i64, d: i64] return[i64!_] {
     return Ok[0];
 }
 
-func program[g: g_state] return[own str!_] {
+func program[g: inout g_state] return[own str!_] {
     set g.vars = script::table_new[];
     over[i = 0 until 5] {
         g.vars.put[ty_name[i], ""]?;

@@ -32,6 +32,7 @@ The following rules apply to all containers:
 | `push[v]?`, `pop[]`, `last[]` | access at the end |
 | `get[i]`, `put[i, v]` | reads or replaces an element |
 | `insert[i, v]?`, `remove_at[i]` | preserves the order and moves the following elements |
+| `vector_sort[T][v]`, `vector_sort_by[T][v, less]` | functions, not operations; sort in place; see [`std::core::sort`](core.md#stdcoresort) |
 | `swap_remove[i]` | removes in constant time and moves the last element to position `i` |
 | `count[]`, `is_empty[]`, `reserve[n]?` | size and capacity |
 

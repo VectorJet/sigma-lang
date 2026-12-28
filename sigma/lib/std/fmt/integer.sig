@@ -14,7 +14,7 @@ const PAIRS: str = "000102030405060708091011121314151617181920212223242526272829
 // The two digits of v (below 100) at at.
 // unsafe: the two bytes there must be writable, and pairs the address of PAIRS
 private isolated @unsafe func put_pair[at: i64, pairs: i64, v: u64] {
-    expr pair = pairs +% (v as i64) *% 2;
+    expr pair = pairs +% (v as[truncate, i64]) *% 2;
     memory::store_u8[at, memory::load_u8[pair]];
     memory::store_u8[at +% 1, memory::load_u8[pair +% 1]];
 }

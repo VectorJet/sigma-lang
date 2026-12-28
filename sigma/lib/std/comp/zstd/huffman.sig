@@ -174,7 +174,7 @@ store HuffmanTable {
          * most, into 2048 cells.
          */
         @unsafe {
-            expr down   = (64 -% self.log) as u64;
+            expr down   = (64 -% self.log) as[truncate, u64];
             expr cells  = bitcast[addr[self.cell[0]], i64];
             expr dst_at = bitcast[addr[dst[0]], i64] +% at;
             expr s1_at  = bitcast[addr[s1[0]], i64];
@@ -265,7 +265,7 @@ func huffman_table_new[] return[HuffmanTable] {
 // Write the symbol of the code that w begins with; w without that code.
 // unsafe: `cells` must have 2^(64 - down) cells, and `out` room for a byte
 private isolated @unsafe func code_out[w: u64, down: u64, cells: i64, out: i64] return[u64] {
-    expr c                     = deref[raw_at[cells +% (((w >> down) << 1) as i64)], u16] as u64;
+    expr c                     = deref[raw_at[cells +% (((w >> down) << 1) as[truncate, i64])], u16] as u64;
     set deref[raw_at[out], u8] = ((c >> 8) & 255) as u8;
     return w << (c & 63);
 }
@@ -445,21 +445,21 @@ internal func count_bytes[data: slice[u8], freqs: mut slice[u32]] {
             expr other_at = bitcast[addr[others[0]], i64];
             limit[k +% 8 <= n] {
                 expr word         = peek64[data_at +% k];
-                expr a            = raw_at[freq_at +% (((word & 255) << 2) as i64)];
+                expr a            = raw_at[freq_at +% (((word & 255) << 2) as[truncate, i64])];
                 set deref[a, u32] = deref[a, u32] +% 1;
-                expr b            = raw_at[other_at +% ((((word >> 8) & 255) << 2) as i64)];
+                expr b            = raw_at[other_at +% ((((word >> 8) & 255) << 2) as[truncate, i64])];
                 set deref[b, u32] = deref[b, u32] +% 1;
-                expr c            = raw_at[freq_at +% ((((word >> 16) & 255) << 2) as i64)];
+                expr c            = raw_at[freq_at +% ((((word >> 16) & 255) << 2) as[truncate, i64])];
                 set deref[c, u32] = deref[c, u32] +% 1;
-                expr d            = raw_at[other_at +% ((((word >> 24) & 255) << 2) as i64)];
+                expr d            = raw_at[other_at +% ((((word >> 24) & 255) << 2) as[truncate, i64])];
                 set deref[d, u32] = deref[d, u32] +% 1;
-                expr e            = raw_at[freq_at +% ((((word >> 32) & 255) << 2) as i64)];
+                expr e            = raw_at[freq_at +% ((((word >> 32) & 255) << 2) as[truncate, i64])];
                 set deref[e, u32] = deref[e, u32] +% 1;
-                expr f            = raw_at[other_at +% ((((word >> 40) & 255) << 2) as i64)];
+                expr f            = raw_at[other_at +% ((((word >> 40) & 255) << 2) as[truncate, i64])];
                 set deref[f, u32] = deref[f, u32] +% 1;
-                expr g            = raw_at[freq_at +% ((((word >> 48) & 255) << 2) as i64)];
+                expr g            = raw_at[freq_at +% ((((word >> 48) & 255) << 2) as[truncate, i64])];
                 set deref[g, u32] = deref[g, u32] +% 1;
-                expr h            = raw_at[other_at +% (((word >> 56) << 2) as i64)];
+                expr h            = raw_at[other_at +% (((word >> 56) << 2) as[truncate, i64])];
                 set deref[h, u32] = deref[h, u32] +% 1;
                 set k             = k +% 8;
             };

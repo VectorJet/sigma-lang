@@ -77,7 +77,7 @@ internal @unsafe func masks_by_words[tags: i64, places: i64, tag: i64, sixth: i6
     limit[k < places << 1] {
         mut want = tag as u64;
         if[k >= places] { set want = sixth as u64; };
-        set both = both | (bytes_same[peek64[tags +% k], want *% EACH_BYTE] << (k as u64));
+        set both = both | (bytes_same[peek64[tags +% k], want *% EACH_BYTE] << (k as[truncate, u64]));
         set k    = k +% 8;
     };
     return both;
@@ -230,7 +230,7 @@ internal @unsafe func tags_from[tags: i64, tag: i64, latest: i64] return[u64] {
     if[NARROWS] {
         // half a byte each, which takes one step instead of three
         expr set_ = halves_of_16[tags, tag] & 0x8888888888888880;
-        return (set_ >> ((latest *% 4) as u64)) | (set_ << (((64 -% latest *% 4) & 63) as u64));
+        return (set_ >> ((latest *% 4) as[truncate, u64])) | (set_ << (((64 -% latest *% 4) & 63) as u64));
     };
     mut both: u64 = 0;
     if[UNALIGNED] { set both = tags_of_16[tags, tag]; } else { set both = masks_by_words[tags, 8, tag, tag]; };

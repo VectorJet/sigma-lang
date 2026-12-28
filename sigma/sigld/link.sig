@@ -257,7 +257,7 @@ func parse_args[] {
         } elif[util::seq[a, "--time"]] {
             set db::timing = 1;
         } elif[util::seq[a, "--version"]] {
-            io::print["sigld 0.1 (Sigma linker)\n"];
+            io::print["sigld 0.2 (Sigma linker)\n"];
             util::quit[0];
         } elif[util::seq[a, "-h"] || util::seq[a, "--help"]] {
             usage[];

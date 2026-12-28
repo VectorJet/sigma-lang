@@ -73,7 +73,7 @@ func draw[rng: pyrandom::mt, int: bool] return[own str!_] {
     return g4[0.0 - 10.0 + 20.0 * pyrandom::random[rng]];
 }
 
-func mkargs[o: text::builder, k: i64, ty: str, name: str] return[i64!_] {
+func mkargs[o: inout text::builder, k: i64, ty: str, name: str] return[i64!_] {
     over[i = 0 until k] {
         o.append[ty]?;
         o.append[name]?;

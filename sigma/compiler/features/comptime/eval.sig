@@ -255,7 +255,7 @@ use[
 use[parse_type from sigma::compiler::features::types::parse];
 use[parse_expr from sigma::compiler::features::expressions::parse];
 use[parse_block from sigma::compiler::features::controlflow::parse];
-use[ty_align, ty_size, ty_void from sigma::compiler::infrastructure::types::database];
+use[ty_align, ty_is_float, ty_size, ty_void from sigma::compiler::infrastructure::types::database];
 use[meta_family_of, meta_name from sigma::compiler::meta::types::family];
 use[cur_module from sigma::compiler::infrastructure::types::scope];
 use[sema_ensure_checked from sigma::compiler::infrastructure::sema::driver];
@@ -272,7 +272,7 @@ use[resolve_type from sigma::compiler::features::types::check];
 use[zork_lang_raise_now from sigma::compiler::features::zork::check];
 use[char_lit_value from sigma::compiler::features::expressions::check];
 use[count_args from sigma::compiler::features::functions::check];
-use[member_find from sigma::compiler::features::declarations::layout];
+use[member_find, store_ensure from sigma::compiler::features::declarations::layout];
 use[
     bi_add,
     bi_bits,
@@ -297,6 +297,7 @@ use[
     bi_wrap,
     from bigint
 ];
+use[bi_exp, bi_round from bigfloat];
 use[assign_operator, assign_value, bind_init from sigma::compiler::features::bindings::ast];
 use[
     block_statements,
@@ -397,6 +398,24 @@ export func cf_cmp[a: i64, b: i64] return[i64] {
 export func cf_from_int[a: i64] return[i64] {
     @unsafe {
         return bitcast[a as f64, i64];
+    };
+}
+
+// the bits of the f64 past the largest
+const CF_INFINITY: i64 = 0x7ff0000000000000;
+
+// the float nearest to the integer a >= 0
+func cf_from_big[a: i64] return[i64] {
+    @unsafe {
+        mut f: f64 = bi_round[a] as f64;
+        mut k: i64 = bi_exp[];
+        if[k > 1024] {
+            return CF_INFINITY;
+        };
+        limit[k > 0][k -%= 1] {
+            set f = f * 2.0;
+        };
+        return bitcast[f, i64];
     };
 }
 
@@ -1146,6 +1165,14 @@ export func cte_expr[n: i64] return[i64] {
     expr k = node_kind[n];
     if[k == N_INT] {
         set G_cte_v = bi_parse[ast_int_text[n], int_text_len[n]];
+        if[node_ty[n] != 0 && ty_is_float[node_ty[n]] == 1] {
+            // 5 where a float is wanted is 5.0
+            expr bits = cf_from_big[G_cte_v];
+            if[bits == CF_INFINITY] {
+                return cte_fail["P031", n, "This integer is too large for a float"];
+            };
+            set G_cte_v = cv_float[bits];
+        };
         return 1;
     };
     if[k == N_BOOL] {
@@ -1309,6 +1336,8 @@ export func cte_expr[n: i64] return[i64] {
             return zork_lang_raise_now[n, G_cte_site];
         };
         if[ak == AK_SIZEOF] {
+            // a store sized by it can come before the measured one
+            store_ensure[node_e[n], n];
             set G_cte_v = bi_from[ty_size[node_e[n]]];
             return 1;
         };

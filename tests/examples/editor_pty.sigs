@@ -15,11 +15,11 @@ use[std::core::strings];
 use[std::collections::text];
 use[std::alloc::heap];
 
-func drain[p: pty::Pty, out: text::builder] {
+func drain[p: pty::Pty, out: inout text::builder] {
     limit[p.pump[out, 0] > 0] {};
 }
 
-func send[p: pty::Pty, out: text::builder, s: str] {
+func send[p: pty::Pty, out: inout text::builder, s: str] {
     p.send[s];
     script::sleep_ms[40];
     drain[p, out];

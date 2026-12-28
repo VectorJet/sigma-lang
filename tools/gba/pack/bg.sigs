@@ -69,7 +69,7 @@ export func background_new[c: ctx::Ctx, idx: i64, spec: i64, base_dir: str] retu
     ]];
 }
 
-export func background_analyse[c: ctx::Ctx, b: Background] return[i64!_] {
+export func background_analyse[c: inout ctx::Ctx, b: inout Background] return[i64!_] {
     expr d        = c.d;
     expr spec     = b.r.spec;
     expr path     = ctx::path_of[c, b.r, "source"]?;
@@ -270,7 +270,7 @@ export func background_build[c: ctx::Ctx, b: Background] return[i64!_] {
     return Ok[0];
 }
 
-export func background_sigma[c: ctx::Ctx, b: Background, L: text::builder] return[i64!_] {
+export func background_sigma[c: ctx::Ctx, b: Background, L: inout text::builder] return[i64!_] {
     expr N       = b.r.big;
     expr n       = b.r.name;
     expr dyn     = b.dynamic;
@@ -459,7 +459,7 @@ export func background_sigma[c: ctx::Ctx, b: Background, L: text::builder] retur
     return Ok[0];
 }
 
-export func background_info[c: ctx::Ctx, b: Background, d: document::document, o: i64] return[i64!_] {
+export func background_info[c: ctx::Ctx, b: Background, d: inout document::document, o: i64] return[i64!_] {
     if[b.affine] {
         json::put_int[d, o, "width", b.cols * 8]?;
         json::put_int[d, o, "height", b.rows * 8]?;
@@ -675,7 +675,7 @@ func read_patch[c: ctx::Ctx, p: Panel] return[core::Img!_] {
     return Ok[img.crop[x, y, w, h]];
 }
 
-export func panel_analyse[c: ctx::Ctx, p: Panel] return[i64!_] {
+export func panel_analyse[c: inout ctx::Ctx, p: inout Panel] return[i64!_] {
     expr crop   = read_patch[c, p]?;
     set p.r.bpp = 4;
     expr cut    = gfx::cut[crop, 8, 8];
@@ -820,7 +820,7 @@ func patch_build[c: ctx::Ctx, p: Panel] return[i64!_] {
     return Ok[0];
 }
 
-export func panel_sigma[c: ctx::Ctx, p: Panel, L: text::builder] return[i64!_] {
+export func panel_sigma[c: ctx::Ctx, p: Panel, L: inout text::builder] return[i64!_] {
     if[p.patch] {
         return patch_sigma[c, p, L];
     };
@@ -892,7 +892,7 @@ export func panel_sigma[c: ctx::Ctx, p: Panel, L: text::builder] return[i64!_] {
     return Ok[0];
 }
 
-func patch_sigma[c: ctx::Ctx, p: Panel, L: text::builder] return[i64!_] {
+func patch_sigma[c: ctx::Ctx, p: Panel, L: inout text::builder] return[i64!_] {
     expr N  = p.r.big;
     expr n  = p.r.name;
     expr g  = c.blobs.get[p.tiles_blob];
@@ -951,7 +951,7 @@ func patch_sigma[c: ctx::Ctx, p: Panel, L: text::builder] return[i64!_] {
     return Ok[0];
 }
 
-export func panel_info[c: ctx::Ctx, p: Panel, d: document::document, o: i64] return[i64!_] {
+export func panel_info[c: ctx::Ctx, p: Panel, d: inout document::document, o: i64] return[i64!_] {
     json::put_int[d, o, "tiles", p.ntiles]?;
     mut g = core::ivec[];
     g.push[p.gw];

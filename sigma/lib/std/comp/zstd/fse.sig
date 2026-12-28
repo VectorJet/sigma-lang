@@ -271,7 +271,7 @@ internal func high_bit[v: i64] return[i64] {
 internal func bits_below[s: slice[u8], bit_at: i64] return[u64] {
     expr end = (bit_at +% 7) >> 3;
     if[end < 8] { return first_bits[s, bit_at]; };
-    return load64[s, end -% 8] << ((end *% 8 -% bit_at) as u64);
+    return load64[s, end -% 8] << ((end *% 8 -% bit_at) as[truncate, u64]);
 }
 
 private func first_bits[s: slice[u8], bit_at: i64] return[u64] {
@@ -285,7 +285,7 @@ private func first_bits[s: slice[u8], bit_at: i64] return[u64] {
 
 // the top n bits of a word, 0 <= n <= 32
 internal func top[w: u64, n: i64] return[i64] {
-    return ((w >> 1) >> ((63 -% n) as u64)) as i64;
+    return ((w >> 1) >> ((63 -% n) as[truncate, u64])) as i64;
 }
 
 // Where the bits of a backward stream end: just below the highest set bit of
@@ -382,8 +382,8 @@ store FseTable {
                 expr mine            = raw_at[next_at +% (s << 2)];
                 expr x               = deref[mine, u32] as u64;
                 set deref[mine, u32] = ((x +% 1) & 0xffffffff) as u32;
-                expr bits            = (log -% high_bit[x as i64]) as u64;
-                expr to              = (x << (bits & 63)) -% (states as u64);
+                expr bits            = (log -% high_bit[x as[truncate, i64]]) as u64;
+                expr to              = (x << (bits & 63)) -% (states as[truncate, u64]);
                 set deref[
                     raw_at[cells +% (u << 3)],
                     u64,

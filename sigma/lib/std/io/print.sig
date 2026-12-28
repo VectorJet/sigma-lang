@@ -54,7 +54,7 @@ func write_any[w: writer::writer, v: noescape any] {
         expr m: cstr = "";
         if[id == any_id[a]] { format::write_i64[w, deref[p, i64]]; return; };
         if[id == any_id[b]] { format::write_i64[w, deref[p, i32] as i64]; return; };
-        if[id == any_id[c]] { format::write_u64[w, deref[p, i64] as u64]; return; };
+        if[id == any_id[c]] { format::write_u64[w, deref[p, i64] as[truncate, u64]]; return; };
         if[id == any_id[d]] { format::write_u64[w, deref[p, u32] as u64]; return; };
         if[id == any_id[e]] { format::write_u64[w, deref[p, u8] as u64]; return; };
         if[id == any_id[f]] { format::write_f64[w, deref[p, f64], 6]; return; };

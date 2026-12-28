@@ -1316,7 +1316,7 @@ main(int ac, char *av[])
 		case 1010:
 			/* the toolchain's version: sigc, sigil, sigld and sigcc
 			 * print the same one */
-			printf("sigil 0.1 (Sigma backend)\n");
+			printf("sigil 0.2 (Sigma backend)\n");
 			exit(0);
 		case 1001:
 			asmcmd = optarg;

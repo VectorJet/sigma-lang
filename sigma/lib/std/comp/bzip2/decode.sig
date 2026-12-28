@@ -274,7 +274,7 @@ private func to_front[list: mut slice[u8], j: i64] return[u8] {
         expr at = bitcast[addr[list[0]], i64];
         expr w  = peek64[at];
         if[j < 8] {
-            expr moved = (0xffffffffffffffff >> ((56 -% (j << 3)) as u64)) as u64;
+            expr moved = (0xffffffffffffffff >> ((56 -% (j << 3)) as[truncate, u64])) as u64;
             poke64[at, (((w << 8) | (b as u64)) & moved) | (w & ~moved)];
             return b;
         };

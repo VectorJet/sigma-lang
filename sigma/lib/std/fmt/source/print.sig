@@ -1625,7 +1625,7 @@ export func token_digest[toks: vector[Token], src: str] return[i64] {
     mut i: i64   = 0;
     limit[i < G_nt -% 1][i +%= 1] {
         if[tk[i] != T_COMMA] {
-            expr h = strings::hash[tok_text[i]] as i64 +% tk[i];
+            expr h = strings::hash[tok_text[i]] as[truncate, i64] +% tk[i];
             set s1 = s1 +% h;
             set s2 = s2 +% h *% (h | 1);
             set cnt += 1;

@@ -162,7 +162,7 @@ func runs[val: vector::vector[i64], s: vector::vector[i64], v: vector::vector[i6
 
 // declaration of a table packed big-endian (k bytes per value) into one
 // string literal: array literals this large are slow to compile
-func arr[b: text::builder, name: str, ty: str, k: i64, vals: vector::vector[i64]] return[i64!_] {
+func arr[b: inout text::builder, name: str, ty: str, k: i64, vals: vector::vector[i64]] return[i64!_] {
     expr d = "0123456789abcdef";
     expr n = script::pad_num[vals.count[], 0]?;
     b.append[text::join[["// ", n[..], " x ", ty, "\nexpr ", name, ": str = \""], ""]?[..]]?;

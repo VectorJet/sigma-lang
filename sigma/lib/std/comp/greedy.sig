@@ -31,11 +31,11 @@ private @unsafe func enter_near[m: Matcher, q: i64, src_at: i64, tags_at: i64, c
     expr sure   = hash_end -% 8;
     limit[next < last] {
         if[FETCHES_LINES && next < sure] {
-            expr coming = (((peek64[src_at +% next +% 8] *% factor) >> shift) as i64) >> TAG_BITS;
+            expr coming = (((peek64[src_at +% next +% 8] *% factor) >> shift) as[truncate, i64]) >> TAG_BITS;
             fetch_line[tags_at +% (coming << 4)];
             fetch_line[chain_at +% (coming << 6)];
         };
-        expr hash  = ((peek64[src_at +% next] *% factor) >> shift) as i64;
+        expr hash  = ((peek64[src_at +% next] *% factor) >> shift) as[truncate, i64];
         expr first = (hash >> TAG_BITS) << 4;
         expr tags  = tags_at +% first;
         mut place  = ((deref[raw_at[tags], u8] as i64) -% 1) & 15;
@@ -65,11 +65,11 @@ private @unsafe func search_near[m: Matcher, q: i64, stop: i64, least: i64, enou
     if[m.next < q] { enter_near[m, q, src_at, tags_at, chain_at, shift, m.drop]; };
     expr here = src_at +% q;
     if[FETCHES_LINES && q +% 16 <= (m.src.len as i64)] {
-        expr coming = (((peek64[here +% 8] *% factor) >> shift) as i64) >> TAG_BITS;
+        expr coming = (((peek64[here +% 8] *% factor) >> shift) as[truncate, i64]) >> TAG_BITS;
         fetch_line[tags_at +% (coming << 4)];
         fetch_line[chain_at +% (coming << 6)];
     };
-    expr hash     = ((peek64[here] *% factor) >> shift) as i64;
+    expr hash     = ((peek64[here] *% factor) >> shift) as[truncate, i64];
     expr row      = hash >> TAG_BITS;
     expr tags     = tags_at +% (row << 4);
     expr row_at   = chain_at +% (row << 6);
@@ -98,7 +98,7 @@ private @unsafe func search_near[m: Matcher, q: i64, stop: i64, least: i64, enou
     };
     if[hits == 0] { return 0; };
     expr stop_at  = src_at +% stop;
-    expr far      = if_less[m.max_distance, q] as u64;
+    expr far      = if_less[m.max_distance, q] as[truncate, u64];
     mut best: i64 = 0;
     mut longest   = least;
     mut gain      = enough;
@@ -109,10 +109,10 @@ private @unsafe func search_near[m: Matcher, q: i64, stop: i64, least: i64, enou
         expr old = (latest +% integers::ctz[hits]) & 15;
         set hits = hits & (hits -% 1);
         mut d    = q +% 1 -% (deref[raw_at[row_at +% (old << 2)], u32] as i64);
-        if[((d -% 1) as u64) >= far] {
+        if[((d -% 1) as[truncate, u64]) >= far] {
             if[d != 0] { break; };
             set d = q +% 1 -% lost;
-            if[((d -% 1) as u64) >= far] { break; };
+            if[((d -% 1) as[truncate, u64]) >= far] { break; };
         };
         if[peek32[here +% longest -% 3 -% d] == tail] {
             mut p = here;
@@ -131,7 +131,7 @@ private @unsafe func search_near[m: Matcher, q: i64, stop: i64, least: i64, enou
             expr n = p -% here;
             if[n > longest] {
                 set longest = n;
-                expr worth  = n *% 4 -% (63 -% integers::clz[d as u64]);
+                expr worth  = n *% 4 -% (63 -% integers::clz[d as[truncate, u64]]);
                 // a four-byte match far away costs more than it saves
                 if[worth > gain && worth > 0 && (n > 4 || d < 65536)] {
                     set best = n | (d << 32);
@@ -170,11 +170,11 @@ private @unsafe func pass_near[m: Matcher, first_at: i64, anchor: i64, end: i64,
         if[((peek32[here -% r0] ^^ peek32[here]) & 0xffffff) == 0] { break; };
         if[peek32[here +% 1 -% r0] == peek32[here +% 1]] { break; };
         if[FETCHES_LINES] {
-            expr coming = (((peek64[here +% 8] *% factor) >> shift) as i64) >> TAG_BITS;
+            expr coming = (((peek64[here +% 8] *% factor) >> shift) as[truncate, i64]) >> TAG_BITS;
             fetch_line[tags_at +% (coming << 4)];
             fetch_line[chain_at +% (coming << 6)];
         };
-        expr hash     = ((peek64[here] *% factor) >> shift) as i64;
+        expr hash     = ((peek64[here] *% factor) >> shift) as[truncate, i64];
         expr row      = hash >> TAG_BITS;
         expr tags     = tags_at +% (row << 4);
         mut both: u64 = 0;
@@ -339,11 +339,11 @@ private @unsafe func search_first[T][
     expr factor = HASH << m.drop;
     expr here   = src_at +% q;
     if[FETCHES_LINES] {
-        expr coming = (((peek64[here +% 8] *% factor) >> shift) as i64) >> TAG_BITS;
+        expr coming = (((peek64[here +% 8] *% factor) >> shift) as[truncate, i64]) >> TAG_BITS;
         fetch_line[tags_at +% (coming << 4)];
         fetch_line[chain_at +% (coming << 6)];
     };
-    expr hash   = ((peek64[here] *% factor) >> shift) as i64;
+    expr hash   = ((peek64[here] *% factor) >> shift) as[truncate, i64];
     expr row    = hash >> TAG_BITS;
     expr tags   = tags_at +% (row << 4);
     expr row_at = chain_at +% (row << 6);
@@ -366,7 +366,7 @@ private @unsafe func search_first[T][
     mut longest   = least;
     mut gain      = enough;
     if[hits == 0] { return 0; };
-    expr far  = if_less[m.max_distance, q] as u64;
+    expr far  = if_less[m.max_distance, q] as[truncate, u64];
     mut tries = m.depth;
     if[T == u16] { set tries = m.second; };
     // it must win on the last four bytes before the rest is compared
@@ -375,17 +375,17 @@ private @unsafe func search_first[T][
         expr old = (latest +% first_place[hits]) & 15;
         set hits = hits & (hits -% 1);
         mut d    = q +% 1 -% (deref[raw_at[row_at +% (old << 2)], u32] as i64);
-        if[((d -% 1) as u64) >= far] {
+        if[((d -% 1) as[truncate, u64]) >= far] {
             if[d != 0] { break; };
             set d = q +% 1 -% lost;
-            if[((d -% 1) as u64) >= far] { break; };
+            if[((d -% 1) as[truncate, u64]) >= far] { break; };
         };
         if[peek32[here +% longest -% 3 -% d] == tail] {
             expr p = goes_on[here, d, stop_at];
             expr n = p -% here;
             if[n > longest] {
                 set longest = n;
-                expr worth  = n *% 4 -% (63 -% integers::clz[d as u64]);
+                expr worth  = n *% 4 -% (63 -% integers::clz[d as[truncate, u64]]);
                 if[worth > gain] {
                     set best = n | (d << 32);
                     set gain = worth;
@@ -456,7 +456,10 @@ internal func parse_greedy[T][m: Matcher, start: i64, end: i64] return[i64] {
                         set distance = found >> 32;
                         set from_at  = at;
                         set after    = at +% (found & 0xffffffff);
-                        if[T != u8] { set gain = (after -% at) *% 4 -% (63 -% integers::clz[distance as u64]); };
+                        if[T != u8] { set gain = (after -% at) *% 4 -% (63 -% integers::clz[distance as[
+                            truncate,
+                            u64,
+                        ]]); };
                     };
                 };
                 if[after == 0] {
@@ -494,7 +497,7 @@ internal func parse_greedy[T][m: Matcher, start: i64, end: i64] return[i64] {
                                 set distance = found >> 32;
                                 set from_at  = at;
                                 set after    = at +% (found & 0xffffffff);
-                                set gain     = (after -% at) *% 4 -% (63 -% integers::clz[distance as u64]);
+                                set gain     = (after -% at) *% 4 -% (63 -% integers::clz[distance as[truncate, u64]]);
                             };
                         };
                         if[!better] {
@@ -531,7 +534,7 @@ internal func parse_greedy[T][m: Matcher, start: i64, end: i64] return[i64] {
             set anchor                       = after;
             // the distance before this one often works right away, and as no
             // literals are between, it is always the first value
-            limit[at <= last && count +% 3 <= cap && ((r1 -% 1) as u64) < (at as u64) &&
+            limit[at <= last && count +% 3 <= cap && ((r1 -% 1) as[truncate, u64]) < (at as[truncate, u64]) &&
                 peek32[src_at +% at] == peek32[src_at +% at -% r1]] {
                 expr d                             = r1;
                 set r1                             = r0;

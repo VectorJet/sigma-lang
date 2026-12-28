@@ -97,7 +97,7 @@ export func sbool[d: document::document, n: i64, key: str, dflt: bool] return[bo
     return truthy[d, v];
 }
 
-export func sstr[d: document::document, n: i64, key: str, dflt: str] return[str from dflt] {
+export func sstr[d: document::document, n: i64, key: str, dflt: str] return[str from dflt, d] {
     expr v = sget[d, n, key];
     if[v < 0 || d.kind[v] != K_STRING] {
         return dflt;
@@ -420,7 +420,7 @@ export func bpp_of[c: Ctx, r: Res] return[i64!_] {
 }
 
 // the compression a resource's blobs use
-export func mode_of[c: Ctx, r: Res] return[str] {
+export func mode_of[c: Ctx, r: Res] return[str from c] {
     expr v = sget[c.d, r.spec, "compress"];
     if[v >= 0 && c.d.kind[v] == K_STRING] {
         return c.d.text_of[v];
@@ -444,7 +444,7 @@ export func res_blob_mode[c: Ctx, r: Res, label: str, data: str, mode: str] retu
 
 // ask for the colours a tile or sheet needs; the request key (the colour
 // set; "" for 8-bit art, whose colours go to a pool)
-export func req[c: Ctx, r: Res, cls: i64, bpp: i64, counts: core::Counts] return[own str!_] {
+export func req[c: inout Ctx, r: inout Res, cls: i64, bpp: i64, counts: core::Counts] return[own str!_] {
     if[r.dpal] {
         if[bpp == 8] {
             r.pool8.merge[counts];
@@ -663,7 +663,7 @@ func counts_of[t: vector::vector[i64]] return[core::Counts] {
     return c;
 }
 
-export func fit_tile[c: Ctx, r: Res, t0: vector::vector[i64], bpp: i64, cls: i64] return[Fit!_] {
+export func fit_tile[c: inout Ctx, r: inout Res, t0: vector::vector[i64], bpp: i64, cls: i64] return[Fit!_] {
     mut t      = t0;
     mut counts = counts_of[t];
     if[bpp == 4 && counts.count[] > 15] {
@@ -744,7 +744,7 @@ export func load_frames[c: Ctx, r: Res, path: str] return[Frames!_] {
 // ---- generated Sigma for a dynamic palette ----
 
 // bank allocation at run time; obj: a sprite palette (else background)
-export func dpal_sigma[c: Ctx, r: Res, obj: bool, L: text::builder] return[i64!_] {
+export func dpal_sigma[c: Ctx, r: Res, obj: bool, L: inout text::builder] return[i64!_] {
     mut cls = "bg";
     mut dst = "regs::PALRAM";
     if[obj] {

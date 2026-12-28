@@ -165,7 +165,7 @@ store Decoder {
                 expr rev    = reverse[next[l], l];
                 set next[l] = next[l] +% 1;
                 mut all     = (s << 8) | l;
-                if[after.len > 0] { set all = all | ((l +% ((after[s] >> AFTER) as i64)) << CELL_BITS); };
+                if[after.len > 0] { set all = all | ((l +% ((after[s] >> AFTER) as[truncate, i64])) << CELL_BITS); };
                 expr cell = (all & 0xffffffff) as u32;
                 mut at    = table_at +% (rev << 2);
                 mut stop  = table_at +% (cells << 2);
@@ -534,22 +534,22 @@ private func commands_inside[
             mut cell = deref[raw_at[command_at +% (((w & 255) as i64) << 2)], u32] as u64;
             if[(cell & 255) > 8] {
                 expr more = (w >> 8) & ((1 << ((cell & 255) -% 8)) -% 1);
-                set cell  = deref[raw_at[command_at +% ((((cell >> 8) +% more) << 2) as i64)], u32] as u64;
+                set cell  = deref[raw_at[command_at +% ((((cell >> 8) +% more) << 2) as[truncate, i64])], u32] as u64;
             };
             expr c           = (cell >> 8) & 1023;
             expr used        = cell & 255;
             expr whole       = cell >> CELL_BITS;
-            set bits         = bit_at +% (whole as i64);
+            set bits         = bit_at +% (whole as[truncate, i64]);
             set w            = w >> used;
-            expr what        = deref[raw_at[plain +% ((c << 3) as i64)], u64];
+            expr what        = deref[raw_at[plain +% ((c << 3) as[truncate, i64])], u64];
             expr insert_bits = (what >> 32) & 255;
-            expr insert      = ((what & 65535) +% (w & ((1 << insert_bits) -% 1))) as i64;
+            expr insert      = ((what & 65535) +% (w & ((1 << insert_bits) -% 1))) as[truncate, i64];
             set w            = w >> insert_bits;
             if[whole > 57] {
-                expr there = bit_at +% ((used +% insert_bits) as i64);
+                expr there = bit_at +% ((used +% insert_bits) as[truncate, i64]);
                 set w      = peek64[src_at +% (there >> 3)] >> ((there & 7) as u64);
             };
-            expr copy_n = (((what >> 16) & 65535) +% (w & ((1 << ((what >> 40) & 255)) -% 1))) as i64;
+            expr copy_n = (((what >> 16) & 65535) +% (w & ((1 << ((what >> 40) & 255)) -% 1))) as[truncate, i64];
 
             expr stop = out +% insert;
             expr end  = stop +% copy_n;
@@ -566,7 +566,10 @@ private func commands_inside[
                         set cell = deref[raw_at[one_table +% (((w & 255) as i64) << 2)], u32] as u64;
                         if[(cell & 255) > 8] {
                             expr more = (w >> 8) & ((1 << ((cell & 255) -% 8)) -% 1);
-                            set cell  = deref[raw_at[one_table +% ((((cell >> 8) +% more) << 2) as i64)], u32] as u64;
+                            set cell = deref[
+                                raw_at[one_table +% ((((cell >> 8) +% more) << 2) as[truncate, i64])],
+                                u32,
+                            ] as u64;
                         };
                         set deref[raw_at[to_at], u8] = ((cell >> 8) & 255) as u8;
                         set to_at                    = to_at +% 1;
@@ -588,7 +591,10 @@ private func commands_inside[
                         set cell     = deref[raw_at[table +% (((w & 255) as i64) << 2)], u32] as u64;
                         if[(cell & 255) > 8] {
                             expr more = (w >> 8) & ((1 << ((cell & 255) -% 8)) -% 1);
-                            set cell  = deref[raw_at[table +% ((((cell >> 8) +% more) << 2) as i64)], u32] as u64;
+                            set cell = deref[
+                                raw_at[table +% ((((cell >> 8) +% more) << 2) as[truncate, i64])],
+                                u32,
+                            ] as u64;
                         };
                         set p2                       = p1;
                         set p1                       = ((cell >> 8) & 255) as i64;
@@ -618,15 +624,15 @@ private func commands_inside[
                 set cell   = deref[raw_at[table +% (((w & 255) as i64) << 2)], u32] as u64;
                 if[(cell & 255) > 8] {
                     expr more = (w >> 8) & ((1 << ((cell & 255) -% 8)) -% 1);
-                    set cell  = deref[raw_at[table +% ((((cell >> 8) +% more) << 2) as i64)], u32] as u64;
+                    set cell  = deref[raw_at[table +% ((((cell >> 8) +% more) << 2) as[truncate, i64])], u32] as u64;
                 };
-                set bits = bits +% ((cell >> CELL_BITS) as i64);
+                set bits = bits +% ((cell >> CELL_BITS) as[truncate, i64]);
                 set w    = w >> (cell & 255);
                 set code = ((cell >> 8) & 1023) as i64;
                 if[code >= 16] {
                     expr base    = deref[raw_at[far +% (code << 3)], u64];
                     expr extra   = base >> AFTER;
-                    set distance = ((base & CODE_BASE) +% ((w & ((1 << extra) -% 1)) << postfix)) as i64;
+                    set distance = ((base & CODE_BASE) +% ((w & ((1 << extra) -% 1)) << postfix)) as[truncate, i64];
                 } elif[code >= 4] {
                     // one of the last two, give or take 1 to 3
                     mut k = code -% 4;
@@ -735,7 +741,7 @@ private func literals_inside[
                 mut cell = deref[raw_at[table +% (((w & 255) as i64) << 2)], u32] as u64;
                 if[(cell & 255) > 8] {
                     expr more = (w >> 8) & ((1 << ((cell & 255) -% 8)) -% 1);
-                    set cell  = deref[raw_at[table +% ((((cell >> 8) +% more) << 2) as i64)], u32] as u64;
+                    set cell  = deref[raw_at[table +% ((((cell >> 8) +% more) << 2) as[truncate, i64])], u32] as u64;
                 };
                 set p2                     = p1;
                 set p1                     = ((cell >> 8) & 255) as i64;

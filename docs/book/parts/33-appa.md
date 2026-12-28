@@ -297,6 +297,7 @@ implementation.
 | D052 | Per-file build setting conflict (two sources set one key differently), or an unknown or malformed per-file setting (Section 24.12) |
 | D053 | A backend tool cannot do its job: an unknown option or target, an input or output it cannot open, or a program it runs (the assembler, the compiler proper) that cannot start or fails (Section 30.15) |
 | D054 | The compiler itself crashed (killed by a signal) while compiling a module: an internal error. The module's map is kept and the message gives the command that reproduces it (Section 24.5) |
+| D055 | Unknown setting in a `SIGMA.toml` table the toolchain owns, or in a table one letter from it (warning): it has no effect (Section 24.2) |
 
 ## A.6 Runtime codes (R)
 

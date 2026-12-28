@@ -504,6 +504,11 @@ pr_* progress_cli
 ## settings it carries (mode, target).
 proj_* path_* toml_* tc tc_at t_* project_set_root project_toml module_toml module_root_dir triple_target contains opt_flag fe_note_input fe_note_nocache write_deps
 
+[driver/settings]
+## driver/settings — SIGMA.toml's settings as command-line options: the root
+## file's words, a nested file's stricter checks, profiles, the unknown-key check.
+settings_* profile_* set_flag set_count set_choice words_* key_* table_of
+
 [cli/test/project]
 ## cli/test/project — project test cases (`sigc test` on a directory of cases).
 tstp_*

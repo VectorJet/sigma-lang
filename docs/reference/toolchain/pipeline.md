@@ -26,7 +26,7 @@ assembles, and links. Each stage has a flag, and each stage can be stopped.
   project's `[build] optimize`, or `-O1`.
 - `-C NAME` sets a checking option, for example `-C unsafe-pointers` or
   `-C bounds-check=off`. The option is visible in the command line or in
-  `SIGMA.toml`, never implicit.
+  the `[checks]` table of [`SIGMA.toml`](build.md#settings), never implicit.
 - `-g` emits debug information. `-Z` sets a compiler debugging option.
 - `-v` reports module cache hits and misses. For `sigc build` and `sigc test`
   it adds a closing summary.
@@ -73,9 +73,10 @@ assembles, and links. Each stage has a flag, and each stage can be stopped.
 | `--freestanding` | codegen | no hosted runtime assumptions |
 | `--runtime none` | link | omit the Sigma runtime |
 
-`-C` options include `unsafe-pointers`, `bounds-check=on|off`,
-`overflow-check=on|off`, and the checking mode used by `-Z deny-unchecked`.
-Each changes what the compiler inserts; none changes the language.
+The checking options are `-C bounds-check=on|off`, `-C unsafe-pointers`,
+`-C unsafe-union-cast`, `-Z contract-off`, `-Z deny-unchecked`, and
+`-Z report-checks`. Each changes what the compiler inserts or accepts; none
+changes the language. No option removes integer overflow checks.
 
 ## Artifacts
 

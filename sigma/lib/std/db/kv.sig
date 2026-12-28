@@ -89,7 +89,7 @@ store Entry {
 
 // ---- little-endian helpers -----------------------------------------------
 
-private func put32[b: text::builder, v: i64] return[bool] {
+private func put32[b: inout text::builder, v: i64] return[bool] {
     mut x: array[u8, 4];
     over[i = 0 until 4] {
         set x[i] = ((v >> (8 * (i as i64))) & 255) as u8;
@@ -108,14 +108,14 @@ private func get32[s: str, at: i64] return[i64] {
     return v;
 }
 
-private func add[b: text::builder, s: str] return[bool] {
+private func add[b: inout text::builder, s: str] return[bool] {
     match b.append[s] {
         Ok[n] => { return true; },
         Err[e] => { return false; },
     };
 }
 
-private func add_byte[b: text::builder, v: u8] return[bool] {
+private func add_byte[b: inout text::builder, v: u8] return[bool] {
     mut x: array[u8, 1] = [v];
     return add[b, x[..] as str];
 }
@@ -150,16 +150,15 @@ store Db {
     }
 
     // the value, or "" when k is missing (has tells the two apart)
-    op get[self: Db, k: str] return[str] {
+    op get[self: Db, k: str] return[str from self] {
         expr i = self.index.get_or[k, 0 - 1];
         if[i < 0] {
             return "";
         };
-        expr e = self.entries.get[i];
-        if[!e.live] {
+        if[!self.entries.get[i].live] {
             return "";
         };
-        return e.val.as_str[];
+        return self.val_at[i];
     }
 
     // the number of slots scan walks; key_at/val_at are "" for a dead slot
@@ -171,27 +170,27 @@ store Db {
         return self.entries.get[i].live;
     }
 
-    op key_at[self: Db, i: i64] return[str] {
+    op key_at[self: Db, i: i64] return[str from self] {
         return self.entries.get[i].key.as_str[];
     }
 
-    op val_at[self: Db, i: i64] return[str] {
+    op val_at[self: Db, i: i64] return[str from self] {
         return self.entries.get[i].val.as_str[];
     }
 
     // ---- writing ----
 
-    op begin[self: Db] {
+    op begin[self: inout Db] {
         set self.in_txn = true;
     }
 
     // drop the open transaction's writes
-    op rollback[self: Db] {
+    op rollback[self: inout Db] {
         self.pending.clear[];
         set self.in_txn = false;
     }
 
-    op put[self: Db, k: str, v: str] return[i64!DbError] {
+    op put[self: inout Db, k: str, v: str] return[i64!DbError] {
         expr auto       = !self.in_txn;
         set self.in_txn = true;
         mut body        = text::builder_new[heap::default_allocator[]];
@@ -211,7 +210,7 @@ store Db {
         return Ok[0];
     }
 
-    op delete[self: Db, k: str] return[i64!DbError] {
+    op delete[self: inout Db, k: str] return[i64!DbError] {
         expr auto       = !self.in_txn;
         set self.in_txn = true;
         mut body        = text::builder_new[heap::default_allocator[]];
@@ -231,7 +230,7 @@ store Db {
     }
 
     // write the transaction, sync it, then apply it; the new log size
-    op commit[self: Db] return[i64!DbError] {
+    op commit[self: inout Db] return[i64!DbError] {
         if[!self.in_txn] {
             return Err[DbError.NoTxn];
         };
@@ -240,8 +239,11 @@ store Db {
             self.rollback[];
             return Err[DbError.OutOfMemory];
         };
-        expr bytes = self.pending.as_str[];
-        mut wrote  = true;
+        // the frames through a handle of their own: replay changes the rest of
+        // self and leaves pending alone
+        expr frames = self.pending;
+        expr bytes  = frames.as_str[];
+        mut wrote   = true;
         match file::write_all_at[self.fd, bytes, self.size] {
             Ok[n] => {},
             Err[e] => { set wrote = false; },
@@ -271,7 +273,7 @@ store Db {
     // ---- framing ----
 
     // append one frame (sealed when the store is) to the open transaction
-    private op frame[self: Db, body: str] return[bool] {
+    private op frame[self: inout Db, body: str] return[bool] {
         if[!self.sealed] {
             expr crc = checksum::crc32c[body as slice[u8]] as i64;
             return put32[self.pending, body.len as i64] && put32[self.pending, crc] && add[self.pending, body];
@@ -315,7 +317,7 @@ store Db {
     }
 
     // apply one decoded payload to the index; false on memory or format
-    private op apply[self: Db, p: str] return[bool] {
+    private op apply[self: inout Db, p: str] return[bool] {
         if[p.len < 1] {
             return false;
         };
@@ -336,7 +338,7 @@ store Db {
         return op_ == OP_COMMIT && p.len == 1;
     }
 
-    private op set_entry[self: Db, k: str, v: str, live: bool] return[bool] {
+    private op set_entry[self: inout Db, k: str, v: str, live: bool] return[bool] {
         expr i = self.index.get_or[k, 0 - 1];
         if[i >= 0] {
             mut e = self.entries.get[i];
@@ -378,7 +380,7 @@ store Db {
 
     // the payload of the frame at off, or "" with ok=false when it is torn,
     // corrupt or (sealed) does not authenticate; end receives the next offset
-    private op decode[self: Db, log: str, off: i64, out: text::builder, end: noescape ptr[i64]] return[bool] {
+    private op decode[self: Db, log: str, off: i64, out: inout text::builder, end: noescape ptr[i64]] return[bool] {
         expr total = log.len as i64;
         if[off + 8 > total] { return false; };
         expr n   = get32[log, off];
@@ -420,7 +422,7 @@ store Db {
 
     // Apply every committed transaction in log[from..]; the offset just past
     // the last COMMIT (the committed size), or -1 when memory ran out.
-    private op replay[self: Db, log: str, from: i64] return[i64] {
+    private op replay[self: inout Db, log: str, from: i64] return[i64] {
         mut good = from;
         mut off  = from;
         mut body = text::builder_new[heap::default_allocator[]];
@@ -458,12 +460,12 @@ store Db {
     // ---- maintenance ----
 
     // rewrite the log as the live keys alone
-    op compact[self: Db] return[i64!DbError] {
+    op compact[self: inout Db] return[i64!DbError] {
         return self.rewrite[self.key, self.salt, self.kdf, self.sealed];
     }
 
     // re-seal the store under a new password (plain stores become sealed)
-    op rekey[self: Db, password: str, kdf: Kdf] return[i64!DbError] {
+    op rekey[self: inout Db, password: str, kdf: Kdf] return[i64!DbError] {
         mut salt: array[u8, 16];
         match random::fill[salt[..]] {
             Ok[n] => {},
@@ -476,7 +478,13 @@ store Db {
         return self.rewrite[key, salt, kdf, true];
     }
 
-    private op rewrite[self: Db, key: array[u8, 32], salt: array[u8, 16], kdf: Kdf, sealed: bool] return[i64!DbError] {
+    private op rewrite[
+        self: inout Db,
+        key: array[u8, 32],
+        salt: array[u8, 16],
+        kdf: Kdf,
+        sealed: bool,
+    ] return[i64!DbError] {
         if[self.in_txn] {
             return Err[DbError.NoTxn];
         };
@@ -543,7 +551,7 @@ store Db {
     }
 
     // read (or write, for a new file) the header, then replay the log
-    private op init_from[self: Db, log: str, password: str] return[i64!DbError] {
+    private op init_from[self: inout Db, log: str, password: str] return[i64!DbError] {
         expr total = log.len as i64;
         if[total < HEADER] {
             if[total != 0] {
@@ -606,7 +614,7 @@ store Db {
         return Ok[0];
     }
 
-    op close[self: Db] {
+    op close[self: inout Db] {
         if[self.fd >= 0] {
             file::close[self.fd];
             set self.fd = 0 - 1;
@@ -663,7 +671,13 @@ private func key_check[key: slice[u8], out: mut slice[u8]] return[bool] {
 }
 
 // magic 8 | flags 4 | kdf t 4 | kdf m 4 | reserved 12 | salt 16 | check 16
-private func header_bytes[b: text::builder, sealed: bool, salt: slice[u8], kdf: Kdf, key: slice[u8]] return[bool] {
+private func header_bytes[
+    b: inout text::builder,
+    sealed: bool,
+    salt: slice[u8],
+    kdf: Kdf,
+    key: slice[u8],
+] return[bool] {
     mut flags: i64 = 0;
     if[sealed] { set flags = FLAG_SEALED; };
     mut ok = add[b, MAGIC] && put32[b, flags] && put32[b, kdf.t] && put32[b, kdf.m];

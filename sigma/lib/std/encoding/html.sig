@@ -897,7 +897,7 @@ func reference_at[s: str, at: i64, in_attr: bool, len: mut slice[i64]] return[i6
 
 // s with its character references decoded, appended to out. in_attr: the
 // attribute-value rules for legacy references ("&copy=1" stays as written)
-func unescape_into[s: str, out: text::builder, in_attr: bool] return[i64!heap::AllocError] {
+func unescape_into[s: str, out: inout text::builder, in_attr: bool] return[i64!heap::AllocError] {
     expr n  = strings::len[s];
     mut i   = 0;
     mut run = 0;
@@ -939,7 +939,7 @@ func unescape[s: str, in_attr: bool] return[own str!heap::AllocError] {
 }
 
 // s with & < > " ' escaped, appended to out (safe in text and quoted attributes)
-func escape_into[s: str, out: text::builder] return[i64!heap::AllocError] {
+func escape_into[s: str, out: inout text::builder] return[i64!heap::AllocError] {
     expr n  = strings::len[s];
     mut run = 0;
     over[i = 0 until n] {

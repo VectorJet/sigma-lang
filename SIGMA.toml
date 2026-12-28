@@ -5,6 +5,18 @@
 name = "sigma-lang"
 edition = "PRE-1-0"
 
+# Every program built in this tree keeps its run-time checks. A test that needs
+# one off says so itself, with an option or its own @build settings.
+[checks]
+bounds = true
+contracts = true
+unsafe_pointers = false
+unsafe_union_cast = false
+
+# [build] sets nothing on purpose. linker = "sigld" would forbid the fallback to
+# gcc that a fresh bootstrap links with until build/sigld exists; optimize would
+# change what the fixtures compile; -j is chosen for each machine.
+
 [fmt]
 rules = "fmt.rules"
 

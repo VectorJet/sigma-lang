@@ -162,7 +162,7 @@ func put_anim[s: Sprite, name: str, seq: vector::vector[i64], ms: vector::vector
     return Ok[0];
 }
 
-export func analyse[c: ctx::Ctx, s: Sprite] return[i64!_] {
+export func analyse[c: inout ctx::Ctx, s: inout Sprite] return[i64!_] {
     expr d       = c.d;
     expr spec    = s.r.spec;
     expr path    = ctx::path_of[c, s.r, "source"]?;
@@ -450,7 +450,7 @@ func anims[c: ctx::Ctx, s: Sprite] return[i64!_] {
 
 // the frames' tile data, de-duplicated: unique frames' bytes appended to
 // gfx, and each frame's unique number
-func dedup[s: Sprite, slots: core::Map, bpp: i64, out: text::builder] return[vector::vector[i64]!_] {
+func dedup[s: Sprite, slots: core::Map, bpp: i64, out: inout text::builder] return[vector::vector[i64]!_] {
     mut seen  = core::smap_new[];
     mut which = core::ivec[];
     over[i = 0 until s.frames.count[]] {
@@ -643,7 +643,7 @@ export func build[c: ctx::Ctx, s: Sprite] return[i64!_] {
     return Ok[0];
 }
 
-func slice_consts[L: text::builder, N: str, s: Sprite] return[i64!_] {
+func slice_consts[L: inout text::builder, N: str, s: Sprite] return[i64!_] {
     over[i = 0 until s.slices.count[]] {
         expr sl = s.slices.get[i];
         expr S  = core::upper_ident[sl.name]?;
@@ -659,7 +659,7 @@ func slice_consts[L: text::builder, N: str, s: Sprite] return[i64!_] {
     return Ok[0];
 }
 
-func sigma_managed[c: ctx::Ctx, s: Sprite, L: text::builder] return[i64!_] {
+func sigma_managed[c: ctx::Ctx, s: Sprite, L: inout text::builder] return[i64!_] {
     expr N  = s.r.big;
     expr n  = s.r.name;
     mut res = core::cat[["all frames resident (", s.needed, " OBJ tiles)"]]?;
@@ -733,7 +733,7 @@ func sigma_managed[c: ctx::Ctx, s: Sprite, L: text::builder] return[i64!_] {
     return Ok[0];
 }
 
-export func sigma[c: ctx::Ctx, s: Sprite, L: text::builder] return[i64!_] {
+export func sigma[c: ctx::Ctx, s: Sprite, L: inout text::builder] return[i64!_] {
     if[s.managed] {
         return sigma_managed[c, s, L];
     };
@@ -898,7 +898,7 @@ export func sigma[c: ctx::Ctx, s: Sprite, L: text::builder] return[i64!_] {
     return Ok[0];
 }
 
-export func info[c: ctx::Ctx, s: Sprite, d: document::document, o: i64] return[i64!_] {
+export func info[c: ctx::Ctx, s: Sprite, d: inout document::document, o: i64] return[i64!_] {
     json::put_int[d, o, "width", s.pw]?;
     json::put_int[d, o, "height", s.ph]?;
     json::put_int[d, o, "bpp", s.r.bpp]?;

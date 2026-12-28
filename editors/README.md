@@ -10,7 +10,7 @@ prints one object:
 
 ```json
 {
-  "version": "0.1",
+  "version": "0.2",
   "exe": "/usr/local/bin/sig",
   "root": "/usr/local/lib/sigma/",
   "lib_dir": "/usr/local/lib/sigma/sigma/lib",

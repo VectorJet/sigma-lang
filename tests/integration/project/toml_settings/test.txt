@@ -1,0 +1,68 @@
+# SIGMA.toml's settings (book 24.2). [checks]: the root's file decides for the
+# whole program, and the command line decides over it
+write SIGMA.toml [checks]\nbounds = false\n
+sigc main.sig -o main
+run main host 7
+sigc main.sig -o main -C bounds-check=on
+run main host 1
+sigc main.sig -o main --no-settings
+run main host 1
+# a nested SIGMA.toml can keep a check the root's drops ...
+write vendor/SIGMA.toml [checks]\nbounds = true\n
+sigc nested.sig -o nested
+run nested host 1
+# ... but cannot drop one of the program's
+write SIGMA.toml [checks]\nbounds = true\n
+write vendor/SIGMA.toml [checks]\nbounds = false\n
+sigc nested.sig -o nested
+run nested host 1
+# a build.sig target has the settings too
+write SIGMA.toml [checks]\nbounds = false\n[profile.release]\noptimize = "O1"\ndebug = true\n
+build
+run app host 7
+write SIGMA.toml [profile.release]\noptimize = "O7"\n
+build-fail D047
+output profile.release.optimize is "O0", "O1", "O2" or "Os"
+# what a module compile does not read rebuilds nothing
+write SIGMA.toml [project]\nversion = "1"\n[build]\njobs = 2\n
+sigc main.sig -o main
+write SIGMA.toml [project]\nversion = "2"\n[build]\njobs = 1\nlib_dirs = ["lib"]\n
+sigc main.sig -o main -v
+output sigc: main hit
+no-output miss
+write SIGMA.toml [sigma]\nmode = "mixed"\n
+sigc main.sig -o main -v
+output sigc: main miss
+# a key that does nothing is a warning; a table of the project's own is not
+write SIGMA.toml [build]\noptimise = "O2"\n[check]\nbounds = false\n[git]\nx = 1\n
+sigc main.sig -o main
+output Unknown SIGMA.toml setting 'build.optimise'
+output Write build.optimize.
+output Write checks.bounds.
+no-output git
+run main host 1
+# the wrong kind of value
+write SIGMA.toml [checks]\nbounds = "no"\n
+sigc-fail D047 main.sig
+output checks.bounds must be true or false
+write SIGMA.toml [build]\njobs = 0\n
+sigc-fail D047 main.sig
+write SIGMA.toml [build]\nlibs = ["m", 3]\n
+sigc-fail D047 main.sig
+output build.libs must be an array of strings
+write SIGMA.toml [build]\nlink = "both"\n
+sigc-fail D047 main.sig
+write SIGMA.toml [comptime]\nmax_ops = -5\n
+sigc-fail D047 main.sig
+# reports: the limit and the format
+write SIGMA.toml [zork]\nformat = "json"\nmax_errors = 1\ntraces = false\n
+write bad.sig func main[] return[i64] {\n    return nope;\n}\n
+sigc-fail C020 bad.sig
+output "code":"C020"
+sigc-fail C020 bad.sig -Z zork-format=text
+output error[C020]
+# --profile: a build mode's level and debug information
+write SIGMA.toml [profile.debug]\ndebug = false\n
+sigc main.sig -o main --profile debug
+run main host 1
+sigc-fail unknown main.sig --profile fast

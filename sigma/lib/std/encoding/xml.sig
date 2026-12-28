@@ -134,7 +134,7 @@ private func run_open[d: document::document, st: state] {
 }
 
 // end the current #text run: a node under el unless it is all whitespace
-private func run_close[d: document::document, st: state, el: i64] return[i64!document::FormatError] {
+private func run_close[d: inout document::document, st: state, el: i64] return[i64!document::FormatError] {
     if[st.run == NONE] {
         return Ok[0];
     };
@@ -157,7 +157,7 @@ private func run_close[d: document::document, st: state, el: i64] return[i64!doc
 }
 
 // one source character into the pool, line ends normalised to LF
-private func copy_char[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func copy_char[d: inout document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
     expr n  = src.len as i64;
     expr ch = src[c.pos];
     if[ch == 13] {
@@ -251,7 +251,7 @@ private func entity_value[st: state, i: i64] return[str] {
 
 // an attribute value's text (normalised) appended to the pool
 private func att_text[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -333,7 +333,12 @@ private func expand_guard[d: document::document, st: state, e: i64, at: i64] ret
     return Ok[0];
 }
 
-private func expand_into_att[d: document::document, st: state, e: i64, at: i64] return[i64!document::FormatError] {
+private func expand_into_att[
+    d: inout document::document,
+    st: state,
+    e: i64,
+    at: i64,
+] return[i64!document::FormatError] {
     expand_guard[d, st, e, at]?;
     // a self-referencing entity is caught by the depth limit
     set st.edepth += 1;
@@ -474,7 +479,7 @@ private func external_id[
 
 // <!ENTITY ...> in the internal subset (cursor on '<')
 private func entity_decl[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -736,7 +741,7 @@ private func element_decl[d: document::document, src: str, c: document::cursor] 
 
 // <!ATTLIST Name AttDef*> (cursor on '<')
 private func attlist_decl[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -822,7 +827,7 @@ private func notation_decl[d: document::document, src: str, c: document::cursor]
 
 // <!DOCTYPE name ExternalID? [ internal subset ]? > (cursor on '<')
 private func doctype[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -895,7 +900,7 @@ private func doctype[
 
 // an element (cursor on '<'), added under parent (the document node for the root)
 private func element[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -987,7 +992,7 @@ private func element[
 // runs under el. In an entity's replacement text, `in_entity` is set and
 // the whole text must be consumed.
 private func content[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1172,7 +1177,7 @@ private func misc[d: document::document, src: str, c: document::cursor] return[i
 }
 
 private func parse_into[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -1206,7 +1211,7 @@ private func blank_after[src: str, i: i64] return[bool] {
 }
 
 // Parse an XML document (UTF-8) into d; a TABLE holding the root element.
-func parse[d: document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
+func parse[d: inout document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
     mut c = document::cursor_new[];
     mut st = state[
         ents = vector_new[i64][a],

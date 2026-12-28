@@ -172,7 +172,7 @@ func bytes_of[v: vector::vector[i64], n: i64] return[own str!_] {
 
 // ---- RLE ----
 
-func flush[out: text::builder, data: str, from: i64, to: i64] return[i64!_] {
+func flush[out: inout text::builder, data: str, from: i64, to: i64] return[i64!_] {
     mut a = from;
     limit[a < to] {
         mut e = a + 128;
@@ -306,7 +306,7 @@ func huff_tree[freq: vector::vector[i64], t: Tree] return[i64] {
     return nod.get[0];
 }
 
-func walk[t: Tree, node: i64, prefix: str, codes: vector::vector[i64], code_text: text::builder] return[i64!_] {
+func walk[t: Tree, node: i64, prefix: str, codes: vector::vector[i64], code_text: inout text::builder] return[i64!_] {
     if[t.leaf[node]] {
         // codes[sym] = offset of the code in code_text, length in the next slot
         codes.put[t.sym.get[node] * 2, code_text.count[]];

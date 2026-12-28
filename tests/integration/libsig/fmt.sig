@@ -402,18 +402,17 @@ func point_format[context: i64, w: writer::writer, options: fmt::FormatSpec] ret
     // Nob.h-inspired string builder ergonomics, but with an explicit Sigma
     // allocator and no process-global temporary storage.
     mut formatted = fmt::buffer_new[heap::default_allocator[]];
-    expr bp = addr[formatted];
     mut buffered_args: array[any, 1] = [positive];
-    format_ok[bp.format["value={:04d}", buffered_args[..]]];
-    expr mark = bp.checkpoint[];
-    append_ok[bp.append[" discarded"]];
-    check[bp.count[] > mark, "buffer append count"];
-    check[bp.rewind[mark], "buffer rewind"];
-    check[bp.count[] == mark, "buffer checkpoint restored"];
+    format_ok[formatted.format["value={:04d}", buffered_args[..]]];
+    expr mark = formatted.checkpoint[];
+    append_ok[formatted.append[" discarded"]];
+    check[formatted.count[] > mark, "buffer append count"];
+    check[formatted.rewind[mark], "buffer rewind"];
+    check[formatted.count[] == mark, "buffer checkpoint restored"];
     @unsafe {
-        check[strings::equal[bp.text[], "value=0042"], "buffer writer output"];
+        check[strings::equal[formatted.text[], "value=0042"], "buffer writer output"];
     };
-    bp.release[];
+    formatted.release[];
 
     mut sprintf_args: array[any, 2] = [name, positive];
     mut sprintf_result = buffer_result[fmt::format_buffer[heap::default_allocator[], "{}={:d}", sprintf_args[..]]];

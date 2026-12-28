@@ -98,7 +98,7 @@ export func bi_limb[b: i64, i: i64] return[i64] {
     if[i >= bi_used[b]] {
         return 0;
     };
-    return mp_get[bi_d[b], i] as i64;
+    return mp_get[bi_d[b], i] as[truncate, i64];
 }
 
 // drop leading zero limbs; zero is never negative
@@ -119,7 +119,7 @@ export func bi_from[v: i64] return[i64] {
         if[v == 0] {
             return b;
         };
-        mut m: u64 = v as u64;
+        mut m: u64 = v as[truncate, u64];
         if[v < 0] {
             set deref[bitcast[b, rawptr], i64] = 1;
             set m                              = 0 -% m; // exact for i64 MIN too

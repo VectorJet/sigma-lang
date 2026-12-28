@@ -65,6 +65,7 @@ use[
     from sigma::compiler::features::build::schedule
 ];
 use[
+    zork_error_count,
     zork_flush,
     zork_report,
     zork_set_no_summary,
@@ -73,6 +74,8 @@ use[
     zork_total_add,
     from sigma::zork::zork
 ];
+use[project_toml from sigma::compiler::driver::toml];
+use[profile_debug, profile_opt from sigma::compiler::driver::settings];
 use[drv_mem_room_mb, drv_tools_id, drv_which from sigma::compiler::driver::driver];
 use[cat3, rel_path, vec_at, vec_len, vec_new, vec_push from util];
 use[cli_argv_at from sigma::compiler::cli::args];
@@ -538,6 +541,17 @@ export func handoff_query[argc: i64, argv: i64] return[i64] {
         say_text[drv_tools_id[]];
         say_text["\n"];
         return 0;
+    };
+    if[cstr_eq[verb, "profile"] == 1] {
+        // a build mode's options, "-O2 -g" (book 24.2, [profile.NAME])
+        expr t  = project_toml[];
+        expr md = cstr_addr[cli_argv_at[argv, 3]];
+        say_text[cstr_at[profile_opt[t, md]]];
+        if[profile_debug[t, md] == 1] {
+            say_text[" -g"];
+        };
+        say_text["\n"];
+        return (zork_error_count[] > 0) as i64;
     };
     if[cstr_eq[verb, "room"] == 1] {
         say_text_int[drv_mem_room_mb[]];

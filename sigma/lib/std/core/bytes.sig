@@ -225,6 +225,20 @@ private isolated func either_hits[word: u64, each_v: u64, each_w: u64] return[u6
     return (((x -% ONES) & ~x) | ((y -% ONES) & ~y)) & HIGHS;
 }
 
+// the high bit of each byte of word that is v or w, exact in every byte
+internal isolated func each_hit[word: u64, each_v: u64, each_w: u64] return[u64] {
+    // adding 127 to seven bits carries into the eighth unless they are all 0
+    expr low = ~HIGHS;
+    expr x   = word ^^ each_v;
+    expr y   = word ^^ each_w;
+    return ~((((x & low) +% low) | x) & (((y & low) +% low) | y)) & HIGHS;
+}
+
+// v in all eight bytes
+internal isolated func in_each[v: u8] return[u64] {
+    return (v as u64) *% ONES;
+}
+
 // first index of v or w in the n bytes at a, or n; the bytes before it are
 // copied to dst on the way
 // unsafe: the ranges [a, a+n) and [dst, dst+n) must be valid memory; bytes of the second past the result may be written
@@ -236,7 +250,7 @@ internal isolated @unsafe func copy_until[dst: i64, a: i64, n: i64, v: u8, w: u8
         limit[i +% 8 <= n][i = i +% 8] {
             expr word = load_u64[a +% i];
             expr hits = either_hits[word, each_v, each_w];
-            memory::store_i64[dst +% i, word as i64];
+            memory::store_i64[dst +% i, word as[truncate, i64]];
             if[hits != 0] {
                 return i +% (integers::ctz[hits] >> 3);
             };
@@ -264,7 +278,7 @@ internal isolated @unsafe func copy_until_escaped[dst: i64, a: i64, n: i64, quot
             expr word  = load_u64[a +% i];
             expr below = (word -% 32 *% ONES) & ~word & HIGHS;
             expr hits  = below | either_hits[word, each, 92 *% ONES] | either_hits[word, 127 *% ONES, 127 *% ONES];
-            memory::store_i64[dst +% i, word as i64];
+            memory::store_i64[dst +% i, word as[truncate, i64]];
             if[hits != 0] {
                 return i +% (integers::ctz[hits] >> 3);
             };

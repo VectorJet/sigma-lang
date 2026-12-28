@@ -133,18 +133,18 @@ func document[] return[doc::document] {
 }
 
 // read the JSON file at path into d: its root node
-func load_json[d: doc::document, path: str] return[i64!_] {
+func load_json[d: inout doc::document, path: str] return[i64!_] {
     expr text = file::load[path]?;
     return Ok[json::parse[d, text[..]]?];
 }
 
 // parse the JSON text into d: its root node
-func load_json_text[d: doc::document, text: str] return[i64!_] {
+func load_json_text[d: inout doc::document, text: str] return[i64!_] {
     return Ok[json::parse[d, text]?];
 }
 
 // read the TOML file at path into d: its root table
-func load_toml[d: doc::document, path: str] return[i64!_] {
+func load_toml[d: inout doc::document, path: str] return[i64!_] {
     expr text = file::load[path]?;
     return Ok[toml::parse[d, text[..], heap::default_allocator[]]?];
 }
@@ -332,7 +332,7 @@ func walk[root: str] return[own str!_] {
     return Ok[sort_lines[all[..]]?];
 }
 
-func walk_into[b: text::builder, d: str] return[i64!_] {
+func walk_into[b: inout text::builder, d: str] return[i64!_] {
     expr names = dir::list[d]?;
     expr ns    = names[..];
     mut at     = 0;

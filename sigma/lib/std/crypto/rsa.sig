@@ -316,11 +316,11 @@ private func montgomery_mul[
     limit[i < n][i += 1] {
         mut carry: i64 = 0;
         mut j: i64     = 0;
-        expr ai        = a[i] as u64;
+        expr ai        = a[i] as[truncate, u64];
         limit[j < n][j += 1] {
             expr k = i + j;
             // < 2^32 + (2^32 - 1)^2 + 2^32: fits u64
-            expr v    = (t[k] as u64) + ai * (b[j] as u64) + (carry as u64);
+            expr v    = (t[k] as[truncate, u64]) + ai * (b[j] as[truncate, u64]) + (carry as[truncate, u64]);
             set t[k]  = (v & 4294967295) as i64;
             set carry = (v >> 32) as i64;
         };
@@ -333,12 +333,12 @@ private func montgomery_mul[
     };
     set i = 0;
     limit[i < n][i += 1] {
-        expr m         = ((t[i] as u64) *% (inverse as u64)) & 4294967295;
+        expr m         = ((t[i] as[truncate, u64]) *% (inverse as[truncate, u64])) & 4294967295;
         mut carry: i64 = 0;
         mut j: i64     = 0;
         limit[j < n][j += 1] {
             expr k    = i + j;
-            expr v    = (t[k] as u64) + m * (modulus[j] as u64) + (carry as u64);
+            expr v    = (t[k] as[truncate, u64]) + m * (modulus[j] as[truncate, u64]) + (carry as[truncate, u64]);
             set t[k]  = (v & 4294967295) as i64;
             set carry = (v >> 32) as i64;
         };

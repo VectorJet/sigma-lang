@@ -61,7 +61,7 @@ func profile_of[name: str] return[str] {
     return "@profile[no_alloc, bounded_stack]\n";
 }
 
-func emit[f: text::builder, name: str, np: i64, ret: bool, arch: str, body: str] return[i64!_] {
+func emit[f: inout text::builder, name: str, np: i64, ret: bool, arch: str, body: str] return[i64!_] {
     mut r: str = "";
     if[ret] {
         set r = " return[i64]";
@@ -74,7 +74,7 @@ func emit[f: text::builder, name: str, np: i64, ret: bool, arch: str, body: str]
 // a portable body for every other target (arm32 / GBA): one core, so a plain
 // read-modify-write is atomic with respect to every other task or thread
 // there (not to interrupt handlers that touch the same word)
-func fallback[f: text::builder, name: str, np: i64, ret: bool, body: str] return[i64!_] {
+func fallback[f: inout text::builder, name: str, np: i64, ret: bool, body: str] return[i64!_] {
     mut r: str = "";
     if[ret] {
         set r = " return[i64]";

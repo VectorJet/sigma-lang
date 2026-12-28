@@ -421,7 +421,7 @@ private func walk_dir[
     rel0: i64,
     out0: i64,
     flags: i64,
-    out: text::builder,
+    out: inout text::builder,
 ] return[i64!error::IOError] {
     expr mark = ig.count[];
     if[(flags & READ_GITIGNORE) != 0] {

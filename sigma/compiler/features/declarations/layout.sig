@@ -43,6 +43,7 @@ use[assignable, ty_align, ty_bits, ty_cons, ty_int, ty_size from sigma::compiler
 use[cur_module, scope_mark, set_cur_module, sym_new from sigma::compiler::infrastructure::types::scope];
 use[gget_G_stores, gset_G_stores from sigma::compiler::infrastructure::sema::modules];
 use[msg_name, msg_types, node_name_is, sem_err, sem_types from sigma::compiler::infrastructure::sema::report];
+use[enum_decl_for_type, enum_prepare from sigma::compiler::features::enums::model];
 use[concrete_type from sigma::compiler::meta::ladder::concrete];
 use[resolve_type from sigma::compiler::core::hooks];
 use[check_value, gset_G_fn_mark from sigma::compiler::core::hooks];
@@ -287,6 +288,15 @@ func union_ensure[t: i64, at: i64] {
     };
     if[as_ty[t].align < 0] {
         return;
+    };
+    expr decl = enum_decl_for_type[t];
+    if[as_ty[t].b == 0 && decl != 0] {
+        // declared further down: its variants are its size, so they are
+        // built now, in its own module
+        expr sv_mod = cur_module[];
+        set_cur_module[node_src[decl]];
+        enum_prepare[decl];
+        set_cur_module[sv_mod];
     };
     if[as_ty[t].b == 0] {
         return;

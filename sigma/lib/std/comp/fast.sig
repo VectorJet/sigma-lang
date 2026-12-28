@@ -16,7 +16,10 @@ private const STRIDE: u32 = 7;
 // An entry of the tables: some more of the product in the lowest byte, and
 // the position + 1 above it. The difference of two then has zeros there if
 // they are alike in that, and the distance above them.
-private isolated func entry_of[next: i64, hash: u64] return[u64] { return ((hash >> 40) & 255) | ((next << 8) as u64); }
+private isolated func entry_of[
+    next: i64,
+    hash: u64,
+] return[u64] { return ((hash >> 40) & 255) | ((next << 8) as[truncate, u64]); }
 
 /*
  * parse for the fast levels: one candidate a position, the latest one, and
@@ -68,14 +71,14 @@ internal func parse_fast[T][m: Matcher, start: i64, end: i64] return[i64] {
                 expr here            = src_at +% at;
                 expr word            = peek64[here];
                 expr hash            = word *% factor;
-                expr slot            = raw_at[head_at +% (((hash >> shift) << 2) as i64)];
+                expr slot            = raw_at[head_at +% (((hash >> shift) << 2) as[truncate, i64])];
                 expr e               = deref[slot, u32] as u64;
                 expr now             = entry_of[at +% 1, hash];
                 set deref[slot, u32] = (now & 0xffffffff) as u32;
                 if[peek32[here +% 2 -% r0] == (((word >> 16) & 0xffffffff) as u32)] {
                     expr hash1 = peek64[src_at +% at +% 1] *% factor;
                     set deref[
-                        raw_at[head_at +% (((hash1 >> shift) << 2) as i64)],
+                        raw_at[head_at +% (((hash1 >> shift) << 2) as[truncate, i64])],
                         u32,
                     ] = (entry_of[at +% 1 +% 1, hash1] & 0xffffffff) as u32;
                     set at       = at +% 2;
@@ -84,11 +87,11 @@ internal func parse_fast[T][m: Matcher, start: i64, end: i64] return[i64] {
                     break;
                 };
                 if[((now -% e) & 255) == 0] {
-                    expr d = (((now -% e) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek32[here +% 0 -% d] == ((word & 0xffffffff) as u32)] {
+                    expr d = (((now -% e) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek32[here +% 0 -% d] == ((word & 0xffffffff) as u32)] {
                         expr hash1 = peek64[src_at +% at +% 1] *% factor;
                         set deref[
-                            raw_at[head_at +% (((hash1 >> shift) << 2) as i64)],
+                            raw_at[head_at +% (((hash1 >> shift) << 2) as[truncate, i64])],
                             u32,
                         ] = (entry_of[at +% 1 +% 1, hash1] & 0xffffffff) as u32;
                         set distance = d;
@@ -96,13 +99,13 @@ internal func parse_fast[T][m: Matcher, start: i64, end: i64] return[i64] {
                     };
                 };
                 expr hash2            = peek64[here +% 1] *% factor;
-                expr slot2            = raw_at[head_at +% (((hash2 >> shift) << 2) as i64)];
+                expr slot2            = raw_at[head_at +% (((hash2 >> shift) << 2) as[truncate, i64])];
                 expr e2               = deref[slot2, u32] as u64;
                 expr now2             = entry_of[at +% 2, hash2];
                 set deref[slot2, u32] = (now2 & 0xffffffff) as u32;
                 if[((now2 -% e2) & 255) == 0] {
-                    expr d = (((now2 -% e2) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek32[here +% 1 -% d] == (((word >> 8) & 0xffffffff) as u32)] {
+                    expr d = (((now2 -% e2) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek32[here +% 1 -% d] == (((word >> 8) & 0xffffffff) as u32)] {
                         set at       = at +% 1;
                         set distance = d;
                         break;
@@ -194,16 +197,16 @@ internal func parse_fast[T][m: Matcher, start: i64, end: i64] return[i64] {
                     expr h1 = peek64[src_at +% fill] *% factor;
                     expr h2 = peek64[src_at +% at -% 2] *% factor;
                     set deref[
-                        raw_at[head_at +% (((h1 >> shift) << 2) as i64)],
+                        raw_at[head_at +% (((h1 >> shift) << 2) as[truncate, i64])],
                         u32,
                     ] = (entry_of[fill +% 1, h1] & 0xffffffff) as u32;
                     set deref[
-                        raw_at[head_at +% (((h2 >> shift) << 2) as i64)],
+                        raw_at[head_at +% (((h2 >> shift) << 2) as[truncate, i64])],
                         u32,
                     ] = (entry_of[at -% 1, h2] & 0xffffffff) as u32;
                     // the distance before this one often works right away, and as
                     // no literals are between, it is always the first value
-                    if[((r1 -% 1) as u64) >= (at as u64) || peek32[src_at +% at] != peek32[src_at +% at -% r1]] { break; };
+                    if[((r1 -% 1) as[truncate, u64]) >= (at as[truncate, u64]) || peek32[src_at +% at] != peek32[src_at +% at -% r1]] { break; };
                     set distance = r1;
                     set r1       = r0;
                     set r0       = distance;
@@ -290,8 +293,8 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                 expr word                  = peek64[here];
                 expr long_hash             = word *% HASH;
                 expr short_hash            = word *% factor;
-                expr long_slot             = raw_at[long_at +% (((long_hash >> long_shift) << 2) as i64)];
-                expr short_slot            = raw_at[short_at +% (((short_hash >> short_shift) << 2) as i64)];
+                expr long_slot             = raw_at[long_at +% (((long_hash >> long_shift) << 2) as[truncate, i64])];
+                expr short_slot            = raw_at[short_at +% (((short_hash >> short_shift) << 2) as[truncate, i64])];
                 expr long_e                = deref[long_slot, u32] as u64;
                 expr short_e               = deref[short_slot, u32] as u64;
                 expr long_now              = entry_of[at +% 1, long_hash];
@@ -305,15 +308,15 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                     break;
                 };
                 if[((long_now -% long_e) & 255) == 0] {
-                    expr d = (((long_now -% long_e) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek64[here -% d] == word] {
+                    expr d = (((long_now -% long_e) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek64[here -% d] == word] {
                         set distance = d;
                         break;
                     };
                 };
                 if[((short_now -% short_e) & 255) == 0] {
-                    expr d = (((short_now -% short_e) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek32[here -% d] == ((word & 0xffffffff) as u32)] {
+                    expr d = (((short_now -% short_e) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek32[here -% d] == ((word & 0xffffffff) as u32)] {
                         set distance = d;
                         set short    = true;
                         break;
@@ -322,8 +325,8 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                 expr word2                  = peek64[here +% 1];
                 expr long_hash2             = word2 *% HASH;
                 expr short_hash2            = word2 *% factor;
-                expr long_slot2             = raw_at[long_at +% (((long_hash2 >> long_shift) << 2) as i64)];
-                expr short_slot2            = raw_at[short_at +% (((short_hash2 >> short_shift) << 2) as i64)];
+                expr long_slot2             = raw_at[long_at +% (((long_hash2 >> long_shift) << 2) as[truncate, i64])];
+                expr short_slot2            = raw_at[short_at +% (((short_hash2 >> short_shift) << 2) as[truncate, i64])];
                 expr long_e2                = deref[long_slot2, u32] as u64;
                 expr short_e2               = deref[short_slot2, u32] as u64;
                 expr long_now2              = entry_of[at +% 2, long_hash2];
@@ -331,16 +334,16 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                 set deref[long_slot2, u32]  = (long_now2 & 0xffffffff) as u32;
                 set deref[short_slot2, u32] = (short_now2 & 0xffffffff) as u32;
                 if[((long_now2 -% long_e2) & 255) == 0] {
-                    expr d = (((long_now2 -% long_e2) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek64[here +% 1 -% d] == word2] {
+                    expr d = (((long_now2 -% long_e2) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek64[here +% 1 -% d] == word2] {
                         set at       = at +% 1;
                         set distance = d;
                         break;
                     };
                 };
                 if[((short_now2 -% short_e2) & 255) == 0] {
-                    expr d = (((short_now2 -% short_e2) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek32[here +% 1 -% d] == ((word2 & 0xffffffff) as u32)] {
+                    expr d = (((short_now2 -% short_e2) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek32[here +% 1 -% d] == ((word2 & 0xffffffff) as u32)] {
                         set at       = at +% 1;
                         set distance = d;
                         set short    = true;
@@ -355,7 +358,7 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                 if[!short && at < stop] {
                     expr hash = peek64[src_at +% at +% 1] *% HASH;
                     set deref[
-                        raw_at[long_at +% (((hash >> long_shift) << 2) as i64)],
+                        raw_at[long_at +% (((hash >> long_shift) << 2) as[truncate, i64])],
                         u32,
                     ] = (entry_of[at +% 2, hash] & 0xffffffff) as u32;
                 };
@@ -364,13 +367,13 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                 // perhaps a long one begins at the next byte
                 expr after           = peek64[src_at +% at +% 1];
                 expr hash            = after *% HASH;
-                expr slot            = raw_at[long_at +% (((hash >> long_shift) << 2) as i64)];
+                expr slot            = raw_at[long_at +% (((hash >> long_shift) << 2) as[truncate, i64])];
                 expr e               = deref[slot, u32] as u64;
                 expr now             = entry_of[at +% 2, hash];
                 set deref[slot, u32] = (now & 0xffffffff) as u32;
                 if[((now -% e) & 255) == 0] {
-                    expr d = (((now -% e) >> 8) & 0xffffff) as i64;
-                    if[((d -% 1) as u64) < (if_less[far, at] as u64) && peek64[src_at +% at +% 1 -% d] == after] {
+                    expr d = (((now -% e) >> 8) & 0xffffff) as[truncate, i64];
+                    if[((d -% 1) as[truncate, u64]) < (if_less[far, at] as[truncate, u64]) && peek64[src_at +% at +% 1 -% d] == after] {
                         // it has eight bytes; the short one may go on longer
                         expr more  = peek64[src_at +% at +% 4] ^^ peek64[src_at +% at +% 4 -% distance];
                         mut better = true;
@@ -480,23 +483,23 @@ internal func parse_double[T][m: Matcher, start: i64, end: i64] return[i64] {
                 expr h3 = a *% factor;
                 expr h4 = b *% factor;
                 set deref[
-                    raw_at[long_at +% (((h1 >> long_shift) << 2) as i64)],
+                    raw_at[long_at +% (((h1 >> long_shift) << 2) as[truncate, i64])],
                     u32,
                 ] = (entry_of[fill +% 1, h1] & 0xffffffff) as u32;
                 set deref[
-                    raw_at[long_at +% (((h2 >> long_shift) << 2) as i64)],
+                    raw_at[long_at +% (((h2 >> long_shift) << 2) as[truncate, i64])],
                     u32,
                 ] = (entry_of[at -% 1, h2] & 0xffffffff) as u32;
                 set deref[
-                    raw_at[short_at +% (((h3 >> short_shift) << 2) as i64)],
+                    raw_at[short_at +% (((h3 >> short_shift) << 2) as[truncate, i64])],
                     u32,
                 ] = (entry_of[fill +% 1, h3] & 0xffffffff) as u32;
                 set deref[
-                    raw_at[short_at +% (((h4 >> short_shift) << 2) as i64)],
+                    raw_at[short_at +% (((h4 >> short_shift) << 2) as[truncate, i64])],
                     u32,
                 ] = (entry_of[at -% 1, h4] & 0xffffffff) as u32;
                 // the distance before this one often works right away
-                if[((r1 -% 1) as u64) >= (at as u64) || peek32[src_at +% at] != peek32[src_at +% at -% r1]] { break; };
+                if[((r1 -% 1) as[truncate, u64]) >= (at as[truncate, u64]) || peek32[src_at +% at] != peek32[src_at +% at -% r1]] { break; };
                 set fill     = at +% 2;
                 set distance = r1;
             };

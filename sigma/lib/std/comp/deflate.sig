@@ -12,72 +12,12 @@ mode[functional];
 
 use[std::comp::error];
 use[std::comp::bitstream];
+use[std::comp::checksum];
 use[std::comp::huffman];
+use[std::comp::inflate as blocks];
+use[LENGTH_BASE, LENGTH_EXTRA from std::comp::inflate];
+use[copy_bytes, if_less from std::comp::wire];
 use[std::io::writer];
-
-expr LENGTH_BASE: array[i64, 29] = [
-    3,
-    4,
-    5,
-    6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    13,
-    15,
-    17,
-    19,
-    23,
-    27,
-    31,
-    35,
-    43,
-    51,
-    59,
-    67,
-    83,
-    99,
-    115,
-    131,
-    163,
-    195,
-    227,
-    258,
-];
-
-expr LENGTH_EXTRA: array[i64, 29] = [
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    1,
-    1,
-    1,
-    1,
-    2,
-    2,
-    2,
-    2,
-    3,
-    3,
-    3,
-    3,
-    4,
-    4,
-    4,
-    4,
-    5,
-    5,
-    5,
-    5,
-    0,
-];
 
 expr DIST_BASE: array[i64, 30] = [
     1,
@@ -147,43 +87,39 @@ expr DIST_EXTRA: array[i64, 30] = [
 
 expr CODE_ORDER: array[i64, 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
+// which checksums of its output a StreamOutput keeps
+const NO_SUM: i64 = 0;
+const CRC32: i64  = 1;
+const ADLER: i64  = 2;
+
 /*
  * A fixed-size circular history window that forwards decoded output to an
- * std::io writer as soon as retaining more bytes would overwrite unflushed
- * output. The same window remains available for LZ77 back-references after
- * a flush, so output size is independent of memory usage.
+ * std::io writer whenever it is full. What it held remains available for LZ77
+ * back-references after a flush, so output size is independent of memory
+ * usage.
  */
 store StreamOutput {
     sink:          writer::writer;
     mut window:    mut slice[u8];
     window_size:   i64;
-    mut write_pos: i64;
-    mut pending:   i64;
+    sums:          i64;
+    mut write_pos: i64; // below window_size: the window is flushed when full
+    mut pending:   i64; // bytes before write_pos that are not written yet
     mut total:     i64;
-    mut crc:       u32;
-    mut adler_a:   u32;
-    mut adler_b:   u32;
+    mut crc:       u32; // of what is written, as is adler
+    mut adler:     u32;
 
     op flush[self: StreamOutput] return[i64!error::CompError] {
         if[self.pending == 0] {
             return Ok[0];
         };
-        expr start = (self.write_pos - self.pending + self.window_size) % self.window_size;
-        mut first  = self.window_size - start;
-        if[self.pending < first] {
-            set first = self.pending;
-        };
+        expr part = self.waiting[];
+        if[(self.sums & CRC32) != 0] { set self.crc = checksum::crc32_update[self.crc, part]; };
+        if[(self.sums & ADLER) != 0] { set self.adler = checksum::adler32_update[self.adler, part]; };
         @unsafe {
-            match self.sink.write_all[bitcast[addr[self.window[start]], i64], first] {
+            match self.sink.write_all[bitcast[addr[part[0]], i64], self.pending] {
                 Ok[n] => {},
                 Err[e] => { return Err[error::CompError.Io]; },
-            };
-            expr second = self.pending - first;
-            if[second > 0] {
-                match self.sink.write_all[bitcast[addr[self.window[0]], i64], second] {
-                    Ok[n] => {},
-                    Err[e] => { return Err[error::CompError.Io]; },
-                };
             };
         };
         expr written     = self.pending;
@@ -191,29 +127,47 @@ store StreamOutput {
         return Ok[written];
     }
 
-    op put_byte[self: StreamOutput, value: u8] return[i64!error::CompError] {
+    private op waiting[self: StreamOutput] return[slice[u8]] {
+        return self.window[self.write_pos - self.pending until self.write_pos];
+    }
+
+    private op check_window[self: StreamOutput] return[i64!error::CompError] {
         if[self.window_size < 256 || self.window_size > 32768 ||
             (self.window.len as i64) < self.window_size] {
             return Err[error::CompError.WindowTooLarge];
         };
-        if[self.pending == self.window_size] {
-            self.flush[]?;
-        };
-        set self.window[self.write_pos] = value;
-        set self.write_pos              = (self.write_pos + 1) % self.window_size;
-        set self.pending += 1;
-        set self.total += 1;
+        return Ok[0];
+    }
 
-        set self.crc = self.crc ^^ (value as u32);
-        over[k = 0 until 8] {
-            if[(self.crc & 1) != 0] {
-                set self.crc = (self.crc >> 1) ^^ 3988292384;
-            } else {
-                set self.crc = self.crc >> 1;
-            };
+    // n bytes more are in the window, which has room for them
+    private op advance[self: StreamOutput, n: i64] return[i64!error::CompError] {
+        set self.write_pos += n;
+        set self.pending += n;
+        set self.total += n;
+        if[self.write_pos == self.window_size] {
+            self.flush[]?;
+            set self.write_pos = 0;
         };
-        set self.adler_a = (self.adler_a +% (value as u32)) % 65521;
-        set self.adler_b = (self.adler_b +% self.adler_a) % 65521;
+        return Ok[self.total];
+    }
+
+    op put_byte[self: StreamOutput, value: u8] return[i64!error::CompError] {
+        self.check_window[]?;
+        set self.window[self.write_pos] = value;
+        return self.advance[1];
+    }
+
+    op put_bytes[self: StreamOutput, data: slice[u8]] return[i64!error::CompError] {
+        self.check_window[]?;
+        expr n = data.len as i64;
+        mut at = 0;
+        limit[at < n] {
+            mut part = self.window_size - self.write_pos;
+            if[part > n - at] { set part = n - at; };
+            copy_bytes[self.window, self.write_pos, data, at, part];
+            self.advance[part]?;
+            set at += part;
+        };
         return Ok[self.total];
     }
 
@@ -221,36 +175,48 @@ store StreamOutput {
         if[distance < 1 || distance > self.window_size || distance > self.total || length < 3 || length > 258] {
             return Err[error::CompError.CorruptData];
         };
-        mut i: i64 = 0;
-        limit[i < length] {
-            expr at    = (self.write_pos - distance + self.window_size) % self.window_size;
-            expr value = self.window[at];
-            self.put_byte[value]?;
-            set i += 1;
+        over[i = 0 until length] {
+            mut at = self.write_pos - distance;
+            if[at < 0] { set at += self.window_size; };
+            self.put_byte[self.window[at]]?;
         };
         return Ok[length];
     }
 
+    // 0 unless this keeps it
     op crc32_value[self: StreamOutput] return[u32] {
-        return self.crc ^^ 4294967295;
+        if[(self.sums & CRC32) == 0] { return 0; };
+        return checksum::crc32_finish[checksum::crc32_update[self.crc, self.waiting[]]];
     }
 
+    // 0 unless this keeps it
     op adler32_value[self: StreamOutput] return[u32] {
-        return (self.adler_b << 16) | self.adler_a;
+        if[(self.sums & ADLER) == 0] { return 0; };
+        return checksum::adler32_update[self.adler, self.waiting[]];
     }
 }
 
+// Keeps both checksums; stream_output_with takes less time.
 func stream_output_new[sink: writer::writer, window: mut slice[u8], window_size: i64] return[StreamOutput] {
+    return stream_output_with[sink, window, window_size, CRC32 | ADLER];
+}
+
+func stream_output_with[
+    sink: writer::writer,
+    window: mut slice[u8],
+    window_size: i64,
+    sums: i64,
+] return[StreamOutput] {
     return StreamOutput[
         sink = sink,
         window = window,
         window_size = window_size,
+        sums = sums,
         write_pos = 0,
         pending = 0,
         total = 0,
-        crc = 4294967295,
-        adler_a = 1,
-        adler_b = 0,
+        crc = checksum::crc32_start[],
+        adler = 1,
     ];
 }
 
@@ -512,67 +478,45 @@ private func compressed_block[
     dst: mut slice[u8],
     start: i64,
     window: i64,
-    lit: huffman::Huffman,
-    dist: huffman::Huffman,
+    lit: blocks::Table,
+    dist: blocks::Table,
 ] return[i64!error::CompError] {
-    mut out_pos = start;
-    expr cap    = dst.len as i64;
+    expr cap = dst.len as i64;
+    mut c    = blocks::cursor_new[bits.position_bits[], start];
+    mut s    = blocks::step_new[];
     limit {
-        expr symbol = lit.decode[bits]?;
-        if[symbol < 256] {
-            if[out_pos >= cap] {
-                return Err[error::CompError.OutputTooSmall];
-            };
-            set dst[out_pos] = symbol as u8;
-            set out_pos += 1;
+        expr reach = if_less[window, cap];
+        expr ended = blocks::run[lit, dist, bits.data, dst, c, reach, false];
+        bits.seek_bits[c.bit_at];
+        if[ended] { return Ok[c.out_at]; };
+
+        expr kind = blocks::step[lit, dist, blocks::bits_from[bits.data, c.bit_at], bits.remaining_bits[], s];
+        set c.bit_at += s.taken;
+        if[kind == blocks::MORE] { return Err[error::CompError.Truncated]; };
+        if[kind == blocks::BAD] { return Err[error::CompError.CorruptData]; };
+        if[kind == blocks::END] {
+            bits.seek_bits[c.bit_at];
+            return Ok[c.out_at];
+        };
+        if[kind == blocks::BYTE] {
+            if[c.out_at >= cap] { return Err[error::CompError.OutputTooSmall]; };
+            set dst[c.out_at] = s.value as u8;
+            set c.out_at += 1;
             continue;
         };
-        if[symbol == 256] {
-            return Ok[out_pos];
-        };
-        if[symbol < 257 || symbol > 285] {
-            return Err[error::CompError.CorruptData];
-        };
-
-        expr li        = symbol - 257;
-        expr extra_len = LENGTH_EXTRA[li];
-        mut length     = LENGTH_BASE[li];
-        if[extra_len > 0] {
-            set length += bits.read_bits[extra_len]? as i64;
-        };
-
-        expr dsym = dist.decode[bits]?;
-        if[dsym < 0 || dsym >= 30] {
-            return Err[error::CompError.CorruptData];
-        };
-        expr extra_dist = DIST_EXTRA[dsym];
-        mut distance    = DIST_BASE[dsym];
-        if[extra_dist > 0] {
-            set distance += bits.read_bits[extra_dist]? as i64;
-        };
-        if[distance > window || distance > 32768] {
-            return Err[error::CompError.WindowTooLarge];
-        };
-        if[distance > out_pos] {
-            return Err[error::CompError.CorruptData];
-        };
-        if[length > cap - out_pos] {
-            return Err[error::CompError.OutputTooSmall];
-        };
-        mut k: i64 = 0;
-        limit[k < length] {
-            set dst[out_pos + k] = dst[out_pos + k - distance];
-            set k += 1;
-        };
-        set out_pos += length;
+        if[s.distance > window] { return Err[error::CompError.WindowTooLarge]; };
+        if[s.distance > c.out_at] { return Err[error::CompError.CorruptData]; };
+        if[s.value > cap - c.out_at] { return Err[error::CompError.OutputTooSmall]; };
+        over[k = c.out_at until c.out_at + s.value] { set dst[k] = dst[k - s.distance]; };
+        set c.out_at += s.value;
     };
 }
 
 // Parse HLIT/HDIST/HCLEN and construct the two canonical code trees.
 private func dynamic_trees[
     bits: bitstream::Reader,
-    lit: mut huffman::Huffman,
-    dist: mut huffman::Huffman,
+    lit: mut blocks::Table,
+    dist: mut blocks::Table,
 ] return[i64!error::CompError] {
     expr hlit  = (bits.read_bits[5]? as i64) + 257;
     expr hdist = (bits.read_bits[5]? as i64) + 1;
@@ -637,8 +581,23 @@ private func dynamic_trees[
     };
     if[any_distance] {
         dist.build[lengths[hlit until (total as u64)]]?;
+    } else {
+        dist.clear[];
     };
     return Ok[total];
+}
+
+private func fixed_trees[lit: mut blocks::Table, dist: mut blocks::Table] return[i64!error::CompError] {
+    mut lit_lengths: array[u8, 288];
+    mut dist_lengths: array[u8, 32];
+    over[i = 0 until 144] { set lit_lengths[i] = 8; };
+    over[i = 144 until 256] { set lit_lengths[i] = 9; };
+    over[i = 256 until 280] { set lit_lengths[i] = 7; };
+    over[i = 280 until 288] { set lit_lengths[i] = 8; };
+    over[i = 0 until 32] { set dist_lengths[i] = 5; };
+    lit.build[lit_lengths[..]]?;
+    dist.build[dist_lengths[..]]?;
+    return Ok[0];
 }
 
 // Inflate one RFC 1951 stream beginning at the reader's current position.
@@ -653,6 +612,8 @@ func inflate_with_window[
     };
     mut out_pos: i64      = 0;
     mut final_block: bool = false;
+    mut lit               = blocks::literals_new[];
+    mut dist              = blocks::distances_new[];
     limit[!final_block] {
         set final_block = (bits.read_bits[1]? != 0);
         expr kind       = bits.read_bits[2]? as i64;
@@ -666,28 +627,15 @@ func inflate_with_window[
             if[length > (dst.len as i64) - out_pos] {
                 return Err[error::CompError.OutputTooSmall];
             };
-            mut i: i64 = 0;
-            limit[i < length] {
-                set dst[out_pos + i] = bits.read_aligned_u8[]?;
-                set i += 1;
-            };
+            expr from_at = bits.position_bytes[];
+            if[length > (bits.data.len as i64) - from_at] { return Err[error::CompError.Truncated]; };
+            copy_bytes[dst, out_pos, bits.data, from_at, length];
+            bits.seek_bits[(from_at + length) * 8];
             set out_pos += length;
         } else if[kind == 1] {
-            mut lit_lengths: array[u8, 288];
-            mut dist_lengths: array[u8, 32];
-            over[i = 0 until 144] { set lit_lengths[i] = 8; };
-            over[i = 144 until 256] { set lit_lengths[i] = 9; };
-            over[i = 256 until 280] { set lit_lengths[i] = 7; };
-            over[i = 280 until 288] { set lit_lengths[i] = 8; };
-            over[i = 0 until 32] { set dist_lengths[i] = 5; };
-            mut lit  = huffman::huffman_new[];
-            mut dist = huffman::huffman_new[];
-            lit.build[lit_lengths[..]]?;
-            dist.build[dist_lengths[..]]?;
+            fixed_trees[lit, dist]?;
             set out_pos = compressed_block[bits, dst, out_pos, window, lit, dist]?;
         } else if[kind == 2] {
-            mut lit  = huffman::huffman_new[];
-            mut dist = huffman::huffman_new[];
             dynamic_trees[bits, lit, dist]?;
             set out_pos = compressed_block[bits, dst, out_pos, window, lit, dist]?;
         } else {
@@ -706,48 +654,45 @@ private func compressed_block_stream[
     bits: bitstream::StreamReader,
     output: StreamOutput,
     window: i64,
-    lit: huffman::Huffman,
-    dist: huffman::Huffman,
+    lit: blocks::Table,
+    dist: blocks::Table,
 ] return[i64!error::CompError] {
+    output.check_window[]?;
+    mut ring = output.window[0 until output.window_size];
+    mut s    = blocks::step_new[];
     limit {
-        expr symbol = lit.decode_stream[bits]?;
-        if[symbol < 256] {
-            output.put_byte[symbol as u8]?;
+        expr before = output.write_pos;
+        mut c       = blocks::cursor_new[bits.bit_at, before];
+        expr lap    = output.total >= output.window_size;
+        expr ended  = blocks::run[lit, dist, bits.buffer[0 until bits.len], ring, c, window, lap];
+        bits.take[c.bit_at - bits.bit_at];
+        output.advance[c.out_at - before]?;
+        if[ended] { return Ok[output.total]; };
+
+        mut kind = blocks::MORE;
+        limit {
+            expr there = bits.held_bits[];
+            set kind   = blocks::step[lit, dist, blocks::bits_from[bits.buffer[0 until bits.len], bits.bit_at], there, s];
+            if[kind != blocks::MORE] { break; };
+            if[!bits.need[there + 1]?] { return Err[error::CompError.Truncated]; };
+        };
+        bits.take[s.taken];
+        if[kind == blocks::BAD] { return Err[error::CompError.CorruptData]; };
+        if[kind == blocks::END] { return Ok[output.total]; };
+        if[kind == blocks::BYTE] {
+            output.put_byte[s.value as u8]?;
             continue;
         };
-        if[symbol == 256] {
-            return Ok[output.total];
-        };
-        if[symbol < 257 || symbol > 285] {
-            return Err[error::CompError.CorruptData];
-        };
-        expr li        = symbol - 257;
-        expr extra_len = LENGTH_EXTRA[li];
-        mut length     = LENGTH_BASE[li];
-        if[extra_len > 0] {
-            set length += bits.read_bits[extra_len]? as i64;
-        };
-        expr dsym = dist.decode_stream[bits]?;
-        if[dsym < 0 || dsym >= 30] {
-            return Err[error::CompError.CorruptData];
-        };
-        expr extra_dist = DIST_EXTRA[dsym];
-        mut distance    = DIST_BASE[dsym];
-        if[extra_dist > 0] {
-            set distance += bits.read_bits[extra_dist]? as i64;
-        };
-        if[distance > window || distance > 32768] {
-            return Err[error::CompError.WindowTooLarge];
-        };
-        output.copy_match[distance, length]?;
+        if[s.distance > window] { return Err[error::CompError.WindowTooLarge]; };
+        output.copy_match[s.distance, s.value]?;
     };
 }
 
 // Build the literal/length and distance trees from a dynamic block header.
 private func dynamic_trees_stream[
     bits: bitstream::StreamReader,
-    lit: mut huffman::Huffman,
-    dist: mut huffman::Huffman,
+    lit: mut blocks::Table,
+    dist: mut blocks::Table,
 ] return[i64!error::CompError] {
     expr hlit  = (bits.read_bits[5]? as i64) + 257;
     expr hdist = (bits.read_bits[5]? as i64) + 1;
@@ -808,6 +753,8 @@ private func dynamic_trees_stream[
     };
     if[any_distance] {
         dist.build[lengths[hlit until (total as u64)]]?;
+    } else {
+        dist.clear[];
     };
     return Ok[total];
 }
@@ -825,6 +772,8 @@ func inflate_stream_with_window[
         return Err[error::CompError.WindowTooLarge];
     };
     mut final_block: bool = false;
+    mut lit               = blocks::literals_new[];
+    mut dist              = blocks::distances_new[];
     limit[!final_block] {
         set final_block = bits.read_bits[1]? != 0;
         expr kind       = bits.read_bits[2]? as i64;
@@ -835,27 +784,19 @@ func inflate_stream_with_window[
             if[(length ^^ complement) != 65535] {
                 return Err[error::CompError.CorruptData];
             };
-            mut i: i64 = 0;
-            limit[i < length] {
-                output.put_byte[bits.read_aligned_u8[]?]?;
-                set i += 1;
+            mut left = length;
+            limit[left > 0] {
+                if[!bits.need[8]?] { return Err[error::CompError.Truncated]; };
+                expr n       = if_less[left, bits.held_bits[] >> 3];
+                expr from_at = bits.bit_at >> 3;
+                output.put_bytes[bits.buffer[from_at until from_at + n]]?;
+                bits.take[n * 8];
+                set left -= n;
             };
         } else if[kind == 1] {
-            mut lit_lengths: array[u8, 288];
-            mut dist_lengths: array[u8, 32];
-            over[i = 0 until 144] { set lit_lengths[i] = 8; };
-            over[i = 144 until 256] { set lit_lengths[i] = 9; };
-            over[i = 256 until 280] { set lit_lengths[i] = 7; };
-            over[i = 280 until 288] { set lit_lengths[i] = 8; };
-            over[i = 0 until 32] { set dist_lengths[i] = 5; };
-            mut lit  = huffman::huffman_new[];
-            mut dist = huffman::huffman_new[];
-            lit.build[lit_lengths[..]]?;
-            dist.build[dist_lengths[..]]?;
+            fixed_trees[lit, dist]?;
             compressed_block_stream[bits, output, window, lit, dist]?;
         } else if[kind == 2] {
-            mut lit  = huffman::huffman_new[];
-            mut dist = huffman::huffman_new[];
             dynamic_trees_stream[bits, lit, dist]?;
             compressed_block_stream[bits, output, window, lit, dist]?;
         } else {

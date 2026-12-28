@@ -390,7 +390,7 @@ private func unpack_inside[src: slice[u8], c: cursor, dst: mut slice[u8], op_at:
             // literals and copies are too well mixed to guess which is next
             if[kind == 0] { set from_at = ip +% 1; };
             // a distance under 8, or one from before dst: out is 8 or more past it
-            if[((distance -% 8) as u64) > ((out -% dst_at -% 8) as u64) && kind != 0] {
+            if[((distance -% 8) as[truncate, u64]) > ((out -% dst_at -% 8) as[truncate, u64]) && kind != 0] {
                 if[distance == 0 || distance > out -% dst_at] { break; };
                 // eight bytes one by one; from there on a multiple of the
                 // distance that is 8 or more reaches no further back
@@ -616,7 +616,7 @@ private func compress_fragment[
                 limit[ip <= calm] {
                     mut four = peek64[base_at +% ip];
                     each[4] {
-                        expr slot            = raw_at[table_at +% (((four *% HIGH_HASH) >> (shift +% 32)) << 1) as i64];
+                        expr slot            = raw_at[table_at +% (((four *% HIGH_HASH) >> (shift +% 32)) << 1) as[truncate, i64]];
                         set back             = deref[slot, u16] as i64;
                         set deref[slot, u16] = (ip & 65535) as u16;
                         if[peek32[base_at +% back] == ((four & 0xffffffff) as u32)] {
@@ -665,7 +665,7 @@ private func compress_fragment[
                     set head     = (60 << 2) | ((lit_n -% 1) << 8);
                     set head_len = 2;
                 };
-                poke64[out, head as u64];
+                poke64[out, head as[truncate, u64]];
                 mut to_at = out +% head_len;
                 set out   = to_at +% lit_n;
                 limit[to_at < out] {
@@ -731,13 +731,13 @@ private func compress_fragment[
                     // the last piece is kept at four bytes or more
                     expr piece = ((63 << 2) | 2) | (distance << 8);
                     limit[len >= 68] {
-                        poke64[out, piece as u64];
+                        poke64[out, piece as[truncate, u64]];
                         set out = out +% 3;
                         set len = len -% 64;
                     };
                     if[len > 64] {
                         expr most = ((59 << 2) | 2) | (distance << 8);
-                        poke64[out, most as u64];
+                        poke64[out, most as[truncate, u64]];
                         set out = out +% 3;
                         set len = len -% 60;
                     };
@@ -749,7 +749,7 @@ private func compress_fragment[
                     set form     = ((distance >> 8) << 5) | ((len -% 4) << 2) | 1 | ((distance & 255) << 8);
                     set form_len = 2;
                 };
-                poke64[out, form as u64];
+                poke64[out, form as[truncate, u64]];
                 set out    = out +% form_len;
                 set ip     = stop;
                 set anchor = stop;
@@ -761,7 +761,7 @@ private func compress_fragment[
                     u16,
                 ] = ((ip -% 1) & 65535) as u16;
                 // the upper half of `next` falls out of the product by itself
-                expr slot            = raw_at[table_at +% (((next *% HIGH_HASH) >> (shift +% 32)) << 1) as i64];
+                expr slot            = raw_at[table_at +% (((next *% HIGH_HASH) >> (shift +% 32)) << 1) as[truncate, i64]];
                 set back             = deref[slot, u16] as i64;
                 set deref[slot, u16] = (ip & 65535) as u16;
                 // in a register already, which a load would have to wait for

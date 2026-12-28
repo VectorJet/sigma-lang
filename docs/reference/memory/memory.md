@@ -111,7 +111,31 @@ These events end a view:
 - The allocation is freed.
 
 Using a view after one of these is S018. The checker follows the view, not
-the address, so a copy of the pointer does not escape the rule.
+the address, so a copy of the pointer does not escape the rule. A loop is
+checked for what one turn leaves to the next.
+
+An operation that declares `self: inout ptr[T]` lends the instance it is called
+on. `r.next[]` therefore ends each view that an operation of `r` with
+`self: noescape ptr[T]` returned:
+
+```sigma
+expr kept = r.field[0];
+r.next[]?;
+io::print[kept];          // S018
+```
+
+A store that is passed by value lends a view by name: `op text[self: T]
+return[str from self]`, or `func f[d: T] return[str from d]`. A view that a
+`match` arm takes out of a result is a view of the same root.
+
+A store that is passed by value is passed by reference and is `noescape`. A
+function that receives one cannot lend it `inout` (S019); its parameter is to be
+declared `inout T`, which leaves the call as it is, or `inout ptr[T]`, for which
+the caller writes `addr[r]`.
+
+In `std`, the text of `text::builder`, `fmt::Buffer`, `document`, `kv::Db`, and
+`csv::record_reader` is lent in this way. A function that appends to a builder
+takes it as `b: inout text::builder`.
 
 ## Zero and uninitialized memory
 

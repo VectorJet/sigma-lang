@@ -104,6 +104,13 @@ export func vec_at[v: i64, i: i64] return[i64] {
     };
 }
 
+// the items as one array of addresses, an argv; good until the next push
+export func vec_words[v: i64] return[i64] {
+    @unsafe {
+        return bitcast[v, ptr[vec_header]].items;
+    };
+}
+
 export func vec_put[v: i64, i: i64, x: i64] {
     @unsafe {
         set deref[bitcast[bitcast[v, ptr[vec_header]].items +% i *% 8, ptr[i64]]] = x;
@@ -976,4 +983,12 @@ export func fhash_save[] {
         };
         set G_fh_dirty = 0;
     };
+}
+
+export func starts_with[s: i64, w_text: cstr] return[i64] {
+    expr n = cstr_len[w_text];
+    if[cstr_len[cstr_at[s]] < n] {
+        return 0;
+    };
+    return mem_eq[s, n, w_text, n];
 }

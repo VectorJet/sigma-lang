@@ -106,16 +106,16 @@ internal func settle[T][
                         set code = 2;
                     } elif[d == r3] {
                         set code = 3;
-                    } elif[((d -% r0 +% 3) as u64) < 7] {
+                    } elif[((d -% r0 +% 3) as[truncate, u64]) < 7] {
                         // -1 +1 -2 +2 -3 +3 of the last, then of the one before
                         set code = 3 +% (d -% r0) *% 2;
                         if[d < r0] { set code = 2 +% (r0 -% d) *% 2; };
-                    } elif[((d -% r1 +% 3) as u64) < 7] {
+                    } elif[((d -% r1 +% 3) as[truncate, u64]) < 7] {
                         set code = 9 +% (d -% r1) *% 2;
                         if[d < r1] { set code = 8 +% (r1 -% d) *% 2; };
                     } else {
                         expr v    = d +% 3;
-                        expr bits = 62 -% integers::clz[v as u64];
+                        expr bits = 62 -% integers::clz[v as[truncate, u64]];
                         expr high = (v >> bits) & 1;
                         set word  = (v -% ((2 +% high) << bits)) << 6;
                         set code  = 14 +% (bits << 1) +% high;
@@ -131,7 +131,7 @@ internal func settle[T][
             // the code of a run of literals: two a power of two from 6 on ...
             mut ic = run;
             if[run >= 6] {
-                expr b = 62 -% integers::clz[(run -% 2) as u64];
+                expr b = 62 -% integers::clz[(run -% 2) as[truncate, u64]];
                 set ic = (b << 1) +% ((run -% 2) >> b) +% 2;
                 if[run >= 130] {
                     set ic = 16;
@@ -147,7 +147,7 @@ internal func settle[T][
             // ... and of a match, from 10 on
             mut cc = len -% 2;
             if[len >= 10] {
-                expr b = 62 -% integers::clz[(len -% 6) as u64];
+                expr b = 62 -% integers::clz[(len -% 6) as[truncate, u64]];
                 set cc = (b << 1) +% ((len -% 6) >> b) +% 4;
                 if[len >= 134] {
                     set cc = 18;
@@ -198,7 +198,7 @@ internal func settle[T][
 // unsafe: all from `at` to `end` must be ours to write
 private @unsafe func poke_some[at: i64, v: u64, end: i64] {
     over[k = 0 until 8] {
-        if[at +% k < end] { set deref[raw_at[at +% k], u8] = ((v >> ((k * 8) as u64)) & 255) as u8; };
+        if[at +% k < end] { set deref[raw_at[at +% k], u8] = ((v >> ((k * 8) as[truncate, u64])) & 255) as u8; };
     };
 }
 
@@ -261,35 +261,35 @@ internal func put_commands[T][
                 set len     = deref[raw_at[at +% 4], u32] as i64;
             };
             expr cell  = deref[raw_at[commands_at +% (command << 2)], u32] as i64;
-            expr facts = deref[raw_at[facts_at +% (command << 3)], u64] as i64;
-            set acc    = acc | (((cell >> 8) as u64) << (held as u64));
+            expr facts = deref[raw_at[facts_at +% (command << 3)], u64] as[truncate, i64];
+            set acc    = acc | (((cell >> 8) as[truncate, u64]) << (held as[truncate, u64]));
             set held   = held +% (cell & 255);
             // the extra bits of both lengths, the literals' first
             expr more = (run -% (facts & 0xffff)) | ((len -% ((facts >> 16) & 0xffff)) << ((facts >> 32) & 255));
             if[held +% (facts >> 48) > 63] {
                 if[T == u8] { poke64[out, acc]; } else { poke_some[out, acc, dst_end]; };
                 set out  = out +% (held >> 3);
-                set acc  = acc >> ((held & ~7) as u64);
+                set acc  = acc >> ((held & ~7) as[truncate, u64]);
                 set held = held & 7;
             };
-            set acc  = acc | ((more as u64) << (held as u64));
+            set acc  = acc | ((more as[truncate, u64]) << (held as[truncate, u64]));
             set held = held +% (facts >> 48);
             if[T == u8] { poke64[out, acc]; } else { poke_some[out, acc, dst_end]; };
             set out  = out +% (held >> 3);
-            set acc  = acc >> ((held & ~7) as u64);
+            set acc  = acc >> ((held & ~7) as[truncate, u64]);
             set held = held & 7;
 
             expr far = q +% run;
             if[rows_at == 0] {
                 limit[q < far] {
                     expr c   = deref[raw_at[literals_at +% ((deref[raw_at[q], u8] as i64) << 2)], u32] as i64;
-                    set acc  = acc | (((c >> 8) as u64) << (held as u64));
+                    set acc  = acc | (((c >> 8) as[truncate, u64]) << (held as[truncate, u64]));
                     set held = held +% (c & 255);
                     set q    = q +% 1;
                     if[held > 48 || q == far] {
                         if[T == u8] { poke64[out, acc]; } else { poke_some[out, acc, dst_end]; };
                         set out  = out +% (held >> 3);
-                        set acc  = acc >> ((held & ~7) as u64);
+                        set acc  = acc >> ((held & ~7) as[truncate, u64]);
                         set held = held & 7;
                     };
                 };
@@ -304,13 +304,13 @@ internal func put_commands[T][
                     set c2    = c1;
                     set c1    = deref[raw_at[q], u8] as i64;
                     expr c    = deref[raw_at[literals_at +% ((row +% c1) << 2)], u32] as i64;
-                    set acc   = acc | (((c >> 8) as u64) << (held as u64));
+                    set acc   = acc | (((c >> 8) as[truncate, u64]) << (held as[truncate, u64]));
                     set held  = held +% (c & 255);
                     set q     = q +% 1;
                     if[held > 48 || q == far] {
                         if[T == u8] { poke64[out, acc]; } else { poke_some[out, acc, dst_end]; };
                         set out  = out +% (held >> 3);
-                        set acc  = acc >> ((held & ~7) as u64);
+                        set acc  = acc >> ((held & ~7) as[truncate, u64]);
                         set held = held & 7;
                     };
                 };
@@ -320,15 +320,15 @@ internal func put_commands[T][
             if[command >= 128] {
                 expr word = deref[raw_at[at +% 8], u32] as i64;
                 expr c    = deref[raw_at[codes_at +% ((word & 63) << 2)], u32] as i64;
-                set acc   = acc | (((c >> 8) as u64) << (held as u64));
+                set acc   = acc | (((c >> 8) as[truncate, u64]) << (held as[truncate, u64]));
                 set held  = held +% (c & 255);
                 if[(word & 63) >= 16] {
-                    set acc  = acc | (((word >> 6) as u64) << (held as u64));
+                    set acc  = acc | (((word >> 6) as[truncate, u64]) << (held as[truncate, u64]));
                     set held = held +% (((word & 63) -% 14) >> 1);
                 };
                 if[T == u8] { poke64[out, acc]; } else { poke_some[out, acc, dst_end]; };
                 set out  = out +% (held >> 3);
-                set acc  = acc >> ((held & ~7) as u64);
+                set acc  = acc >> ((held & ~7) as[truncate, u64]);
                 set held = held & 7;
             };
             set at   = at +% 12;

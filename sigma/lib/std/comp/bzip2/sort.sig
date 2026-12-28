@@ -157,11 +157,11 @@ private @unsafe func to_next[r: Ring, at: i64] return[i64] {
 // unsafe: as for by_text
 private @unsafe func deep_enough[r: Ring, first: i64, end: i64, depth: i64] return[bool] {
     if[depth < DEEP] { return false; };
-    expr far = to_next[r, (deref[raw_at[first], u64] & LOW) as i64];
+    expr far = to_next[r, (deref[raw_at[first], u64] & LOW) as[truncate, i64]];
     if[far > depth] { return false; };
     mut p = first +% 8;
     limit[p < end] {
-        if[to_next[r, (deref[raw_at[p], u64] & LOW) as i64] != far] { return false; };
+        if[to_next[r, (deref[raw_at[p], u64] & LOW) as[truncate, i64]] != far] { return false; };
         set p = p +% 8;
     };
     return true;
@@ -190,7 +190,7 @@ private @unsafe func by_text[r: Ring, from_at: i64, to_at: i64, width: i64] {
             expr key = e >> 32;
             mut stop = at +% 8;
             limit[stop < end && deref[raw_at[stop], u64] >> 32 == key] { set stop = stop +% 8; };
-            expr last = (((stop -% r.list) >> 3) -% 1) as u64;
+            expr last = (((stop -% r.list) >> 3) -% 1) as[truncate, u64];
             if[stop -% at == 8] {
                 set deref[raw_at[at], u64] = (last << 32) | (e & LOW);
             } elif[deep_enough[r, at, stop, depth]] {
@@ -204,7 +204,7 @@ private @unsafe func by_text[r: Ring, from_at: i64, to_at: i64, width: i64] {
                 mut p = at;
                 limit[p < stop] {
                     expr place = deref[raw_at[p], u64] & LOW;
-                    mut from_  = (place as i64) +% depth;
+                    mut from_  = (place as[truncate, i64]) +% depth;
                     if[from_ >= r.n] { set from_ = from_ % r.n; };
                     set deref[raw_at[p], u64] = (four_bytes[r.text, r.n, from_] << 32) | place;
                     set p                     = p +% 8;
@@ -239,14 +239,14 @@ private @unsafe func by_followers[r: Ring] {
     mut p = list;
     limit[p < stop] {
         expr e                    = deref[raw_at[p], u64];
-        expr i                    = deref[raw_at[rank +% (((e & LOW) >> 1 << 2) as i64)], u32] as u64;
+        expr i                    = deref[raw_at[rank +% (((e & LOW) >> 1 << 2) as[truncate, i64])], u32] as u64;
         set deref[raw_at[p], u64] = (e & ~LOW) | i;
         set p                     = p +% 8;
     };
     set p = list;
     limit[p < stop] {
-        expr e                                                    = deref[raw_at[p], u64];
-        set deref[raw_at[rank +% (((e & LOW) << 2) as i64)], u32] = (e >> 32) as u32;
+        expr e                                                               = deref[raw_at[p], u64];
+        set deref[raw_at[rank +% (((e & LOW) << 2) as[truncate, i64])], u32] = (e >> 32) as u32;
         if[(e >> 32) as i64 == (p -% list) >> 3 && (p == list || deref[raw_at[p -% 8], u64] >> 32 != e >> 32)] {
             // alone; the comparison above may see a mark, which no key equals
             set deref[raw_at[p], u64] = DONE | 1;
@@ -255,24 +255,24 @@ private @unsafe func by_followers[r: Ring] {
     };
 
     mut h: i64 = 1;
-    limit[h < m && deref[raw_at[list], u64] != (DONE | (m as u64))] {
+    limit[h < m && deref[raw_at[list], u64] != (DONE | (m as[truncate, u64]))] {
         mut at        = list;
         mut done: i64 = 0; // bytes before `at` that hold placed ones, in a row
         limit[at < stop] {
             expr e = deref[raw_at[at], u64];
             if[(e & DONE) != 0] {
-                expr run = ((e & ~DONE) << 3) as i64;
+                expr run = ((e & ~DONE) << 3) as[truncate, i64];
                 set done = done +% run;
                 set at   = at +% run;
                 continue;
             };
             if[done > 0] { set deref[raw_at[at -% done], u64] = DONE | ((done >> 3) as u64); };
             set done = 0;
-            expr end = list +% (((deref[raw_at[rank +% (((e & LOW) << 2) as i64)], u32] as i64) +% 1) << 3);
+            expr end = list +% (((deref[raw_at[rank +% (((e & LOW) << 2) as[truncate, i64])], u32] as i64) +% 1) << 3);
             set p    = at;
             limit[p < end] {
                 expr i    = deref[raw_at[p], u64] & LOW;
-                mut after = (i as i64) +% h;
+                mut after = (i as[truncate, i64]) +% h;
                 if[after >= m] { set after = after -% m; };
                 set deref[raw_at[p], u64] = ((deref[raw_at[rank +% (after << 2)], u32] as u64) << 32) | i;
                 set p                     = p +% 8;
@@ -284,11 +284,11 @@ private @unsafe func by_followers[r: Ring] {
                 expr was = at;
                 set at   = at +% 8;
                 limit[at < end && deref[raw_at[at], u64] >> 32 == key] { set at = at +% 8; };
-                expr last = (((at -% list) >> 3) -% 1) as u32;
+                expr last = (((at -% list) >> 3) -% 1) as[truncate, u32];
                 set p     = was;
                 limit[p < at] {
-                    set deref[raw_at[rank +% (((deref[raw_at[p], u64] & LOW) << 2) as i64)], u32] = last;
-                    set p                                                                         = p +% 8;
+                    set deref[raw_at[rank +% (((deref[raw_at[p], u64] & LOW) << 2) as[truncate, i64])], u32] = last;
+                    set p                                                                                    = p +% 8;
                 };
                 if[at -% was == 8] { set deref[raw_at[was], u64] = DONE | 1; };
             };
@@ -302,13 +302,13 @@ private @unsafe func by_followers[r: Ring] {
     limit[at < stop] {
         expr e = deref[raw_at[at], u64];
         if[(e & DONE) != 0] {
-            set at = at +% (((e & ~DONE) << 3) as i64);
+            set at = at +% (((e & ~DONE) << 3) as[truncate, i64]);
         } else {
-            expr end = list +% (((deref[raw_at[rank +% (((e & LOW) << 2) as i64)], u32] as i64) +% 1) << 3);
+            expr end = list +% (((deref[raw_at[rank +% (((e & LOW) << 2) as[truncate, i64])], u32] as i64) +% 1) << 3);
             limit[at < end] {
-                expr i                                            = deref[raw_at[at], u64] & LOW;
-                set deref[raw_at[rank +% ((i << 2) as i64)], u32] = ((at -% list) >> 3) as u32;
-                set at                                            = at +% 8;
+                expr i                                                       = deref[raw_at[at], u64] & LOW;
+                set deref[raw_at[rank +% ((i << 2) as[truncate, i64])], u32] = ((at -% list) >> 3) as[truncate, u32];
+                set at                                                       = at +% 8;
             };
         };
     };
@@ -429,7 +429,7 @@ internal func sort_rotations[data: slice[u8], room: mut slice[u32], pairs: mut s
             set deref[
                 raw_at[list +% ((place as i64) << 3)],
                 u64,
-            ] = (four_bytes[text, n, (at +% width) % n] << 32) | (at as u64);
+            ] = (four_bytes[text, n, (at +% width) % n] << 32) | (at as[truncate, u64]);
             set k = k +% 1;
         };
         mut ring = Ring[
@@ -504,7 +504,7 @@ internal func sort_rotations[data: slice[u8], room: mut slice[u32], pairs: mut s
                 expr d   = deref[raw_at[text +% before], u8] as i64;
                 mut kind = FALLS;
                 if[d < c] { set kind = RISES; };
-                set deref[raw_at[place], u32] = (at as u32) | ((d as u32) << LAST_SHIFT) | kind;
+                set deref[raw_at[place], u32] = (at as[truncate, u32]) | ((d as[truncate, u32]) << LAST_SHIFT) | kind;
             };
             set p = p +% 4;
         };
@@ -528,7 +528,7 @@ internal func sort_rotations[data: slice[u8], room: mut slice[u32], pairs: mut s
                 expr d        = deref[raw_at[text +% before], u8] as i64;
                 mut kind: u32 = 0;
                 if[d <= c] { set kind = RISES; };
-                set deref[raw_at[place], u32] = (at as u32) | ((d as u32) << LAST_SHIFT) | kind;
+                set deref[raw_at[place], u32] = (at as[truncate, u32]) | ((d as[truncate, u32]) << LAST_SHIFT) | kind;
             };
             set p = p -% 4;
         };

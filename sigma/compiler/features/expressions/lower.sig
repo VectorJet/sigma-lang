@@ -128,6 +128,8 @@ use[
     range_is,
     from rt
 ];
+use[bi_exp, bi_round from bigfloat];
+use[bi_from, bi_hex, bi_parse from bigint];
 use[vec_at, vec_len, vec_new, vec_push from util];
 use[
     node_a,
@@ -246,6 +248,7 @@ use[
     unary_operator,
     from sigma::compiler::features::expressions::ast
 ];
+use[cast_fits, check_sign_change, check_wide_range, int_view_bits from sigma::compiler::features::expressions::casts];
 use[gen_handle from sigma::compiler::features::effects::lower];
 
 export func ielem[t: i64, a: i64, idx: i64] return[i64] {
@@ -446,18 +449,31 @@ export func gen_cstr_to_str[h: i64] return[i64] {
     return s;
 }
 
+// the integer literal n, or its negation, of type t: sigil reads it exactly at
+// any width, though not in octal
+func gen_exact_literal[n: i64, t: i64, negative: bool] return[i64] {
+    expr b     = buf_new[64];
+    expr p     = ast_int_text[n];
+    expr len   = int_text_len[n];
+    mut k: i64 = 0;
+    if[negative] { buf_byte[b, '-' as i64]; };
+    if[len > 2 && (byte_at[p, 1] | 32) == 'o' as i64] {
+        buf_cstr[b, cstr_at[bi_hex[bi_parse[p, len]]]];
+        set k = len;
+    };
+    limit[k < len][k +%= 1] {
+        if[byte_at[p, k] != '_' as i64] {
+            buf_byte[b, byte_at[p, k]];
+        };
+    };
+    return imm_text[t, cstr_at[buf_data[b]], buf_len[b]];
+}
+
 // a literal (or a fold of literals) of type t
 export func gen_literal[n: i64, t: i64] return[i64] {
-    if[node_kind[n] == N_INT && lit_is_wide[node_a[n], node_b[n]] == 1] {
-        // wider than 64 bits: sigil reads the literal exactly
-        expr b     = buf_new[64];
-        mut k: i64 = 0;
-        limit[k < int_text_len[n]][k +%= 1] {
-            if[byte_at[ast_int_text[n], k] != '_' as i64] {
-                buf_byte[b, byte_at[ast_int_text[n], k]];
-            };
-        };
-        return imm_text[t, cstr_at[buf_data[b]], buf_len[b]];
+    if[node_kind[n] == N_INT && (lit_is_wide[node_a[n], node_b[n]] == 1 || (ty_bits[t] > 64 && lit_int_value[node_a[n], node_b[n]] < 0))] {
+        // more than an i64 holds
+        return gen_exact_literal[n, t, false];
     };
     if[eval_const[n] == 1] {
         return imm[t, sema_const_value[]];
@@ -471,10 +487,20 @@ export func gen_expr[n: i64] return[i64] {
     expr t = node_ty[n];
     if[k == N_INT || k == N_CHAR || k == N_BYTE || k == N_BOOL] {
         if[ty_is_float[t] == 1] {
-            // an integer literal in a float slot: n.0
+            // an integer literal in a float slot: n.0, or as 0x...p+k when a
+            // float may not hold every digit
             expr fb = buf_new[32];
-            buf_int[fb, lit_int_value[node_a[n], node_b[n]]];
-            buf_cstr[fb, ".0"];
+            expr v  = lit_int_value[node_a[n], node_b[n]];
+            if[lit_is_wide[node_a[n], node_b[n]] == 1 || v < 0 || v >= 9007199254740992] {
+                expr top = bi_round[bi_parse[node_a[n], node_b[n]]];
+                expr by_ = bi_exp[];
+                buf_cstr[fb, cstr_at[bi_hex[bi_from[top]]]];
+                buf_cstr[fb, "p+"];
+                buf_int[fb, by_];
+            } else {
+                buf_int[fb, v];
+                buf_cstr[fb, ".0"];
+            };
             return imm_text[t, cstr_at[buf_data[fb]], buf_len[fb]];
         };
         return gen_literal[n, t];
@@ -540,6 +566,10 @@ export func gen_expr[n: i64] return[i64] {
         // one that overflows is computed, and traps (R010)
         if[is_literal_tree[n] == 1 && ty_is_int[t] == 1 && ty_bits[t] <= 64 && eval_const_exact[n, ty_signed[t], ty_bits[t]] == 1] {
             return imm[t, sema_const_value[]];
+        };
+        if[unary_operator[n] == T_MINUS && node_kind[unary_operand[n]] == N_INT && ty_is_int[t] == 1 && ty_bits[t] > 64 && ty_signed[t] == 1] {
+            // as one value: the least one has no positive counterpart
+            return gen_exact_literal[unary_operand[n], t, true];
         };
         return gen_unary[n];
     };
@@ -1445,7 +1475,11 @@ export func gen_as[n: i64] return[i64] {
             if[sk == TY_CHAR || sk == TY_BOOL] {
                 set ss = 0;
             };
-            expr ds = ty_signed[target];
+            expr ds      = ty_signed[target];
+            expr checked = trunc_ok == 0 && cast_fits[src_n, target] == 0;
+            if[checked && ss != ds && (db == sb || (db > sb && ss == 1))] {
+                check_sign_change[st, v, target];
+            };
             if[db >= sb && (ss == ds || db > sb || ss == 0)] {
                 if[db == sb && sk == dk] {
                     return iconv["bitcast", st, v, target];
@@ -1458,12 +1492,16 @@ export func gen_as[n: i64] return[i64] {
                 };
                 return iconv["zext", st, v, target];
             };
-            if[trunc_ok == 0 && sb <= 64 && db < 64] {
+            if[checked && sb <= 64 && db < sb] {
                 // range check in the source's terms (R013)
                 mut lo: i64 = 0;
                 mut hi: i64 = 0;
                 if[ds == 1] {
-                    set lo = 0 -% (1 << (db -% 1));
+                    // an unsigned source is compared unsigned, where a
+                    // negative bound would be above every value that fits
+                    if[ss == 1] {
+                        set lo = 0 -% (1 << (db -% 1));
+                    };
                     set hi = (1 << (db -% 1)) -% 1;
                 } else {
                     set hi = (1 << db) -% 1;
@@ -1490,6 +1528,9 @@ export func gen_as[n: i64] return[i64] {
             if[db == sb] {
                 return iconv["bitcast", st, v, target];
             };
+            if[checked && sb > 64] {
+                check_wide_range[st, v, target];
+            };
             return iconv["trunc", st, v, target];
         };
         if[ty_is_int[st] == 1 && ty_is_float[target] == 1] {
@@ -1515,19 +1556,6 @@ export func gen_as[n: i64] return[i64] {
             return iconv["bitcast", st, v, target];
         };
         return v;
-    };
-}
-
-export func int_view_bits[t: i64] return[i64] {
-    @unsafe {
-        expr k = deref[bitcast[t, rawptr], i64];
-        if[k == TY_CHAR] {
-            return 32;
-        };
-        if[k == TY_BOOL] {
-            return 1;
-        };
-        return ty_bits[t];
     };
 }
 

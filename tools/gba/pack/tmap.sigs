@@ -235,7 +235,7 @@ func an_index[t: TileMap, gid: i64] return[i64] {
     return 0 - 1;
 }
 
-export func analyse[c: ctx::Ctx, t: TileMap] return[i64!_] {
+export func analyse[c: inout ctx::Ctx, t: inout TileMap] return[i64!_] {
     expr d      = c.d;
     expr spec   = t.r.spec;
     expr path   = ctx::path_of[c, t.r, "source"]?;
@@ -1208,7 +1208,7 @@ func ev_count[v: vector::vector[i64], per: i64] return[i64] {
     return v.count[] / per;
 }
 
-export func sigma[c: ctx::Ctx, t: TileMap, L: text::builder] return[i64!_] {
+export func sigma[c: ctx::Ctx, t: TileMap, L: inout text::builder] return[i64!_] {
     expr N        = t.r.big;
     expr n        = t.r.name;
     expr m        = t.m;
@@ -1532,7 +1532,7 @@ func ev_list[t: TileMap, i: i64] return[vector::vector[i64]] {
     return t.ev_script;
 }
 
-export func info[c: ctx::Ctx, t: TileMap, d: document::document, o: i64] return[i64!_] {
+export func info[c: ctx::Ctx, t: TileMap, d: inout document::document, o: i64] return[i64!_] {
     json::put_int[d, o, "width_metatiles", t.wmt]?;
     json::put_int[d, o, "height_metatiles", t.hmt]?;
     expr la = json::put_arr[d, o, "layers"]?;

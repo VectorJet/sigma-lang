@@ -79,12 +79,12 @@ internal func crc_slice8[crc0: u32, data: slice[u8], t: slice[u32]] return[u32] 
 
 // unsafe: t_at must be the address of more than row + k cells
 private isolated @unsafe func cell32[t_at: i64, row: i64, k: u64] return[u32] {
-    return deref[raw_at[t_at +% (row << 2) +% ((k << 2) as i64)], u32];
+    return deref[raw_at[t_at +% (row << 2) +% ((k << 2) as[truncate, i64])], u32];
 }
 
 // unsafe: as cell32
 private isolated @unsafe func cell64[t_at: i64, row: i64, k: u64] return[u64] {
-    return deref[raw_at[t_at +% (row << 3) +% ((k << 3) as i64)], u64];
+    return deref[raw_at[t_at +% (row << 3) +% ((k << 3) as[truncate, i64])], u64];
 }
 
 // Streaming CRC-32 (IEEE): feed chunks, starting from crc32_start[].
@@ -157,11 +157,26 @@ func crc64[data: slice[u8]] return[u64] {
 }
 
 func adler32[data: slice[u8]] return[u32] {
-    mut a: u32 = 1;
-    mut b: u32 = 0;
-    over[i = 0 until data.len] {
-        set a = (a +% (data[i] as u32)) % 65521;
-        set b = (b +% a) % 65521;
+    return adler32_update[1, data];
+}
+
+// The state after data as well; it starts at 1 and is the checksum so far.
+func adler32_update[state: u32, data: slice[u8]] return[u32] {
+    mut a  = state & 65535;
+    mut b  = state >> 16;
+    expr n = data.len as i64;
+    mut at = 0;
+    limit[at < n] {
+        // as many bytes as b can take in 32 bits before it is reduced
+        mut stop = at + 5552;
+        if[stop > n] { set stop = n; };
+        over[i = at until stop] {
+            set a = a +% (data[i] as u32);
+            set b = b +% a;
+        };
+        set a  = a % 65521;
+        set b  = b % 65521;
+        set at = stop;
     };
     return (b << 16) | a;
 }

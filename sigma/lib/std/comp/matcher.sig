@@ -149,7 +149,7 @@ store Matcher {
             limit[at < last] {
                 if[at == skip_at] { set at = last -% 32; };
                 expr word  = peek64[src_at +% at];
-                expr hash  = (((word << drop) *% HASH) >> shift) as i64;
+                expr hash  = (((word << drop) *% HASH) >> shift) as[truncate, i64];
                 expr first = (hash >> TAG_BITS) << row_log;
                 expr tags  = tags_at +% (first << wide);
                 mut place  = ((deref[raw_at[tags], u8] as i64) -% 1) & places;
@@ -279,7 +279,7 @@ private @unsafe func enter[T][m: Matcher, ring: i64, q: i64] {
     expr more     = if_less[last, hash_end -% AHEAD];
     limit[next < last] {
         expr slot = raw_at[ring +% ((next & (AHEAD - 1)) << 3)];
-        expr hash = deref[slot, u64] as i64;
+        expr hash = deref[slot, u64] as[truncate, i64];
         if[next < more] {
             expr later           = (peek64[later_at +% next] *% factor) >> shift;
             set deref[slot, u64] = later;
@@ -337,7 +337,7 @@ private @unsafe func search_row[T][m: Matcher, ring: i64, q: i64, stop: i64, lea
     expr places   = (1 << row_bits[T][]) -% 1;
     expr here     = src_at +% q;
     mut longest   = least;
-    expr hash     = deref[raw_at[ring +% ((q & (AHEAD - 1)) << 3)], u64] as i64;
+    expr hash     = deref[raw_at[ring +% ((q & (AHEAD - 1)) << 3)], u64] as[truncate, i64];
     expr first    = (hash >> TAG_BITS) << row_bits[T][];
     mut tags      = tags_at +% first;
     if[T != u8] { set tags = tags +% first; };
@@ -361,11 +361,11 @@ private @unsafe func search_row[T][m: Matcher, ring: i64, q: i64, stop: i64, lea
         } else {
             set both = masks_of_16[tags, hash & 255, sixth];
         };
-        set going = (both >> ((places +% 1) as u64)) & all;
+        set going = (both >> ((places +% 1) as[truncate, u64])) & all;
     };
     // Turned round so that the latest comes first. Place 0 is no place.
     expr latest = (deref[raw_at[tags], u8] as i64) & places;
-    expr width  = (places +% 1) as u64;
+    expr width  = (places +% 1) as[truncate, u64];
     mut hits    = both & all & ~(1 as u64);
     set hits    = ((hits | (hits << width)) >> (latest as u64)) & all;
     if[T != u8] {
@@ -393,7 +393,7 @@ private @unsafe func search_row[T][m: Matcher, ring: i64, q: i64, stop: i64, lea
     if[hits == 0] { return 0; };
     expr nice = m.nice;
     // farther back than this is too far, before src, or an empty place
-    expr oldest   = if_less[m.max_distance, q] as u64;
+    expr oldest   = if_less[m.max_distance, q] as[truncate, u64];
     mut best: i64 = 0;
     mut gain      = enough;
     mut tries     = m.depth;
@@ -401,8 +401,8 @@ private @unsafe func search_row[T][m: Matcher, ring: i64, q: i64, stop: i64, lea
     // nearest, so this many bytes are not enough for any.
     mut nearest = q +% 1 -% (deref[raw_at[row_at +% (((latest +% integers::ctz[hits]) & places) << 2)], u32] as i64);
     if[nearest == 0] { set nearest = q +% 1 -% lost; };
-    if[((nearest -% 1) as u64) >= oldest] { return 0; };
-    expr short = (gain +% 63 -% integers::clz[nearest as u64]) >> 2;
+    if[((nearest -% 1) as[truncate, u64]) >= oldest] { return 0; };
+    expr short = (gain +% 63 -% integers::clz[nearest as[truncate, u64]]) >> 2;
     if[short > longest] {
         if[q +% short >= stop] { return 0; };
         set longest = short;
@@ -414,10 +414,10 @@ private @unsafe func search_row[T][m: Matcher, ring: i64, q: i64, stop: i64, lea
         expr place = (latest +% integers::ctz[hits]) & places;
         set hits   = hits & (hits -% 1);
         mut d      = q +% 1 -% (deref[raw_at[row_at +% (place << 2)], u32] as i64);
-        if[((d -% 1) as u64) >= oldest] {
+        if[((d -% 1) as[truncate, u64]) >= oldest] {
             if[d != 0] { break; };
             set d = q +% 1 -% lost;
-            if[((d -% 1) as u64) >= oldest] { break; };
+            if[((d -% 1) as[truncate, u64]) >= oldest] { break; };
         };
         if[peek32[here -% d +% longest -% 3] == tail] {
             mut n = q;
@@ -437,7 +437,7 @@ private @unsafe func search_row[T][m: Matcher, ring: i64, q: i64, stop: i64, lea
             if[n > longest] {
                 set longest = n;
                 if[n >= 5] { set hits = hits & going; };
-                expr worth = n *% 4 -% (63 -% integers::clz[d as u64]);
+                expr worth = n *% 4 -% (63 -% integers::clz[d as[truncate, u64]]);
                 // a four-byte match far away costs more than it saves
                 if[worth > gain && worth > 0 && (n > 4 || d < 65536)] {
                     set best = n | (d << 32);
@@ -483,7 +483,7 @@ private @unsafe func pass_over[T][m: Matcher, ring: i64, first_at: i64, anchor: 
         if[(a | b | c) < 0] { break; };
         if[peek32[here +% 1 -% r0] == peek32[here +% 1]] { break; };
         expr slot  = raw_at[ring +% ((q & (AHEAD - 1)) << 3)];
-        expr hash  = deref[slot, u64] as i64;
+        expr hash  = deref[slot, u64] as[truncate, i64];
         expr first = (hash >> TAG_BITS) << row_bits[T][];
         mut tags   = tags_at +% first;
         if[T != u8] { set tags = tags +% first; };
@@ -641,7 +641,7 @@ private func parse_rows[T][m: Matcher, start: i64, end: i64] return[i64] {
                 if[found != 0] {
                     set len      = found & 0xffffffff;
                     set distance = found >> 32;
-                    set gain     = len *% 4 -% (63 -% integers::clz[distance as u64]);
+                    set gain     = len *% 4 -% (63 -% integers::clz[distance as[truncate, u64]]);
                 };
             };
 

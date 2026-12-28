@@ -749,7 +749,7 @@ noalias func fdopen[fd: i64, m: str] return[ptr[stream]!error::IOError] {
     return new_stream[fd, mode_stream_flags[m] | F_FD, fd_read, fd_write, fd_seek, fd_close];
 }
 
-noalias func fopen[path: str, m: str] return[ptr[stream]!error::IOError] {
+noalias func fopen[path: str, m: str] return[ptr[stream]!error::IOError from m] {
     @unsafe {
         if[!valid_mode[m]] {
             return Err[error::IOError.InvalidInput];

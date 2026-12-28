@@ -74,7 +74,7 @@ func new_list[] return[vector[str]] {
     return vector_new[str][heap::default_allocator[]];
 }
 
-func add[b: text::builder, s: str] {
+func add[b: inout text::builder, s: str] {
     match b.append[s] {
         Ok[n] => {},
         Err[e] => { panic["doc: out of memory"]; },
@@ -277,7 +277,7 @@ func anchor_of[name: str] return[str] {
 
 // a comment's text: runs of lines indented two or more spaces are an example
 // (a code block); the rest is Markdown as written
-func comment_md[b: text::builder, t: str] {
+func comment_md[b: inout text::builder, t: str] {
     mut in_code = false;
     mut blanks  = 0; // blank lines held back inside an example
     mut at: i64 = 0;
@@ -456,7 +456,7 @@ func page[root: str, f: str, i0: i64, end: i64] {
 }
 
 // one declaration: its heading, signature, comment, English and links
-func item_md[b: text::builder, toc: text::builder, it: Item, fpath: str, up: str] {
+func item_md[b: inout text::builder, toc: inout text::builder, it: Item, fpath: str, up: str] {
     expr an = anchor_of[it.name];
     add[toc, cat[["- [`", it.name, "`](#", an, ") ", it.kind, "\n"]]];
     add[b, cat[["<a id=\"", an, "\"></a>\n### `", it.name, "`\n\n"]]];
@@ -633,7 +633,7 @@ func index_page[] {
 
 const CSS: str = "body{font:16px/1.55 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#1d1f21;background:#fff}code,pre{font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}pre{background:#f4f5f7;padding:.75rem 1rem;overflow:auto;border-radius:6px}:not(pre)>code{background:#f4f5f7;padding:.1rem .3rem;border-radius:4px}h1,h2,h3{line-height:1.25}h3{margin-top:2.2rem;border-top:1px solid #e3e5e8;padding-top:1rem}table{border-collapse:collapse}td,th{border:1px solid #e3e5e8;padding:.35rem .6rem;text-align:left;vertical-align:top}a{color:#0b5fa5}nav{font-size:14px;margin-bottom:1.5rem}@media(prefers-color-scheme:dark){body{background:#15171a;color:#dfe2e6}pre,:not(pre)>code{background:#22262b}td,th,h3{border-color:#30353b}a{color:#6cb6ff}}";
 
-func esc[b: text::builder, s: str] {
+func esc[b: inout text::builder, s: str] {
     over[i = 0 until s.len as i64] {
         expr c = s[i];
         if[c == 60 as u8] {
@@ -651,7 +651,7 @@ func esc[b: text::builder, s: str] {
 }
 
 // a link target: a .md page becomes the .html one
-func href[b: text::builder, u: str] {
+func href[b: inout text::builder, u: str] {
     expr h = strings::find_byte[u, 35];
     mut p  = u;
     mut fr = "";
@@ -669,7 +669,7 @@ func href[b: text::builder, u: str] {
 }
 
 // inline Markdown: `code`, **strong**, *em*, [text](url), and raw <a id>
-func inline[b: text::builder, s: str] {
+func inline[b: inout text::builder, s: str] {
     mut i: i64 = 0;
     expr n     = s.len as i64;
     limit[i < n] {
@@ -737,7 +737,7 @@ func inline[b: text::builder, s: str] {
 }
 
 // a table row's cells
-func row_html[b: text::builder, line: str, tag: str] {
+func row_html[b: inout text::builder, line: str, tag: str] {
     expr t = strings::trim[line];
     add[b, "<tr>"];
     mut s: i64 = 1;
@@ -754,7 +754,7 @@ func row_html[b: text::builder, line: str, tag: str] {
 
 // the Markdown these pages are written in, as HTML: headings, paragraphs,
 // fenced code, tables, lists and the inline forms
-func md_html[b: text::builder, md: str] {
+func md_html[b: inout text::builder, md: str] {
     mut at: i64   = 0;
     expr n        = md.len as i64;
     mut para      = new_text[];

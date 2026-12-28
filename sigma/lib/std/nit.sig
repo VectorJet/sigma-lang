@@ -209,7 +209,7 @@ func known[table: vector[str], name: str] return[bool] {
     return false;
 }
 
-func pad[b: text::builder, s: str, w: i64] {
+func pad[b: inout text::builder, s: str, w: i64] {
     mut k = s.len as i64;
     mut t = s;
     match b.append[t] {
@@ -991,7 +991,7 @@ store Parsed {
     text: str;
 }
 
-func parse_file[d: doc::document, p: str] return[Parsed] {
+func parse_file[d: inout doc::document, p: str] return[Parsed] {
     mut text = "";
     match file::load[p] {
         Ok[x] => { set text = cat[[x[..]]]; },

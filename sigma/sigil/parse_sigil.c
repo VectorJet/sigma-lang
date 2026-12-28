@@ -3680,6 +3680,7 @@ ps_chk_range(Parser *ps, Ref *ptr_out)
 {
 	SigilType *vty = parse_sigil_type(ps);
 	Ref v, lo, hi, under, over, cond;
+	int64_t c;
 	int sgn;
 
 	if (vty->qbe_cls != Kw && vty->qbe_cls != Kl)
@@ -3704,8 +3705,15 @@ ps_chk_range(Parser *ps, Ref *ptr_out)
 	under = new_anon_temp(ps, "chk", Kw);
 	over = new_anon_temp(ps, "chk", Kw);
 	if (vty->qbe_cls == Kl) {
-		emit_instruction(ps, sgn ? Ocsltl : Ocultl, Kw, under, v, lo);
-		emit_instruction(ps, sgn ? Ocsgtl : Ocugtl, Kw, over, v, hi);
+		/* no value of the type is past its own first or last */
+		if (is_int_const(ps, lo, &c) && c == (sgn ? INT64_MIN : 0))
+			emit_instruction(ps, Ocopy, Kw, under, make_int_con(ps, 0), R);
+		else
+			emit_instruction(ps, sgn ? Ocsltl : Ocultl, Kw, under, v, lo);
+		if (is_int_const(ps, hi, &c) && c == (sgn ? INT64_MAX : -1))
+			emit_instruction(ps, Ocopy, Kw, over, make_int_con(ps, 0), R);
+		else
+			emit_instruction(ps, sgn ? Ocsgtl : Ocugtl, Kw, over, v, hi);
 	} else {
 		/* a w-class value only holds [vmin, vmax] of its own type,
 		 * but the bounds are i64: comparing against a bound that

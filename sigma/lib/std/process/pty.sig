@@ -79,7 +79,7 @@ store Pty {
 
     // wait up to ms (-1: forever) for output and append it to out: the
     // byte count, 0 on a timeout, -1 when the slave side is gone
-    op pump[self: Pty, out: text::builder, ms: i64] return[i64] {
+    op pump[self: Pty, out: inout text::builder, ms: i64] return[i64] {
         @unsafe {
             mut pfd: array[i32, 2];
             set pfd[0] = self.fd as i32;

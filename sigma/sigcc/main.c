@@ -225,7 +225,7 @@ static void parse_args(int argc, char **argv) {
       usage(0);
     if (!strcmp(argv[i], "--version")) {
       /* the toolchain's version: sigc, sigil, sigld and sigcc print the same one */
-      printf("sigcc 0.1 (Sigma C frontend; amd64 arm64 rv64)\n");
+      printf("sigcc 0.2 (Sigma C frontend; amd64 arm64 rv64)\n");
       exit(0);
     }
 

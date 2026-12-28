@@ -800,21 +800,24 @@ func compile_argv[ti: i64] return[vector[str]] {
     } else {
         av.push[tf[ti, 6]];
     };
-    mut fl: str   = "-O0";
-    mut dbg: bool = true;
-    if[md == "release"] {
-        set fl  = "-O2";
-        set dbg = false;
-    } elif[md == "size"] {
-        // sigil has no size level yet; -O1 is its smallest output
-        set fl  = "-O1";
-        set dbg = false;
-    } elif[md == "profile"] {
-        set fl = "-O2";
+    // the mode's level and debug info: SIGMA.toml's [profile.MODE], else the
+    // mode's own (sigc knows both; an error in the file is reported by the compile)
+    expr opts = answer["profile", md];
+    expr dbg  = strings::ends_with[opts, " -g"];
+    mut fl    = opts;
+    if[dbg] {
+        set fl = opts[0 until opts.len - 3] as str;
     };
-    av.push[fl];
+    if[fl != ""] {
+        av.push[fl];
+    };
     if[dbg] {
         av.push["-g"];
+    };
+    if[pkg == ""] {
+        // the compile reports a bad value in the profile's table
+        av.push["--profile"];
+        av.push[md];
     };
     av.push["--build-target"];
     if[G_cjobs > 0] {

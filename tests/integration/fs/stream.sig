@@ -26,7 +26,7 @@ func check[c: bool, msg: str] {
     };
 }
 
-@unsafe func open_or_die[path: str, m: str] return[ptr[stream::stream]] {
+@unsafe func open_or_die[path: str, m: str] return[ptr[stream::stream] from m] {
     match stream::fopen[path, m] {
         Ok[s] => { return s; },
         Err[e] => { io::print["fopen ", path, " ", m, ": ", error::describe[e], "\n"]; panic["fopen failed"]; },

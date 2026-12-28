@@ -218,7 +218,7 @@ func context_byte[x: i64] return[i64] {
 func hash_next[d: dfa] return[i64] {
     mut h: u64 = 14695981039346656037;
     over[i = 0 until d.next.count[]] {
-        set h = (h ^^ (d.next.get[i] as u64)) *% 1099511628211;
+        set h = (h ^^ (d.next.get[i] as[truncate, u64])) *% 1099511628211;
     };
     return ((h ^^ (h >> 29)) & 4611686018427387903) as i64;
 }
@@ -256,7 +256,7 @@ func grow_index[d: dfa] {
         // the hash of a listed state: read it back through d.next's form
         mut h: u64 = 14695981039346656037;
         over[k = d.offs.get[st] until d.offs.get[st + 1]] {
-            set h = (h ^^ (d.lists.get[k] as u64)) *% 1099511628211;
+            set h = (h ^^ (d.lists.get[k] as[truncate, u64])) *% 1099511628211;
         };
         mut i = ((h ^^ (h >> 29)) & 4611686018427387903) as i64 & mask;
         limit[d.index.get[i] != 0] {

@@ -325,7 +325,7 @@ store Client {
         target_url: str,
         wbuf: mut slice[u8],
         rbuf: mut slice[u8],
-    ] return[codec::Response!codec::HttpError] {
+    ] return[codec::Response!codec::HttpError from rbuf] {
         return self.do[codec::request_new["GET"], target_url, wbuf, rbuf];
     }
 
@@ -334,7 +334,7 @@ store Client {
         target_url: str,
         wbuf: mut slice[u8],
         rbuf: mut slice[u8],
-    ] return[codec::Response!codec::HttpError] {
+    ] return[codec::Response!codec::HttpError from rbuf] {
         return self.do[codec::request_new["HEAD"], target_url, wbuf, rbuf];
     }
 
@@ -345,7 +345,7 @@ store Client {
         body: str,
         wbuf: mut slice[u8],
         rbuf: mut slice[u8],
-    ] return[codec::Response!codec::HttpError] {
+    ] return[codec::Response!codec::HttpError from rbuf] {
         mut req      = codec::request_new["POST"];
         set req.body = body;
         req.headers.replace["Content-Type", content_type];
@@ -360,7 +360,7 @@ store Client {
         target_url: str,
         wbuf: mut slice[u8],
         rbuf: mut slice[u8],
-    ] return[codec::Response!codec::HttpError] {
+    ] return[codec::Response!codec::HttpError from rbuf] {
         mut deadline: i64 = 0;
         if[self.timeout_ms > 0] {
             set deadline = clock::clock[] + self.timeout_ms;
@@ -453,7 +453,7 @@ store Client {
         rbuf: mut slice[u8],
         callback_context: i64,
         callback: func[i64, slice[u8]] return[bool],
-    ] return[codec::Response!codec::HttpError] {
+    ] return[codec::Response!codec::HttpError from rbuf] {
         return do_stream[self, request, target_url, wbuf, rbuf, callback_context, callback];
     }
 
@@ -467,7 +467,7 @@ store Client {
         callback_context: i64,
         callback: func[i64, slice[u8]] return[bool],
         wait: func[i64, i64] return[bool],
-    ] return[codec::Response!codec::HttpError] {
+    ] return[codec::Response!codec::HttpError from rbuf] {
         return do_stream_wait[self, request, target_url, wbuf, rbuf, callback_context, callback, wait];
     }
 }
@@ -480,7 +480,7 @@ func do_stream[
     rbuf: mut slice[u8],
     callback_context: i64,
     callback: func[i64, slice[u8]] return[bool],
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     return stream_core[client, request, target_url, wbuf, rbuf, callback_context, callback, false, no_wait];
 }
 
@@ -508,7 +508,7 @@ func do_stream_wait[
     callback_context: i64,
     callback: func[i64, slice[u8]] return[bool],
     wait: func[i64, i64] return[bool],
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     return stream_core[client, request, target_url, wbuf, rbuf, callback_context, callback, true, wait];
 }
 
@@ -820,7 +820,7 @@ private func stream_tls[
     wbuf: mut slice[u8],
     rbuf: mut slice[u8],
     call: StreamCall,
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     mut secure: tls::TlsStream;
     if[call.use_wait] {
         set secure = hooked_connect_tls[rt, hostname, port, call.deadline_ns, client.tls_roots]?;
@@ -869,7 +869,7 @@ private func stream_tcp[
     wbuf: mut slice[u8],
     rbuf: mut slice[u8],
     call: StreamCall,
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     mut stream: tcp::TcpStream;
     if[call.use_wait] {
         match dial::dial_tcp_deadline_on[rt, "tcp", hostport, call.deadline_ns] {
@@ -922,7 +922,7 @@ private func stream_core[
     callback: func[i64, slice[u8]] return[bool],
     use_wait: bool,
     wait: func[i64, i64] return[bool],
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     mut deadline: i64 = 0;
     if[client.timeout_ms > 0] {
         set deadline = clock::clock[] + client.timeout_ms;
@@ -1024,7 +1024,7 @@ private func send_once[
     deadline: i64,
     wbuf: mut slice[u8],
     rbuf: mut slice[u8],
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     expr use_tls = strings::equal_fold[u.scheme, "https"];
     if[!use_tls && !strings::equal_fold[u.scheme, "http"]] {
         return Err[codec::HttpError.InvalidUrl];
@@ -1192,11 +1192,15 @@ private func connect[hostport: str, timeout_ms: i64] return[own tcp::TcpStream!c
 }
 
 // Go's http.Get / Head / Post / DefaultClient.Do
-func get[target_url: str, wbuf: mut slice[u8], rbuf: mut slice[u8]] return[codec::Response!codec::HttpError] {
+func get[target_url: str, wbuf: mut slice[u8], rbuf: mut slice[u8]] return[codec::Response!codec::HttpError from rbuf] {
     return client_new[].get[target_url, wbuf, rbuf];
 }
 
-func head[target_url: str, wbuf: mut slice[u8], rbuf: mut slice[u8]] return[codec::Response!codec::HttpError] {
+func head[
+    target_url: str,
+    wbuf: mut slice[u8],
+    rbuf: mut slice[u8],
+] return[codec::Response!codec::HttpError from rbuf] {
     return client_new[].head[target_url, wbuf, rbuf];
 }
 
@@ -1206,7 +1210,7 @@ func post[
     body: str,
     wbuf: mut slice[u8],
     rbuf: mut slice[u8],
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     return client_new[].post[target_url, content_type, body, wbuf, rbuf];
 }
 
@@ -1215,6 +1219,6 @@ func do[
     target_url: str,
     wbuf: mut slice[u8],
     rbuf: mut slice[u8],
-] return[codec::Response!codec::HttpError] {
+] return[codec::Response!codec::HttpError from rbuf] {
     return client_new[].do[request, target_url, wbuf, rbuf];
 }

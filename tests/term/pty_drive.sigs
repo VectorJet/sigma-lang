@@ -71,7 +71,7 @@ func answer[d: Drive, i: i64] return[str] {
 
 // read for ms milliseconds, answering each new query once, in order;
 // false once the program has gone
-func pump[d: Drive, ms: i64] return[bool] {
+func pump[d: inout Drive, ms: i64] return[bool] {
     expr end = script::millis[] + ms;
     limit {
         expr left = end - script::millis[];
@@ -123,7 +123,7 @@ func clear_grid[cs: vector::vector[i64], ce: vector::vector[i64]] {
     };
 }
 
-func snapshot[s: str, cs: vector::vector[i64], ce: vector::vector[i64], cols: i64, rows: i64, shot: text::builder] return[i64!_] {
+func snapshot[s: str, cs: vector::vector[i64], ce: vector::vector[i64], cols: i64, rows: i64, shot: inout text::builder] return[i64!_] {
     shot.clear[];
     over[y = 0 until rows] {
         mut line = text::builder_new[heap::default_allocator[]];

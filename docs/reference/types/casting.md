@@ -14,9 +14,15 @@ cast := expr "as" type
 - Widening between integers of one signedness is implicit: `i32` to `i64`,
   `u8` to `u64`. `u8` to `i64` changes signedness and needs `as`.
 - Every narrowing needs `as`. The compiler inserts a range check if the value
-  is not provably in range. A value that does not fit traps R013.
+  is not provably in range. A value that does not fit traps R013. The rule
+  holds for every integer width, those above 64 bits included.
 - Signed and unsigned integers of the same width do not mix implicitly; an
-  `as` states which range is meant.
+  `as` states which range is meant. The value must fit that range: `-1 as u64`
+  and `18446744073709551615 as i64` trap R013. The same bits under the other
+  sign are obtained with `as[truncate, T]`.
+- No check is emitted where the expression shows that the value fits: a
+  length (`s.len as i64`), a mask (`(x & 63) as u64`), a constant shift
+  (`(x >> 40) as i64`).
 - Float to integer truncates toward zero. Integer to float rounds to nearest.
   A float outside the integer range becomes the nearest end of the range.
 - Pointer kinds convert with `as`: `ptr[T]` to `voidptr`, `voidptr` to
@@ -45,7 +51,8 @@ func main[] {
 
 > **Lowering.** A widening integer conversion is `zext` or `sext`. A
 > narrowing conversion is `trunc` plus `chk range` (R013) when the value is
-> not a constant that fits. Float conversions are `fptosi`, `fptoui`,
+> not known to fit. A change of sign is `chk range` alone. A source wider than
+> 64 bits is checked by a shift and a compare. Float conversions are `fptosi`, `fptoui`,
 > `sitofp`, or `uitofp`. A union extraction is `chk union` plus a field load.
 
 ## Conversion table
@@ -57,6 +64,8 @@ func main[] {
 | `iN` | `iM`, `M < N` | yes | R013 |
 | `uN` | `uM`, `M < N` | yes | R013 |
 | `iN` | `uM` | yes | R013 |
+| `uN` | `iM`, `M <= N` | yes | R013 |
+| `uN` | `iM`, `M > N` | yes | none, exact |
 | `iN` | `f32`, `f64` | no in arithmetic | none, rounds |
 | `f64` | `f32` | yes | rounds, may overflow |
 | `f64` | `iN` | yes | R010 outside range |
@@ -75,8 +84,8 @@ func main[] {
 
 ## Truncating casts
 
-`as[truncate, T]` narrows without a range check. The value is reduced modulo
-`2^N` of the target width; the bits are kept, the value is not.
+`as[truncate, T]` converts between integers without a range check. The value is
+reduced modulo `2^N` of the target width; the bits are kept, the value is not.
 
 ```sigma run
 use[std::io];
@@ -94,8 +103,8 @@ func main[] {
 - Use it for a hash, a checksum, or a bit pattern, where the wrap is the
   point. A value that must fit uses plain `as` and traps R013.
 - `as[truncate, T]` on a float is an error. Truncation is an integer rule.
-- The target width must be smaller than the source width; the same width is
-  a plain conversion.
+- Between types of the same width it changes the sign alone:
+  `-1 as[truncate, u64]` is `18446744073709551615`.
 
 ## Chained casts
 

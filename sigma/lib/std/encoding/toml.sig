@@ -117,7 +117,7 @@ private func skip_ws_nl[d: document::document, src: str, c: document::cursor] re
 
 // copy one source character (validating UTF-8 and control characters)
 private func copy_char[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     multiline: bool,
@@ -153,7 +153,7 @@ private func copy_char[
     return Ok[0];
 }
 
-private func escape[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func escape[d: inout document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
     expr n = src.len as i64;
     if[c.pos + 1 >= n] {
         return d.fail[document::E_END, c.pos];
@@ -189,7 +189,7 @@ private func escape[d: document::document, src: str, c: document::cursor] return
 // a string of any of the four kinds at the cursor (which is on a quote);
 // the pool offset of its bytes (length = mark - offset)
 private func string_any[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     allow_multi: bool,
@@ -255,7 +255,12 @@ private func string_any[
 // ---- keys ------------------------------------------------------------------------------------
 
 // a dotted key into st.segs as (offset, length) pairs
-private func key[d: document::document, src: str, c: document::cursor, st: state] return[i64!document::FormatError] {
+private func key[
+    d: inout document::document,
+    src: str,
+    c: document::cursor,
+    st: state,
+] return[i64!document::FormatError] {
     expr n = src.len as i64;
     st.segs.clear[];
     limit {
@@ -293,7 +298,7 @@ private func key[d: document::document, src: str, c: document::cursor, st: state
     return Ok[0];
 }
 
-private func seg_str[d: document::document, st: state, i: i64] return[str] {
+private func seg_str[d: document::document, st: state, i: i64] return[str from d] {
     return d.pool_str[st.segs.get[i * 2], st.segs.get[i * 2 + 1]];
 }
 
@@ -338,14 +343,17 @@ private func digits_ok[s: str, radix: i64] return[bool] {
     return true;
 }
 
+// -1 when the number is more than an i64 holds
 private func radix_int[s: str, radix: i64] return[i64] {
-    mut v: u64 = 0;
+    mut v: i64 = 0;
     over[i = 0 until s.len] {
         if[s[i] != 95] {
-            set v = v * (radix as u64) + (document::hex_value[s[i]] as u64);
+            expr digit = document::hex_value[s[i]] as i64;
+            if[v > (0x7fffffffffffffff - digit) / radix] { return -1; };
+            set v = v * radix + digit;
         };
     };
-    return v as i64;
+    return v;
 }
 
 private func two[s: str, i: i64] return[i64] {
@@ -449,7 +457,11 @@ private func datetime_ok[s: str] return[bool] {
     return offset_len[s, 11 + tl] == n - 11 - tl;
 }
 
-private func number_or_date[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func number_or_date[
+    d: inout document::document,
+    src: str,
+    c: document::cursor,
+] return[i64!document::FormatError] {
     expr n     = src.len as i64;
     expr start = c.pos;
     // the token: number/date characters; a space joins a date to a time
@@ -514,7 +526,11 @@ private func number_or_date[d: document::document, src: str, c: document::cursor
         if[sign != 0 || !digits_ok[ds, radix]] {
             return d.fail[document::E_NUMBER, start];
         };
-        return d.add_int[radix_int[ds, radix]];
+        expr v = radix_int[ds, radix];
+        if[v < 0] {
+            return d.fail[document::E_NUMBER, start];
+        };
+        return d.add_int[v];
     };
     // decimal integer or float; validate the shape
     mut i: i64       = 0;
@@ -577,7 +593,12 @@ private func number_or_date[d: document::document, src: str, c: document::cursor
     };
 }
 
-private func value[d: document::document, src: str, c: document::cursor, st: state] return[i64!document::FormatError] {
+private func value[
+    d: inout document::document,
+    src: str,
+    c: document::cursor,
+    st: state,
+] return[i64!document::FormatError] {
     expr n = src.len as i64;
     if[c.pos >= n] {
         return d.fail[document::E_END, c.pos];
@@ -597,7 +618,7 @@ private func value[d: document::document, src: str, c: document::cursor, st: sta
 }
 
 private func parse_array[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -637,7 +658,7 @@ private func parse_array[
 
 // key = value into table t (dotted keys create F_DOTTED tables)
 private func keyval[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -686,7 +707,7 @@ private func freeze[d: document::document, t: i64] {
 }
 
 private func inline_table[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -730,7 +751,7 @@ private func inline_table[
 
 // [a.b.c] or [[a.b.c]]: the table that key/value pairs now go into
 private func header[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,
@@ -796,7 +817,7 @@ private func header[
 }
 
 // Parse a TOML document into d; the root table.
-func parse[d: document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
+func parse[d: inout document::document, src: str, a: allocator::allocator] return[i64!document::FormatError] {
     mut c  = document::cursor_new[];
     mut st = state[table = 0, segs = vector_new[i64][a]];
     expr r = parse_into[d, src, c, st];
@@ -805,7 +826,7 @@ func parse[d: document::document, src: str, a: allocator::allocator] return[i64!
 }
 
 private func parse_into[
-    d: document::document,
+    d: inout document::document,
     src: str,
     c: document::cursor,
     st: state,

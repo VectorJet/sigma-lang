@@ -51,13 +51,20 @@ isolated effect[none] func multithreaded[] return[i64] = @sigil {
     ret i64 %n
 };
 
-// the shared heap's state, created on first use (a page of its own). Two
-// threads may race to create it: one page wins the swap, the other is freed.
+// the shared heap's state, created on first use. Every malloc and free comes
+// through here, so creating it is a function of its own: inlined, its general
+// allocator value would give each call a frame of several KiB.
 private isolated @unsafe func heap_ctx[] return[i64] {
     expr h = ops::load64_acquire[heap_cell[]];
     if[h != 0] {
         return h;
     };
+    return heap_create[];
+}
+
+// a page of its own for the heap's state, or 0. Two threads may race to
+// create it: one page wins the swap, the other is freed.
+private isolated @unsafe func heap_create[] return[i64] {
     expr pg = page::page_allocator[];
     match pg.alloc_addr[4096, 16] {
         Ok[p] => {

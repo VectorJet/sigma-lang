@@ -39,13 +39,13 @@ export func cat[items: noescape slice[any]] return[own str!_] {
 }
 
 // append the items and a newline
-export func line[b: text::builder, items: noescape slice[any]] return[i64!_] {
+export func line[b: inout text::builder, items: noescape slice[any]] return[i64!_] {
     b.append[buffer::cat[items]?[..]]?;
     b.append["\n"]?;
     return Ok[0];
 }
 
-export func put[b: text::builder, items: noescape slice[any]] return[i64!_] {
+export func put[b: inout text::builder, items: noescape slice[any]] return[i64!_] {
     b.append[buffer::cat[items]?[..]]?;
     return Ok[0];
 }
@@ -146,7 +146,7 @@ export func repr[s: str] return[own str!_] {
 }
 
 // a JSON string literal as Python's json.dumps writes it (ensure_ascii)
-export func json_str[b: text::builder, s: str] return[i64!_] {
+export func json_str[b: inout text::builder, s: str] return[i64!_] {
     b.append["\""]?;
     mut i = 0;
     limit[i < slen[s]] {
@@ -204,7 +204,7 @@ export func json_str[b: text::builder, s: str] return[i64!_] {
     return Ok[0];
 }
 
-func json_u[b: text::builder, v: i64] return[i64!_] {
+func json_u[b: inout text::builder, v: i64] return[i64!_] {
     expr h = hex[v, 4]?;
     b.append["\\u"]?;
     b.append[h[2 until 6] as str]?;
@@ -269,18 +269,18 @@ export func pdiv[a: i64, b: i64] return[i64] {
 
 // ---- bytes ----
 
-export func put8[b: text::builder, v: i64] return[i64!_] {
+export func put8[b: inout text::builder, v: i64] return[i64!_] {
     b.append[state::byte_str[v]]?;
     return Ok[0];
 }
 
-export func put16[b: text::builder, v: i64] return[i64!_] {
+export func put16[b: inout text::builder, v: i64] return[i64!_] {
     b.append[state::byte_str[v]]?;
     b.append[state::byte_str[v >> 8]]?;
     return Ok[0];
 }
 
-export func put32[b: text::builder, v: i64] return[i64!_] {
+export func put32[b: inout text::builder, v: i64] return[i64!_] {
     b.append[state::byte_str[v]]?;
     b.append[state::byte_str[v >> 8]]?;
     b.append[state::byte_str[v >> 16]]?;
@@ -289,7 +289,7 @@ export func put32[b: text::builder, v: i64] return[i64!_] {
 }
 
 // n zero bytes
-export func zeros[b: text::builder, n: i64] return[i64!_] {
+export func zeros[b: inout text::builder, n: i64] return[i64!_] {
     over[i = 0 until n] {
         b.append[state::byte_str[0]]?;
     };

@@ -572,7 +572,7 @@ func tf[b: bool] return[str] {
     return "false";
 }
 
-export func sigma[c: ctx::Ctx, s: Sound, L: text::builder] return[i64!_] {
+export func sigma[c: ctx::Ctx, s: Sound, L: inout text::builder] return[i64!_] {
     expr N = s.r.big;
     expr n = s.r.name;
     if[is_kind[s, "music"]] {
@@ -730,7 +730,7 @@ export func sigma[c: ctx::Ctx, s: Sound, L: text::builder] return[i64!_] {
     return Ok[0];
 }
 
-export func info[c: ctx::Ctx, s: Sound, d: document::document, o: i64] return[i64!_] {
+export func info[c: ctx::Ctx, s: Sound, d: inout document::document, o: i64] return[i64!_] {
     if[is_kind[s, "music"]] {
         expr m   = s.mod;
         mut used = 0;

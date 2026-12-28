@@ -24,7 +24,7 @@ if[!strings::contains[j, " 0 failed"]] {
 if[strings::len[script::which["go"]?[..]] > 0] {
     if[!script::exists["build/toml-test"]] {
         mut g = cmd::new[];
-        g.args_from[["go", "build", "-o", "../../../build/toml-test", "./cmd/toml-test"]];
+        g.args_from[["go", "build", "-o", "../../../../build/toml-test", "./cmd/toml-test"]];
         g.cwd["build/external/formats/toml-test"];
         if[g.status[]? != 0] {
             set status = 1;

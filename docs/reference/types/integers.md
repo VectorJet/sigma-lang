@@ -94,12 +94,17 @@ dividend: `-7 % 2` is `-1`.
 
 ## Literals and conversion
 
-- Decimal, `0x` hexadecimal, and `0b` binary are the forms. `_` may separate
-  digits.
+- Decimal, `0x` hexadecimal, `0o` octal, and `0b` binary are the forms. `_` may
+  separate digits.
 - A literal takes its slot's type. `expr x: u8 = 255;` is a `u8`; `256` in
-  that slot is S005.
+  that slot is S005. The same holds above 64 bits, where a literal is exact at
+  any width.
 - An unsuffixed literal with no slot is `i64`. A value above `i64`'s range
-  needs a typed slot or a cast.
+  needs a typed slot or a cast; without one it is S005.
+- The value of the whole literal expression counts: `-9223372036854775808` and
+  `9223372036854775808 - 1` are valid `i64` values. A hexadecimal, octal, or
+  binary literal of up to 64 bits is accepted by `i64` as a bit pattern:
+  `0xffffffffffffffff` is -1.
 - `u8` widens to `u16` and `i8` to `i16` implicitly. `u8` to `i16` needs `as`,
   although it always fits (S005).
 - `as` between signed and unsigned of the same width reinterprets the bits

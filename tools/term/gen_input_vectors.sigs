@@ -71,7 +71,7 @@ func hexv[c: u8] return[i64] {
 }
 
 // cp as UTF-8 into b; false for a surrogate or past U+10FFFF
-func utf8_into[b: text::builder, cp: i64] return[bool] {
+func utf8_into[b: inout text::builder, cp: i64] return[bool] {
     if[(cp >= 55296 && cp <= 57343) || cp > 1114111 || cp < 0] {
         return false;
     };

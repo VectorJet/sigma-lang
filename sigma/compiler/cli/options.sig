@@ -84,6 +84,8 @@ func is_known_flag[s: str] return[i64] {
         "--lib" => 1,
         "--whole" => 1,
         "--no-receipt" => 1,
+        "--no-settings" => 1,
+        "--profile" => 1,
         "--test" => 1,
         "--test-members" => 1,
         "--harness" => 1,

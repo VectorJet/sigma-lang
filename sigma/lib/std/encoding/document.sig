@@ -86,7 +86,7 @@ store document {
     }
 
     // discard every node and string (keeps the memory)
-    op clear[self: document] {
+    op clear[self: inout document] {
         self.nodes.clear[];
         self.pool.clear[];
         set self.err_code   = E_NONE;
@@ -141,20 +141,20 @@ store document {
     }
 
     // drop pool bytes from mark on (scratch encoding)
-    op truncate[self: document, mark: i64] {
+    op truncate[self: inout document, mark: i64] {
         if[mark >= 0 && mark <= self.pool.count[]] {
             set self.pool.len = mark;
         };
     }
 
-    op push_byte[self: document, c: u8] return[i64!FormatError] {
+    op push_byte[self: inout document, c: u8] return[i64!FormatError] {
         match self.pool.push[c] {
             Ok[i] => { return Ok[i]; },
             Err[e] => { return self.fail[E_MEMORY, self.err_offset]; },
         };
     }
 
-    op push_str[self: document, s: str] return[i64!FormatError] {
+    op push_str[self: inout document, s: str] return[i64!FormatError] {
         expr at = self.pool.count[];
         over[i = 0 until s.len] {
             self.push_byte[s[i]]?;
@@ -162,8 +162,18 @@ store document {
         return Ok[at];
     }
 
+    // the pool's own bytes [off, off+len) once more, where the next byte lands;
+    // as a str they could move while they are read
+    op push_again[self: inout document, off: i64, len: i64] return[i64!FormatError] {
+        expr at = self.pool.count[];
+        over[i = 0 until len] {
+            self.push_byte[self.pool.get[off + i]]?;
+        };
+        return Ok[at];
+    }
+
     // a code point as UTF-8; false for a surrogate or a value past U+10FFFF
-    op push_utf8[self: document, cp: i64] return[bool!FormatError] {
+    op push_utf8[self: inout document, cp: i64] return[bool!FormatError] {
         if[cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)] {
             return Ok[false];
         };
@@ -190,7 +200,7 @@ store document {
         return self.add[kind, start, self.pool.count[] - start];
     }
 
-    op add_string[self: document, s: str] return[i64!FormatError] {
+    op add_string[self: inout document, s: str] return[i64!FormatError] {
         expr at = self.push_str[s]?;
         return self.add[STRING, at, s.len as i64];
     }
@@ -219,7 +229,7 @@ store document {
         self.append[parent, child];
     }
 
-    op put_key[self: document, parent: i64, key: str, child: i64] return[i64!FormatError] {
+    op put_key[self: inout document, parent: i64, key: str, child: i64] return[i64!FormatError] {
         expr at = self.push_str[key]?;
         self.append_keyed[parent, at, key.len as i64, child];
         return Ok[child];
@@ -291,7 +301,7 @@ store document {
     }
 
     // pool bytes as a str view (valid until the document changes or is freed)
-    op pool_str[self: document, off: i64, len: i64] return[str] {
+    op pool_str[self: document, off: i64, len: i64] return[str from self] {
         @unsafe {
             if[len <= 0] {
                 return "";
@@ -301,7 +311,7 @@ store document {
     }
 
     // a STRING's or DATETIME's text; "" for other kinds
-    op text_of[self: document, n: i64] return[str] {
+    op text_of[self: document, n: i64] return[str from self] {
         expr k = self.kind[n];
         if[k != STRING && k != DATETIME] {
             return "";
@@ -311,7 +321,7 @@ store document {
     }
 
     // the key a TABLE child was stored under
-    op key_of[self: document, n: i64] return[str] {
+    op key_of[self: document, n: i64] return[str from self] {
         expr x = self.nodes.get[n];
         return self.pool_str[x.koff, x.klen];
     }
@@ -383,7 +393,7 @@ store document {
         return cur;
     }
 
-    op deinit[self: document] {
+    op deinit[self: inout document] {
         self.nodes.deinit[];
         self.pool.deinit[];
     }
@@ -424,6 +434,7 @@ const E_DATETIME: i64    = 15;
 const E_MEMORY: i64      = 16;
 const E_ALIAS: i64       = 17;
 const E_UNSUPPORTED: i64 = 18;
+const E_READ: i64        = 19;
 
 func describe[code: i64] return[str] {
     if[code == E_NONE] { return "no error"; };
@@ -445,6 +456,7 @@ func describe[code: i64] return[str] {
     if[code == E_MEMORY] { return "out of memory"; };
     if[code == E_ALIAS] { return "unknown alias"; };
     if[code == E_UNSUPPORTED] { return "unsupported construct"; };
+    if[code == E_READ] { return "the input could not be read"; };
     return "unknown error";
 }
 

@@ -66,7 +66,7 @@ func hv[c: u8] return[i64] {
     return (c as i64) - 48;
 }
 
-func ints[b: text::builder, v: vector::vector[i64]] return[i64!_] {
+func ints[b: inout text::builder, v: vector::vector[i64]] return[i64!_] {
     b.append["["]?;
     over[i = 0 until v.count[]] {
         if[i > 0] {
@@ -78,14 +78,14 @@ func ints[b: text::builder, v: vector::vector[i64]] return[i64!_] {
     return Ok[0];
 }
 
-func img_json[b: text::builder, im: core::Img] return[i64!_] {
+func img_json[b: inout text::builder, im: core::Img] return[i64!_] {
     core::put[b, ["{\"w\":", im.w, ",\"h\":", im.h, ",\"px\":"]]?;
     ints[b, im.px]?;
     b.append["}"]?;
     return Ok[0];
 }
 
-func str_json[b: text::builder, s: str] return[i64!_] {
+func str_json[b: inout text::builder, s: str] return[i64!_] {
     return core::json_str[b, s];
 }
 
@@ -98,7 +98,7 @@ func int_list[d: document::document, n: i64] return[vector::vector[i64]] {
     return v;
 }
 
-func props_json[b: text::builder, p: tiled::Props] return[i64!_] {
+func props_json[b: inout text::builder, p: tiled::Props] return[i64!_] {
     b.append["{"]?;
     over[i = 0 until p.names.count[]] {
         if[i > 0] {
@@ -125,7 +125,7 @@ func props_json[b: text::builder, p: tiled::Props] return[i64!_] {
     return Ok[0];
 }
 
-func answer[d: document::document, q: i64, b: text::builder] return[i64!_] {
+func answer[d: document::document, q: i64, b: inout text::builder] return[i64!_] {
     expr what = d.text_of[d.get[q, "op"]];
     if[core::eq[what, "png"]] {
         expr data = script::read[d.text_of[d.get[q, "file"]]]?;

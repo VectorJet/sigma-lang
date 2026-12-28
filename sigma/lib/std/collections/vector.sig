@@ -16,13 +16,14 @@ mode[functional];
 
 use[std::core::errors];
 use[std::core::bytes];
+use[std::core::sort];
 use[std::alloc::allocator];
 use[addr_of from std::core::memory];
 use[ptr_at from std::core::memory];
 
 // i is no index of n elements: a negative one is huge as a u64
 private isolated func outside[i: i64, n: i64] return[bool] {
-    return i as u64 >= n as u64;
+    return i as[truncate, u64] >= n as[truncate, u64];
 }
 
 store vector[T] {
@@ -199,4 +200,20 @@ store vector[T] {
 
 func vector_new[T][a: allocator::allocator] return[vector[T]] {
     return vector[T][alloc = a, data = 0, len = 0, cap = 0];
+}
+
+// the numbers of v in ascending order, NaNs last
+func vector_sort[T: num][v: vector[T]] {
+    @unsafe {
+        if[v.len > 1] { sort::sort[T][view[ptr_at[T][v.data], v.len] as mut slice[T]]; };
+    };
+}
+
+// The elements of v in the order less gives, see std::core::sort: less[a, b]
+// says that a goes before b, and equal elements may change places. Not an op,
+// which every kind of vector would be compiled with.
+func vector_sort_by[T][v: vector[T], less: noescape closure[T, T] return[bool]] {
+    @unsafe {
+        if[v.len > 1] { sort::sort_by[T][view[ptr_at[T][v.data], v.len] as mut slice[T], less]; };
+    };
 }

@@ -144,6 +144,7 @@ features/profiles/secret
 features/profiles/check
 core/mpn
 core/bigint
+core/bigfloat
 features/comptime/eval
 infrastructure/sigil/statements
 infrastructure/sigil/program
@@ -157,6 +158,7 @@ features/enums/lower
 features/math/lower
 features/simd/lower
 features/io/lower
+features/expressions/casts
 features/expressions/lower
 features/defer/lower
 features/effects/lower
@@ -171,6 +173,7 @@ features/declarations/lower
 features/interop/cdecls
 features/build/project
 driver/toml
+driver/settings
 driver/driver
 driver/progress
 features/build/schedule

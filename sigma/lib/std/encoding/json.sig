@@ -38,7 +38,7 @@ private func is_digit[c: u8] return[bool] {
 
 // a string body after the opening quote; leaves the bytes in the pool and
 // returns the pool offset of the first one (the length is mark - start)
-private func string_body[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func string_body[d: inout document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
     expr n     = src.len as i64;
     expr start = d.mark[];
     limit {
@@ -174,7 +174,7 @@ private func literal[src: str, c: document::cursor, lit: str] return[bool] {
     return true;
 }
 
-private func value[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func value[d: inout document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
     expr n = src.len as i64;
     skip_ws[src, c];
     if[c.pos >= n] {
@@ -207,7 +207,7 @@ private func value[d: document::document, src: str, c: document::cursor] return[
     return d.fail[document::E_CHAR, c.pos];
 }
 
-private func parse_array[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func parse_array[d: inout document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
     expr n = src.len as i64;
     if[c.depth >= document::MAX_DEPTH] {
         return d.fail[document::E_DEPTH, c.pos];
@@ -241,7 +241,11 @@ private func parse_array[d: document::document, src: str, c: document::cursor] r
     return Ok[arr];
 }
 
-private func parse_object[d: document::document, src: str, c: document::cursor] return[i64!document::FormatError] {
+private func parse_object[
+    d: inout document::document,
+    src: str,
+    c: document::cursor,
+] return[i64!document::FormatError] {
     expr n = src.len as i64;
     if[c.depth >= document::MAX_DEPTH] {
         return d.fail[document::E_DEPTH, c.pos];
@@ -292,7 +296,7 @@ private func parse_object[d: document::document, src: str, c: document::cursor] 
 
 // Parse one JSON text into d; the root node. Nodes are appended, so one
 // document can hold several parses (call d.clear[] to start over).
-func parse[d: document::document, src: str] return[i64!document::FormatError] {
+func parse[d: inout document::document, src: str] return[i64!document::FormatError] {
     mut c = document::cursor_new[];
     // a UTF-8 byte order mark is tolerated (RFC 8259 section 8.1)
     if[src.len >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF] {

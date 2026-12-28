@@ -748,9 +748,9 @@ func add_cases[path: str, dhash: i64] {
     if[secs <= 0 || secs > 3600] {
         set secs = 60;
     };
-    mut base = mix[dhash, strings::hash[path] as i64];
-    set base = mix[base, strings::hash[src] as i64];
-    set base = mix[base, strings::hash[G_opt] as i64];
+    mut base = mix[dhash, strings::hash[path] as[truncate, i64]];
+    set base = mix[base, strings::hash[src] as[truncate, i64]];
+    set base = mix[base, strings::hash[G_opt] as[truncate, i64]];
     if[G_fixcheck] {
         set base = mix[base, 1];
     };
@@ -764,7 +764,7 @@ func add_cases[path: str, dhash: i64] {
             continue;
         };
         expr name = harness::cat[[path, "@", t]];
-        expr key  = mix[base, strings::hash[t] as i64];
+        expr key  = mix[base, strings::hash[t] as[truncate, i64]];
         expr arg  = harness::cat[[harness::itoa[key], "|", path, "|", t]];
         test::case_arg[name, fixture_case, arg, (secs + 120) * 1000];
     };

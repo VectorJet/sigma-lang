@@ -28,7 +28,7 @@ store Person {
 }
 
 // grow b to at least 256 MiB, then empty it (String::with_capacity)
-func presize[b: noescape ptr[Buffer], chunk: str] {
+func presize[b: inout ptr[Buffer], chunk: str] {
     over[i = 0 until 256] {
         b.append[chunk];
     };
@@ -51,9 +51,9 @@ func main[] return[i64!error::FormatError] {
     mut names: array[str, 3] = ["first_name", "last_name", "age"];
 
     over[it = 0 until RUNS] {
-        mut b   = buffer_new[a];
-        expr bp = addr[b];
-        presize[bp, chunk];
+        mut b = buffer_new[a];
+        presize[addr[b], chunk];
+        expr bp              = addr[b];
         expr iterations: i64 = 5000000;
         expr t0              = time::nanos[];
         over[i = 0 until iterations] {
@@ -67,9 +67,9 @@ func main[] return[i64!error::FormatError] {
     };
 
     over[it = 0 until RUNS] {
-        mut b   = buffer_new[a];
+        mut b = buffer_new[a];
+        presize[addr[b], chunk];
         expr bp = addr[b];
-        presize[bp, chunk];
         expr w  = buffer_writer_at[bp];
         expr t0 = time::nanos[];
         w.write_byte[91];

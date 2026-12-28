@@ -42,6 +42,48 @@ true 42
 `order::min[a, b]`, `order::max[a, b]`, and `order::clamp[x, low, high]` are defined for
 every numeric type.
 
+## `std::core::sort`
+
+The functions sort a mutable slice in place and do not allocate memory.
+
+| Function | Result |
+|---|---|
+| `sort[s]` | numbers in ascending order; NaN values follow all others |
+| `sort_by[s, less]` | the order defined by `less[a, b]`, which states whether `a` precedes `b` |
+| `sort_stable_by[s, spare, less]` | as `sort_by`; elements that compare equal retain their order |
+| `is_sorted[s]`, `is_sorted_by[s, less]` | whether the elements are in order |
+
+```sigma run title="Sorting"
+use[std::io];
+use[std::core::sort];
+
+store Book { title: str; year: i64; }
+
+func main[] {
+    mut xs = [40, 10, 30, 20];
+    sort::sort[xs[..]];
+    io::print[xs[0], " ", xs[1], " ", xs[2], " ", xs[3], "\n"];
+
+    mut books = [Book[title = "B", year = 1984], Book[title = "A", year = 1949]];
+    sort::sort_by[books[..], closure[][a: Book, b: Book] return[bool] { return a.year < b.year; }];
+    io::print[books[0].title, " ", books[1].title, "\n"];
+}
+```
+
+```text expect=0
+10 20 30 40
+A B
+```
+
+- The number of comparisons is proportional to `n log n` for every input.
+- `sort` and `sort_by` may exchange elements that compare equal.
+- `spare` holds at least half as many elements as `s`. With a shorter `spare` the result is
+  the same, and the time is quadratic.
+- `less` must define a strict order. Otherwise the resulting contents of the slice are
+  unspecified.
+- A vector is sorted with `vector_sort[T][v]`, for numbers, or `vector_sort_by[T][v, less]`,
+  both from `std::collections::vector`.
+
 ## `std::core::math`
 
 | Group | Names |

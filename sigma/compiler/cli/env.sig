@@ -36,7 +36,7 @@ use[
 use[cat2, cat3, dir_entries, dirent_kind, dirent_name, vec_at, vec_len, vec_new, vec_push from util];
 use[path_abs from sigma::compiler::driver::toml];
 
-const VERSION: cstr = "0.1";
+const VERSION: cstr = "0.2";
 
 // a JSON string: quotes, backslashes and control bytes escaped
 func json_str[b: i64, s: cstr] {

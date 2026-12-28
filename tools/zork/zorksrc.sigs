@@ -91,7 +91,7 @@ func is_blank[c: u8] return[bool] {
 }
 
 // parse `[a, b, ...]` from t[i] == '[' into b; the index after ']'
-func args_into[t: str, i0: i64, b: text::builder] return[i64!_] {
+func args_into[t: str, i0: i64, b: inout text::builder] return[i64!_] {
     mut i = i0 + 1;
     expr n     = strings::len[t];
     limit {

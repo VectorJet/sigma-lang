@@ -41,8 +41,8 @@ func test_xxh32[] {
 }
 
 func test_xxh64[] {
-    test::eq[checksum::xxh64["" as slice[u8], 0] as i64, 0xEF46DB3751D8E999 as i64];
-    test::eq[checksum::xxh64["123456789" as slice[u8], 0] as i64, 0x8CB841DB40E6AE83 as i64];
+    test::eq[checksum::xxh64["" as slice[u8], 0] as[truncate, i64], 0xEF46DB3751D8E999 as[truncate, i64]];
+    test::eq[checksum::xxh64["123456789" as slice[u8], 0] as[truncate, i64], 0x8CB841DB40E6AE83 as[truncate, i64]];
 }
 
 func test_xxh_long[] {
@@ -51,7 +51,7 @@ func test_xxh_long[] {
         set input[i] = ((i * 13 + 7) & 255) as u8;
     };
     test::eq[checksum::xxh32[input[..], 0] as i64, 0x83FD549E as i64];
-    test::eq[checksum::xxh64[input[..], 0] as i64, 0x5596F7838D30597C as i64];
+    test::eq[checksum::xxh64[input[..], 0] as[truncate, i64], 0x5596F7838D30597C as[truncate, i64]];
 }
 
 func test_crc_slicing[] {

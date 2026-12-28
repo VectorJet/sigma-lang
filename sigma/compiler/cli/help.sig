@@ -269,9 +269,9 @@ func cli_version_art[] return[i64] {
     };
     expr b = buf_new[512];
     if[G_hl_sig == 1] {
-        buf_cstr[b, " ▀ ▀▀▀▜\n  ▀▄      sig 0.1\n  ▄▀      Sigma toolchain: compiler, sigcc, sigil, sigld\n"];
+        buf_cstr[b, " ▀ ▀▀▀▜\n  ▀▄      sig 0.2\n  ▄▀      Sigma toolchain: compiler, sigcc, sigil, sigld\n"];
     } else {
-        buf_cstr[b, " ▀ ▀▀▀▜\n  ▀▄      sigc 0.1\n  ▄▀      Sigma compiler\n"];
+        buf_cstr[b, " ▀ ▀▀▀▜\n  ▀▄      sigc 0.2\n  ▄▀      Sigma compiler\n"];
     };
     buf_cstr[b, " ▄▄▄▄▄▟\n"];
     out_buf[1, b];
@@ -283,10 +283,10 @@ export func cli_version[] return[i64] {
         return 0;
     };
     if[G_hl_sig == 1] {
-        hl["sig 0.1 (Sigma toolchain: compiler, sigcc, sigil, sigld)\n"];
+        hl["sig 0.2 (Sigma toolchain: compiler, sigcc, sigil, sigld)\n"];
         return 0;
     };
-    hl["sigc 0.1 (Sigma compiler)\n"];
+    hl["sigc 0.2 (Sigma compiler)\n"];
     return 0;
 }
 
@@ -316,6 +316,9 @@ export func cli_help_flags[] return[i64] {
     hl["  --script PATH           use a linker script\n"];
     hl["  --section NAME=ADDR     place a section at an address\n"];
     hl["  --root DIR              set the project root\n"];
+    hl["  --profile MODE          the level and debug information of a build mode:\n"];
+    hl["                          debug, release, size or profile ([profile.MODE])\n"];
+    hl["  --no-settings           ignore SIGMA.toml's settings but mode, target, optimize\n"];
     hl["  --keep                  keep intermediate files\n"];
     hl["  -j N                    run up to N module jobs at once\n"];
     hl["  -v                      report module cache hits and misses\n"];

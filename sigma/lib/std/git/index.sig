@@ -92,7 +92,7 @@ store index {
     }
 
     // entry i's path (a view into the index; valid until deinit)
-    op name[self: index, i: i64] return[str] {
+    op name[self: index, i: i64] return[str from self] {
         expr e = self.entries.get[i];
         @unsafe {
             return self.names.text[][e.name_off until e.name_off + e.name_len] as str;
@@ -148,7 +148,7 @@ store index {
         return false;
     }
 
-    op deinit[self: index] {
+    op deinit[self: inout index] {
         self.entries.deinit[];
         self.names.release[];
         self.oids.deinit[];
@@ -188,7 +188,7 @@ func parse[d: noescape str, hash_len: i64] return[index!IndexError] {
 }
 
 // d into ix (made by new[], empty); the entry count
-func load_into[ix: index, d: noescape str] return[i64!IndexError] {
+func load_into[ix: inout index, d: noescape str] return[i64!IndexError] {
     expr hash_len = ix.hash_len;
     expr n        = strings::len[d];
     if[n < 12 + hash_len] {
@@ -232,7 +232,7 @@ func load_into[ix: index, d: noescape str] return[i64!IndexError] {
     return fill[ix, d, body, count];
 }
 
-private func fill[ix: index, d: noescape str, body: i64, count: i64] return[i64!IndexError] {
+private func fill[ix: inout index, d: noescape str, body: i64, count: i64] return[i64!IndexError] {
     expr h       = ix.hash_len;
     expr fixed   = 40 + h + 2; // stat data, oid, flags
     mut at       = 12;
@@ -384,7 +384,7 @@ private func fill[ix: index, d: noescape str, body: i64, count: i64] return[i64!
     return Ok[count];
 }
 
-private func append[ix: index, s: str] return[i64!IndexError] {
+private func append[ix: inout index, s: str] return[i64!IndexError] {
     match ix.names.append[s] {
         Ok[_] => { return Ok[0]; },
         Err[e] => { return Err[IndexError.OutOfMemory]; },

@@ -75,6 +75,7 @@ use[
     fe_waste_buf,
     fe_waste_grow,
     mem_eq,
+    opt_clear,
     opt_on,
     opt_set,
     out_buf,
@@ -191,11 +192,20 @@ use[
     fe_note_input,
     fe_note_nocache,
     module_root_dir,
+    module_toml,
     path_abs,
     project_root_dir,
     project_set_root,
     write_deps,
     from sigma::compiler::driver::toml
+];
+use[
+    profile_debug,
+    profile_known,
+    profile_opt,
+    settings_check,
+    settings_words,
+    from sigma::compiler::driver::settings
 ];
 use[
     drv_cleanup,
@@ -211,7 +221,9 @@ use[
     drv_internc,
     drv_libdir,
     drv_link_dir,
+    drv_opt_flag,
     drv_set_emit,
+    drv_set_option,
     drv_set_outbase,
     drv_spawn,
     drv_style_init,
@@ -233,7 +245,20 @@ use[
     from sigma::compiler::features::build::runner
 ];
 use[SYS_CLOSE, SYS_DUP2, SYS_OPEN, SYS_WRITE from defs];
-use[cat2, dir_or_dot, ends_with, int_text, line_end, vec_new, vec_push from util];
+use[
+    cat2,
+    dir_or_dot,
+    ends_with,
+    int_text,
+    line_end,
+    starts_with,
+    vec_at,
+    vec_len,
+    vec_new,
+    vec_push,
+    vec_words,
+    from util
+];
 use[
     unit_batch_member,
     unit_cache_gc,
@@ -267,6 +292,8 @@ mut G_whole: i64       = 0; // --whole: one process compiles the whole program
 mut G_harness: i64     = 0; // --harness NAME: the custom test harness function, or 0
 mut G_test: i64        = 0; // --test: compile the root's tests with the std::test harness
 mut G_testmembers: i64 = 0; // --test-members: a sigc test batch of test builds
+mut G_nosettings: i64  = 0; // --no-settings: SIGMA.toml's settings do not apply
+mut G_profile: i64     = 0; // --profile NAME, or 0
 mut G_fix: i64         = 0; // --fix: apply machine edits after checking
 mut G_fix_maybe: i64   = 0; // --maybe: include maybe edits too
 mut G_nit: i64         = 0; // --nit: lint the checked program (an analyzer, see below)
@@ -302,6 +329,153 @@ export func fe_set_analyzer[
 
 export func usage[] return[i64] {
     return cli_help_commands[2];
+}
+
+/*
+ * one -C or -Z option (a is which): 0, or the exit status of a bad one. An
+ * option that SIGMA.toml's [checks] can turn on has an off form, for the
+ * command line to win with (driver/settings)
+ */
+func check_option[a: cstr, zo: i64] return[i64] {
+    if[cstr_eq[zo, "contract-off"] == 1] {
+        opt_set[OPT_CONTRACT_OFF];
+    } elif[cstr_eq[zo, "contract-on"] == 1] {
+        opt_clear[OPT_CONTRACT_OFF];
+    } elif[cstr_eq[zo, "zork-traces=off"] == 1] {
+        // no return traces (book 23.5.1)
+        opt_set[OPT_NO_TRACES];
+    } elif[cstr_eq[zo, "zork-traces=on"] == 1] {
+        // the default
+    } elif[cstr_eq[zo, "report-checks"] == 1] {
+        opt_set[OPT_REPORT_CHECKS];
+    } elif[cstr_eq[zo, "report-checks=off"] == 1] {
+        opt_clear[OPT_REPORT_CHECKS];
+    } elif[cstr_eq[zo, "deny-unchecked"] == 1] {
+        opt_set[OPT_DENY_UNCHECKED];
+    } elif[cstr_eq[zo, "deny-unchecked=off"] == 1] {
+        opt_clear[OPT_DENY_UNCHECKED];
+    } elif[cstr_eq[zo, "bounds-check=off"] == 1] {
+        opt_set[OPT_NO_BOUNDS];
+    } elif[cstr_eq[zo, "unsafe-pointers"] == 1] {
+        opt_set[OPT_UNSAFE_PTRS];
+    } elif[cstr_eq[zo, "unsafe-pointers=off"] == 1] {
+        opt_clear[OPT_UNSAFE_PTRS];
+    } elif[cstr_eq[zo, "internals"] == 1] {
+        opt_set[OPT_INTERNALS];
+    } elif[cstr_eq[zo, "unsafe-union-cast"] == 1] {
+        opt_set[OPT_UNSAFE_UNION];
+    } elif[cstr_eq[zo, "unsafe-union-cast=off"] == 1] {
+        opt_clear[OPT_UNSAFE_UNION];
+    } elif[starts_with[zo, "zork-tone="] == 1] {
+        // the voice of Zork's explanations (an easter egg, sigma/zork/tone)
+        if[zork_set_tone[zo +% 10] == 0] {
+            err_cstr["sigc: unknown zork tone "];
+            err_cstr[cstr_at[zo +% 10]];
+            err_cstr["\n"];
+            return 2;
+        };
+    } elif[cstr_eq[zo, "zork-prose"] == 1 || cstr_eq[zo, "zork-prose=on"] == 1] {
+        // a report's explanation as a paragraph (book 23.12.1)
+        zork_set_prose[1];
+    } elif[cstr_eq[zo, "zork-prose=off"] == 1] {
+        zork_set_prose[0];
+    } elif[starts_with[zo, "zork-about="] == 1] {
+        // sig explain --about (cli/explain): one report only
+        if[zh_about_set[zo +% 11] == 0] {
+            return usage[];
+        };
+    } elif[starts_with[zo, "zork-format="] == 1] {
+        if[cstr_eq[zo +% 12, "json"] == 1] {
+            zork_set_format[1];
+        } elif[cstr_eq[zo +% 12, "text"] == 1] {
+            zork_set_format[0];
+        } else {
+            err_cstr["sigc: unknown zork format "];
+            err_cstr[cstr_at[zo +% 12]];
+            err_cstr["\n"];
+            return 2;
+        };
+    } elif[starts_with[zo, "zork-max-errors="] == 1] {
+        // stop after N errors (0: never), default 20
+        expr n = cli_parse_uint[zo +% 16, 1];
+        if[n < 0] {
+            err_cstr["sigc: invalid unsigned integer for -Z zork-max-errors: "];
+            err_cstr[cstr_at[zo +% 16]];
+            err_cstr["\n"];
+            return 2;
+        };
+        zork_set_max_errors[n];
+    } elif[starts_with[zo, "cte-ops="] == 1] {
+        expr n = cli_parse_uint[zo +% 8, 1];
+        if[n < 0] {
+            err_cstr["sigc: invalid unsigned integer for -Z cte-ops: "];
+            err_cstr[cstr_at[zo +% 8]];
+            err_cstr["\n"];
+            return 2;
+        };
+        cte_set_limit[1, n];
+    } elif[starts_with[zo, "cte-depth="] == 1] {
+        expr n = cli_parse_uint[zo +% 10, 1];
+        if[n < 0] {
+            err_cstr["sigc: invalid unsigned integer for -Z cte-depth: "];
+            err_cstr[cstr_at[zo +% 10]];
+            err_cstr["\n"];
+            return 2;
+        };
+        cte_set_limit[2, n];
+    } elif[cstr_eq[zo, "bounds-check=on"] == 1] {
+        opt_clear[OPT_NO_BOUNDS];
+    } else {
+        err_cstr["sigc: unknown option "];
+        err_cstr[a];
+        err_cstr[" "];
+        err_cstr[cstr_at[zo]];
+        err_cstr["\n"];
+        return 2;
+    };
+    return 0;
+}
+
+/*
+ * the root module's SIGMA.toml settings (driver/settings), applied and
+ * forwarded as if they had been typed; what was typed wins
+ */
+func apply_settings[path: i64, argc: i64, argv: i64] {
+    expr t = module_toml[path];
+    if[G_profile != 0] {
+        // read even when -O decides: a bad value is reported either way
+        expr popt = profile_opt[t, G_profile];
+        if[byte_of[cstr_addr[drv_opt_flag[]]] == 0] {
+            drv_set_option["opt", popt];
+        };
+        if[profile_debug[t, G_profile] == 1] {
+            drv_set_option["debug", 1];
+            unit_forward["-g"];
+        };
+    };
+    expr words = settings_words[t, argc, argv, (drv_getenv["SIGMA_JOBS"] != 0) as i64];
+    expr n     = vec_len[words];
+    mut k: i64 = 0;
+    limit[k < n][k +%= 1] {
+        expr a     = vec_at[words, k];
+        expr first = k;
+        if[cstr_eq[a, "-C"] == 1 || cstr_eq[a, "-Z"] == 1] {
+            set k +%= 1;
+            check_option[cstr_at[a], vec_at[words, k]];
+        } elif[cstr_eq[a, "-L"] == 1] {
+            set k +%= 1;
+            use_add_libdir[vec_at[words, k]];
+            drv_link_dir[vec_at[words, k]];
+        } else {
+            set k +%= cli_driver_option[vec_words[words], k, n] -% 1;
+        };
+        if[cli_option_forward[a, 0] == 1] {
+            mut f: i64 = first;
+            limit[f <= k][f +%= 1] {
+                unit_forward[cstr_at[vec_at[words, f]]];
+            };
+        };
+    };
 }
 
 export func fe_main[argc: i64, argv: i64] return[i64] {
@@ -483,6 +657,22 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
             } elif[cstr_eq[a, "--no-receipt"] == 1] {
                 // the footer while it compiles, no receipt line (sigc run)
                 pr_set_receipt[0];
+            } elif[cstr_eq[a, "--no-settings"] == 1] {
+                // SIGMA.toml's settings do not apply (a tool's own compile)
+                set G_nosettings = 1;
+            } elif[cstr_eq[a, "--profile"] == 1] {
+                // a build mode's level and debug info (book 24.2)
+                set k += 1;
+                if[k >= argc] {
+                    return usage[];
+                };
+                set G_profile = cstr_addr[cli_argv_at[argv, k]];
+                if[profile_known[G_profile] == 0] {
+                    err_cstr["sigc: unknown profile "];
+                    err_cstr[cstr_at[G_profile]];
+                    err_cstr[" (debug, release, size or profile)\n"];
+                    return 2;
+                };
             } elif[cstr_eq[a, "--test-members"] == 1] {
                 // a test batch (sigc test): each imported b<K>.sig is a
                 // test build of its own, run by its batch_main_<K>
@@ -570,90 +760,9 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
                 if[k >= argc] {
                     return usage[];
                 };
-                expr zo = cstr_addr[cli_argv_at[argv, k]];
-                if[cstr_eq[zo, "contract-off"] == 1] {
-                    opt_set[OPT_CONTRACT_OFF];
-                } elif[cstr_eq[zo, "zork-traces=off"] == 1] {
-                    // no return traces (book 23.5.1)
-                    opt_set[OPT_NO_TRACES];
-                } elif[cstr_eq[zo, "zork-traces=on"] == 1] {
-                    // the default
-                } elif[cstr_eq[zo, "report-checks"] == 1] {
-                    opt_set[OPT_REPORT_CHECKS];
-                } elif[cstr_eq[zo, "deny-unchecked"] == 1] {
-                    opt_set[OPT_DENY_UNCHECKED];
-                } elif[cstr_eq[zo, "bounds-check=off"] == 1] {
-                    opt_set[OPT_NO_BOUNDS];
-                } elif[cstr_eq[zo, "unsafe-pointers"] == 1] {
-                    opt_set[OPT_UNSAFE_PTRS];
-                } elif[cstr_eq[zo, "internals"] == 1] {
-                    opt_set[OPT_INTERNALS];
-                } elif[cstr_eq[zo, "unsafe-union-cast"] == 1] {
-                    opt_set[OPT_UNSAFE_UNION];
-                } elif[starts_with[zo, "zork-tone="] == 1] {
-                    // the voice of Zork's explanations (an easter egg, sigma/zork/tone)
-                    if[zork_set_tone[zo +% 10] == 0] {
-                        err_cstr["sigc: unknown zork tone "];
-                        err_cstr[cstr_at[zo +% 10]];
-                        err_cstr["\n"];
-                        return 2;
-                    };
-                } elif[cstr_eq[zo, "zork-prose"] == 1 || cstr_eq[zo, "zork-prose=on"] == 1] {
-                    // a report's explanation as a paragraph (book 23.12.1)
-                    zork_set_prose[1];
-                } elif[cstr_eq[zo, "zork-prose=off"] == 1] {
-                    zork_set_prose[0];
-                } elif[starts_with[zo, "zork-about="] == 1] {
-                    // sig explain --about (cli/explain): one report only
-                    if[zh_about_set[zo +% 11] == 0] {
-                        return usage[];
-                    };
-                } elif[starts_with[zo, "zork-format="] == 1] {
-                    if[cstr_eq[zo +% 12, "json"] == 1] {
-                        zork_set_format[1];
-                    } elif[cstr_eq[zo +% 12, "text"] == 1] {
-                        zork_set_format[0];
-                    } else {
-                        err_cstr["sigc: unknown zork format "];
-                        err_cstr[cstr_at[zo +% 12]];
-                        err_cstr["\n"];
-                        return 2;
-                    };
-                } elif[starts_with[zo, "zork-max-errors="] == 1] {
-                    // stop after N errors (0: never), default 20
-                    expr n = cli_parse_uint[zo +% 16, 1];
-                    if[n < 0] {
-                        err_cstr["sigc: invalid unsigned integer for -Z zork-max-errors: "];
-                        err_cstr[cstr_at[zo +% 16]];
-                        err_cstr["\n"];
-                        return 2;
-                    };
-                    zork_set_max_errors[n];
-                } elif[starts_with[zo, "cte-ops="] == 1] {
-                    expr n = cli_parse_uint[zo +% 8, 1];
-                    if[n < 0] {
-                        err_cstr["sigc: invalid unsigned integer for -Z cte-ops: "];
-                        err_cstr[cstr_at[zo +% 8]];
-                        err_cstr["\n"];
-                        return 2;
-                    };
-                    cte_set_limit[1, n];
-                } elif[starts_with[zo, "cte-depth="] == 1] {
-                    expr n = cli_parse_uint[zo +% 10, 1];
-                    if[n < 0] {
-                        err_cstr["sigc: invalid unsigned integer for -Z cte-depth: "];
-                        err_cstr[cstr_at[zo +% 10]];
-                        err_cstr["\n"];
-                        return 2;
-                    };
-                    cte_set_limit[2, n];
-                } elif[cstr_eq[zo, "bounds-check=on"] == 0] {
-                    err_cstr["sigc: unknown option "];
-                    err_cstr[cstr_at[a]];
-                    err_cstr[" "];
-                    err_cstr[cstr_at[zo]];
-                    err_cstr["\n"];
-                    return 2;
+                expr zrc = check_option[cstr_at[a], cstr_addr[cli_argv_at[argv, k]]];
+                if[zrc != 0] {
+                    return zrc;
                 };
             } elif[cstr_eq[a, "--internc-decl"] == 1] {
                 // an internc block's C, preprocessed: its declarations
@@ -743,6 +852,13 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
                 drv_set_emit[];
             };
             drv_set_outbase[outp];
+            // a module compile is given the program's settings as options
+            if[unit_mode[] == 0 && G_nosettings == 0] {
+                apply_settings[path, argc, argv];
+                if[G_fix == 1] {
+                    zork_set_max_errors[0];
+                };
+            };
             drv_config[path];
             if[zork_error_count[] > 0] {
                 return 1;
@@ -906,6 +1022,13 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
             };
         };
         parse_set_skip_bodies[0];
+        if[um == 0 && G_nit == 0 && G_nosettings == 0] {
+            // sigc nit keeps no result of a file whose check reports something
+            settings_check[module_toml[path]];
+            // shown now: the module compiles make the driver drop the
+            // warnings it holds, and none of them reports this one again
+            zork_flush[];
+        };
         if[um == 0] {
             // import cycles may not order two initializations (book 18.6)
             use_check_cycles[];
@@ -942,7 +1065,7 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
                 // the project cache's GC, at most hourly (unit.sig)
                 unit_cache_gc_auto[cstr_addr[path_abs[rdir]]];
             };
-            if[urc == 0 && depsp != 0 && write_deps[depsp] != 0] {
+            if[urc == 0 && depsp != 0 && write_deps[depsp, 0] != 0] {
                 zork_reason["deps-write"];
                 zork_what[cstr_at[depsp]];
                 zork_report[PH_DRIVER, "D041", "Failed to write the dependency file", 0 -% 1, 0];
@@ -1007,7 +1130,7 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
         if[zork_error_count[] > 0] {
             return 1;
         };
-        if[depsp != 0 && write_deps[depsp] != 0] {
+        if[depsp != 0 && write_deps[depsp, 0] != 0] {
             zork_reason["deps-write"];
             zork_what[cstr_at[depsp]];
             zork_report[PH_DRIVER, "D041", "Failed to write the dependency file", 0 -% 1, 0];
@@ -1307,14 +1430,6 @@ export func dir_of[path: i64] return[cstr] {
 }
 
 // ── the loaded program, for unit.sig ────────────────────────────────────
-
-export func starts_with[s: i64, w_text: cstr] return[i64] {
-    expr n = cstr_len[w_text];
-    if[cstr_len[cstr_at[s]] < n] {
-        return 0;
-    };
-    return mem_eq[s, n, w_text, n];
-}
 
 // main returning T!E (book 23.8): the root's main becomes __sigma_main and
 // a glue main reports an Err through std::zork::boundary (exit status 1).

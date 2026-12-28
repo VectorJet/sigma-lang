@@ -173,34 +173,34 @@ store Paragraph {
 
     // the entity named name (made when new): its noun ("" for none) and
     // gender (IT, SHE, HE, THEY)
-    op entity[self: Paragraph, name: str, noun: str, gender: i64] return[i64] {
+    op entity[self: inout Paragraph, name: str, noun: str, gender: i64] return[i64] {
         return find_entity[self, name, noun, gender];
     }
 
     // e is what the paragraph is about: it stays pronounable
-    op topic_is[self: Paragraph, e: i64] { set self.topic = e; }
+    op topic_is[self: inout Paragraph, e: i64] { set self.topic = e; }
 
     // a mention of entity e: its name, or a pronoun when the paragraph allows
-    op mention[self: Paragraph, e: i64] return[i64] {
+    op mention[self: inout Paragraph, e: i64] return[i64] {
         return add_np[self, NP_ENTITY | NP_IDENT, "", e];
     }
 
     // the same, but a first mention says its noun: "the function fill"
-    op intro[self: Paragraph, e: i64] return[i64] {
+    op intro[self: inout Paragraph, e: i64] return[i64] {
         return add_np[self, NP_ENTITY | NP_IDENT | NP_INTRO, "", e];
     }
 
     // ── noun phrases ────────────────────────────────────────────────────
 
-    op name[self: Paragraph, s: str] return[i64] { return add_np[self, 0, s, 0]; }
+    op name[self: inout Paragraph, s: str] return[i64] { return add_np[self, 0, s, 0]; }
     // an identifier from code: keeps its case at the start of a sentence
-    op ident[self: Paragraph, s: str] return[i64] { return add_np[self, NP_IDENT, s, 0]; }
+    op ident[self: inout Paragraph, s: str] return[i64] { return add_np[self, NP_IDENT, s, 0]; }
     // "a"/"an" picked by sound: p.a["element"] -> "an element"
-    op a[self: Paragraph, s: str] return[i64] { return add_np[self, NP_INDEF, s, 0]; }
-    op the[self: Paragraph, s: str] return[i64] { return add_np[self, NP_DEF, s, 0]; }
+    op a[self: inout Paragraph, s: str] return[i64] { return add_np[self, NP_INDEF, s, 0]; }
+    op the[self: inout Paragraph, s: str] return[i64] { return add_np[self, NP_DEF, s, 0]; }
 
     // a pronoun: person 1-3, plural, gender (person 3 singular)
-    op pronoun[self: Paragraph, person: i64, plural: bool, gender: i64] return[i64] {
+    op pronoun[self: inout Paragraph, person: i64, plural: bool, gender: i64] return[i64] {
         mut f = NP_PRONOUN;
         if[plural] {
             set f |= NP_PLURAL;
@@ -214,7 +214,7 @@ store Paragraph {
     }
 
     // mark a noun phrase plural ("bytes are"); for a possessive, its tail
-    op plural[self: Paragraph, h: i64] return[i64] {
+    op plural[self: inout Paragraph, h: i64] return[i64] {
         mut r = np_at[self, h];
         set r.flags |= NP_PLURAL;
         np_put[self, h, r];
@@ -222,7 +222,7 @@ store Paragraph {
     }
 
     // possessive: p.poss[p.mention[ring], "length"] -> "Ring's length" / "its length"
-    op poss[self: Paragraph, h: i64, tail: str] return[i64] {
+    op poss[self: inout Paragraph, h: i64, tail: str] return[i64] {
         mut r = np_at[self, h];
         set r.flags |= NP_POSS;
         set r.tail = tail;
@@ -231,7 +231,7 @@ store Paragraph {
     }
 
     // a list joined by conj ("and", "or"): "n, out and r"
-    op list[self: Paragraph, conj: str, members: slice[i64]] return[i64] {
+    op list[self: inout Paragraph, conj: str, members: slice[i64]] return[i64] {
         expr h     = add_np[self, NP_COORD, "", 0];
         mut r      = np_at[self, h];
         set r.conj = conj;
@@ -243,12 +243,12 @@ store Paragraph {
     }
 
     // one more member for the list h (one started with fewer, or none)
-    op include[self: Paragraph, h: i64, np: i64] { list_add[self, h, np]; }
+    op include[self: inout Paragraph, h: i64, np: i64] { list_add[self, h, np]; }
 
     // ── clauses ─────────────────────────────────────────────────────────
 
     // a clause: subject (a noun phrase, or 0) and verb ("take", "carry out")
-    op clause[self: Paragraph, subj: i64, verb: str] return[i64] {
+    op clause[self: inout Paragraph, subj: i64, verb: str] return[i64] {
         expect[self.clauses.push[Clause[
             flags = 0,
             tense = PRESENT,
@@ -268,68 +268,68 @@ store Paragraph {
         return self.clauses.count[];
     }
 
-    op object[self: Paragraph, c: i64, np: i64] {
+    op object[self: inout Paragraph, c: i64, np: i64] {
         mut r     = cl_at[self, c];
         set r.obj = np;
         cl_put[self, c, r];
     }
-    op indirect[self: Paragraph, c: i64, np: i64] {
+    op indirect[self: inout Paragraph, c: i64, np: i64] {
         mut r      = cl_at[self, c];
         set r.iobj = np;
         cl_put[self, c, r];
     }
     // a complement after the verb: "is *positive*", "changes it *in place*"
-    op complement[self: Paragraph, c: i64, s: str] {
+    op complement[self: inout Paragraph, c: i64, s: str] {
         mut r      = cl_at[self, c];
         set r.comp = s;
         cl_put[self, c, r];
     }
     // a noun phrase complement: "Ring is *a store*"
-    op complement_np[self: Paragraph, c: i64, np: i64] {
+    op complement_np[self: inout Paragraph, c: i64, np: i64] {
         mut r         = cl_at[self, c];
         set r.comp_np = np;
         cl_put[self, c, r];
     }
     // an adverb in the verb group: "has *never* run", "*never* panics"
-    op adverb[self: Paragraph, c: i64, s: str] {
+    op adverb[self: inout Paragraph, c: i64, s: str] {
         mut r     = cl_at[self, c];
         set r.adv = s;
         cl_put[self, c, r];
     }
-    op particle[self: Paragraph, c: i64, s: str] {
+    op particle[self: inout Paragraph, c: i64, s: str] {
         mut r     = cl_at[self, c];
         set r.prt = s;
         cl_put[self, c, r];
     }
-    op modal[self: Paragraph, c: i64, s: str] {
+    op modal[self: inout Paragraph, c: i64, s: str] {
         mut r       = cl_at[self, c];
         set r.modal = s;
         cl_put[self, c, r];
     }
-    op front[self: Paragraph, c: i64, s: str] {
+    op front[self: inout Paragraph, c: i64, s: str] {
         mut r       = cl_at[self, c];
         set r.front = s;
         cl_put[self, c, r];
     }
-    op post[self: Paragraph, c: i64, s: str] {
+    op post[self: inout Paragraph, c: i64, s: str] {
         mut r      = cl_at[self, c];
         set r.post = s;
         cl_put[self, c, r];
     }
-    op tense[self: Paragraph, c: i64, t: i64] {
+    op tense[self: inout Paragraph, c: i64, t: i64] {
         mut r       = cl_at[self, c];
         set r.tense = t;
         cl_put[self, c, r];
     }
-    op negate[self: Paragraph, c: i64] { cl_flag[self, c, CL_NEG]; }
+    op negate[self: inout Paragraph, c: i64] { cl_flag[self, c, CL_NEG]; }
     // the object becomes the subject; a subject, if any, becomes "by X"
-    op passive[self: Paragraph, c: i64] { cl_flag[self, c, CL_PASSIVE]; }
-    op perfect[self: Paragraph, c: i64] { cl_flag[self, c, CL_PERFECT]; }
-    op progressive[self: Paragraph, c: i64] { cl_flag[self, c, CL_PROG]; }
-    op imperative[self: Paragraph, c: i64] { cl_flag[self, c, CL_IMP]; }
+    op passive[self: inout Paragraph, c: i64] { cl_flag[self, c, CL_PASSIVE]; }
+    op perfect[self: inout Paragraph, c: i64] { cl_flag[self, c, CL_PERFECT]; }
+    op progressive[self: inout Paragraph, c: i64] { cl_flag[self, c, CL_PROG]; }
+    op imperative[self: inout Paragraph, c: i64] { cl_flag[self, c, CL_IMP]; }
 
     // a prepositional phrase: p.pp[c, "after", p.the["call"]]
-    op pp[self: Paragraph, c: i64, prep: str, np: i64] {
+    op pp[self: inout Paragraph, c: i64, prep: str, np: i64] {
         expect[self.pps.push[Pp[prep = prep, np = np, next = 0]]];
         expr h = self.pps.count[];
         mut r  = cl_at[self, c];
@@ -350,30 +350,30 @@ store Paragraph {
     // ── plans ───────────────────────────────────────────────────────────
 
     // a leaf: a clause, or text already written ("'n' is a signed integer")
-    op leaf[self: Paragraph, c: i64] return[i64] { return add_node[self, PK_CLAUSE, c, ""]; }
-    op words[self: Paragraph, s: str] return[i64] { return add_node[self, PK_TEXT, 0, s]; }
+    op leaf[self: inout Paragraph, c: i64] return[i64] { return add_node[self, PK_CLAUSE, c, ""]; }
+    op words[self: inout Paragraph, s: str] return[i64] { return add_node[self, PK_TEXT, 0, s]; }
 
     // aggregation: neighbours sharing a subject say it once, "x is a slice
     // and is sorted, and y is empty"
-    op join[self: Paragraph, kids: slice[i64]] return[i64] { return add_rel[self, R_AND, kids]; }
+    op join[self: inout Paragraph, kids: slice[i64]] return[i64] { return add_rel[self, R_AND, kids]; }
     // steps: "first A, then B, and then C"
-    op seq[self: Paragraph, kids: slice[i64]] return[i64] { return add_rel[self, R_SEQ, kids]; }
+    op seq[self: inout Paragraph, kids: slice[i64]] return[i64] { return add_rel[self, R_SEQ, kids]; }
     // each its own sentence
-    op para[self: Paragraph, kids: slice[i64]] return[i64] { return add_rel[self, R_PARA, kids]; }
+    op para[self: inout Paragraph, kids: slice[i64]] return[i64] { return add_rel[self, R_PARA, kids]; }
     // one more part for a join, seq or para node
-    op append[self: Paragraph, h: i64, part: i64] { add_child[self, h, part]; }
-    op so[self: Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_CAUSE, [a, b]]; }
-    op because[self: Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_BECAUSE, [a, b]]; }
-    op but[self: Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_CONTRAST, [a, b]]; }
+    op append[self: inout Paragraph, h: i64, part: i64] { add_child[self, h, part]; }
+    op so[self: inout Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_CAUSE, [a, b]]; }
+    op because[self: inout Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_BECAUSE, [a, b]]; }
+    op but[self: inout Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_CONTRAST, [a, b]]; }
     // "if A, B"
-    op when[self: Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_COND, [a, b]]; }
+    op when[self: inout Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_COND, [a, b]]; }
     // "A: B"
-    op elab[self: Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_ELAB, [a, b]]; }
+    op elab[self: inout Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_ELAB, [a, b]]; }
     // "although A, B"
-    op although[self: Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_CONCESSION, [a, b]]; }
+    op although[self: inout Paragraph, a: i64, b: i64] return[i64] { return add_rel[self, R_CONCESSION, [a, b]]; }
 
     // tag a node with its message kind, for schemas; returns it
-    op tag[self: Paragraph, h: i64, kind: str] return[i64] {
+    op tag[self: inout Paragraph, h: i64, kind: str] return[i64] {
         mut r     = node_at[self, h];
         set r.tag = kind;
         node_put[self, h, r];
@@ -383,7 +383,7 @@ store Paragraph {
     // a schema: its parts, space-separated ("identity params+ contracts?").
     // "x+" gathers every message tagged x into one sentence; "x" or "x?"
     // takes the first. A schema with a known name replaces it.
-    op schema[self: Paragraph, name: str, parts: str] {
+    op schema[self: inout Paragraph, name: str, parts: str] {
         over[i = 0 until self.schemas.count[]] {
             if[strings::equal[self.schemas.get[i].name, name]] {
                 self.schemas.put[i, Schema[name = name, parts = parts]];
@@ -395,7 +395,7 @@ store Paragraph {
 
     // the children of h ordered by the schema named: a para node (h itself
     // when the schema is unknown)
-    op order[self: Paragraph, name: str, h: i64] return[i64] {
+    op order[self: inout Paragraph, name: str, h: i64] return[i64] {
         return schema_apply[self, name, h];
     }
 
@@ -403,7 +403,7 @@ store Paragraph {
 
     // append the plan h as finished prose: its sentences, a space before
     // each but the first in the paragraph
-    op write[self: Paragraph, h: i64] {
+    op write[self: inout Paragraph, h: i64] {
         if[self.out.count[] > 0] {
             put[self, " "];
         };
@@ -411,7 +411,7 @@ store Paragraph {
     }
 
     // the text so far (owned by the paragraph)
-    op text[self: Paragraph] return[str] { return self.out.as_str[]; }
+    op text[self: Paragraph] return[str from self] { return self.out.as_str[]; }
 
     // the text so far, a copy the caller owns (text::free)
     op to_owned[self: Paragraph] return[own str!heap::AllocError] { return self.out.to_owned[]; }
@@ -422,12 +422,12 @@ store Paragraph {
     }
 
     // forget the text and the discourse; the structures stay usable
-    op clear[self: Paragraph] {
+    op clear[self: inout Paragraph] {
         self.out.clear[];
         reset_discourse[self];
     }
 
-    op deinit[self: Paragraph] {
+    op deinit[self: inout Paragraph] {
         self.nps.deinit[];
         self.pps.deinit[];
         self.clauses.deinit[];

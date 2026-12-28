@@ -602,10 +602,16 @@ mode[functional];
 @zork explain[
     "S018",
     why,
-    "This {&pointer} {&point:3s} into memory that was {&move:part} or {&free:part} since it was {&take:part}.",
+    "This {&pointer} {&point:3s} into memory that was {&move:part}, {&free:part} or lent to an inout {&parameter} since it was {&take:part}, so what it {&point:3s} at may {&be} gone.",
 ];
+@zork explain["S018", fix, "{&take} it again after that, or {&copy} what it {&point:3s} at before."];
 
 @zork explain["S019", why, "An inout {&argument} must {&be} the only way to {&reach} its memory during the {&call}."];
+@zork explain[
+    "S019",
+    fix,
+    "{&declare} a {&parameter} that is to {&be} lent on inout itself, or {&copy} the other {&argument} first.",
+];
 
 @zork explain["S020", why, "An owned {&value} has exactly one {&owner}, so it cannot {&be} {&copy:part}."];
 @zork explain["S020", fix, "{&move} it with take or swap."];
@@ -694,6 +700,14 @@ mode[functional];
 
 @zork explain["D041", why, "The {&file} could not {&be} {&open:part}."];
 @zork explain["D041", fix, "Check that the {&path} {&exist:3s} and is readable."];
+
+@zork explain["D055", why, "sigc reads no setting named {symbol}, so this line changes nothing.", "toml-unknown"];
+@zork explain[
+    "D055",
+    fix,
+    "[Write {suggestion}][Remove it, or keep the project's own data in a table such as \\[project\\]].",
+    "toml-unknown",
+];
 
 @zork explain[
     "D049",

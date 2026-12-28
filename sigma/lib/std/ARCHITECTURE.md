@@ -119,6 +119,9 @@ downloaded into `build/external/formats` by `tools/formats/fetch-refs.sigs`.
 * `core/slices.sig` — generic slice[T] ops (equal, index_of, find, flip, copy,
   prefix/suffix, ...) plus `sum`/`min_of`/`max_of` over any `num` element
   type; T is inferred from the slice: `slices::sum[xs[..]]`.
+* `core/sort.sig` — in-place `sort` for any `num`, `sort_by` and
+  `sort_stable_by` with a closure for the order. No allocation. Tests:
+  `tests/integration/libsig-unit/sort_test.sig`.
 * `core/order.sig` — `min`, `max`, `clamp` generic over `num` (NaN-ignoring
   for floats). Float-free, so arm32/GBA code can import it.
 * `core/strings.sig` — byte classification, str compare/search/trim, FNV-1a hash,

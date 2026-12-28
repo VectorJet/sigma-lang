@@ -230,7 +230,7 @@ internal @unsafe func write_value_at[
                 mut pointer_options = options;
                 pointer_options.set_verb[120];
                 pointer_options.set_alternate[!options.alternate[]];
-                return integer::write_unsigned[w, bitcast[deref[p, rawptr], i64] as u64, pointer_options];
+                return integer::write_unsigned[w, bitcast[deref[p, rawptr], i64] as[truncate, u64], pointer_options];
             };
             return write_cstr[w, deref[p, rawptr], options];
         };
@@ -241,7 +241,11 @@ internal @unsafe func write_value_at[
             mut pointer_options = options;
             pointer_options.set_verb[120];
             pointer_options.set_alternate[!options.alternate[]];
-            return integer::write_unsigned[w, deref[p, pointer::Pointer].raw_address[] as u64, pointer_options];
+            return integer::write_unsigned[
+                w,
+                deref[p, pointer::Pointer].raw_address[] as[truncate, u64],
+                pointer_options,
+            ];
         };
         return Err[error::FormatError.UnsupportedType];
     };

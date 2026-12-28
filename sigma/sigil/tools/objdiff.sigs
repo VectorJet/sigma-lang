@@ -421,7 +421,7 @@ store report {
     mut n: i64;
 }
 
-func bad[r: report, msg: str] return[i64!_] {
+func bad[r: inout report, msg: str] return[i64!_] {
     set r.n += 1;
     if[r.n <= 20] {
         r.b.append[msg]?;
@@ -430,7 +430,7 @@ func bad[r: report, msg: str] return[i64!_] {
     return Ok[0];
 }
 
-func compare[a: elf, b: elf, ta: script::table, tb: script::table, r: report] return[i64!_] {
+func compare[a: elf, b: elf, ta: script::table, tb: script::table, r: inout report] return[i64!_] {
     // every row key of either side, sorted
     mut kb = text::builder_new[heap::default_allocator[]];
     over[i = 0 until ta.count[]] {
