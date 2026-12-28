@@ -707,6 +707,46 @@ splitagain(Fn *fn)
 	}
 }
 
+/* Loops over small local arrays go (unroll.c), and the arrays with them:
+ * their elements are values from here on, which the scalar passes see for
+ * the first time. Not validated (tv): it compares block by block */
+static void
+unrollall(Fn *fn)
+{
+	int r;
+
+	filluse(fn);
+	for (r=0; r<64 && unroll(fn); r++) {
+		fillcfg(fn);
+		filluse(fn);
+		filldom(fn);
+		ssacheck(fn);
+		run_pass(PSGvn, fn);
+		fillcfg(fn);
+		simplcfg(fn);
+		filluse(fn);
+		filldom(fn);
+	}
+	if (!r)
+		return;
+	splitagain(fn);
+	untype(fn);
+	filldom(fn);
+	filluse(fn);
+	run_pass(PSRanges, fn);
+	run_pass(PSCombine0, fn);
+	run_pass(PSGvn, fn);
+	fillcfg(fn);
+	simplcfg(fn);
+	filluse(fn);
+	filldom(fn);
+	fillloop(fn);
+	fillalias(fn);
+	loadopt(fn);
+	filluse(fn);
+	ssacheck(fn);
+}
+
 static int
 isfpr(Ref r)
 {
@@ -1016,6 +1056,8 @@ func_body(Sink *sink, Fn *fn)
 				filldom(fn);
 			}
 		}
+		if (!skip("unroll"))
+			unrollall(fn);
 		run_pass(PSGcm, fn);
 		filluse(fn);
 		ssacheck(fn);
@@ -1071,13 +1113,29 @@ func_body(Sink *sink, Fn *fn)
 		/* after loopvec: what it left runs one lane at a time */
 		if (!skip("loopfwd")) {
 			Fn *tv;
+			/* the block numbers in use and dom info are the cfg's: where
+			 * ifconvert does not run (rv64), a block may go only here */
 			fillcfg(fn);
+			filluse(fn);
+			filldom(fn);
 			tv = tv_begin(fn);
 			if (loopfwd(fn))
 				sweepaddr(fn);
 			tv_end("loopfwd", fn, tv);
 			ssacheck(fn);
 		}
+	}
+	if (optlevel >= 2 && !skip("slp")) {
+		Fn *tv;
+		fillcfg(fn);
+		filluse(fn);
+		filldom(fn);
+		filldepth(fn);
+		fillloop(fn);
+		tv = tv_begin(fn);
+		slp(fn);
+		tv_end("slp", fn, tv);
+		ssacheck(fn);
 	}
 	if (optlevel >= 1 && pass_on(PSPhisimpl1)) {
 		phisimpl(fn, 1);

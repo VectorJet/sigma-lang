@@ -430,6 +430,39 @@ mulshadd(Ins *i, uint64_t u)
 	i->arg[1] = getcon(s, cfn);
 }
 
+/* x * 2.0 is x + x, exactly, and an addition is the shorter operation. Not
+ * when the product may join the sum it goes into (contract) */
+static void
+dbl(Ins *i)
+{
+	Tmp *t;
+	Con *c;
+	Use *u;
+	int n;
+
+	for (n=0; n<2; n++) {
+		if (rtype(i->arg[n]) != RCon || rtype(i->arg[!n]) != RTmp)
+			continue;
+		c = &cfn->con[i->arg[n].val];
+		if (c->type != CBits
+		|| (i->cls == Kd ? (uint64_t)c->bits.i != 0x4000000000000000ull
+		    : (uint32_t)c->bits.i != 0x40000000u))
+			continue;
+		if (i->contract && rtype(i->to) == RTmp) {
+			t = &cfn->tmp[i->to.val];
+			for (u=t->use; u<&t->use[t->nuse]; u++)
+				if (u->type == UIns && (u->u.ins->op == Oadd
+				|| u->u.ins->op == Osub))
+					return;
+		}
+		i->op = Oadd;
+		i->arg[n] = i->arg[!n];
+		i->sigil_arg_ty[n] = i->sigil_arg_ty[!n];
+		i->contract = 0;
+		return;
+	}
+}
+
 static void
 lateins(Ins *i)
 {
@@ -448,6 +481,10 @@ lateins(Ins *i)
 		i->sigil_arg_ty[1] = NULL;
 		return;
 	}
+	if (i->op == Omul && KBASE(k) == 1 && !skip("mul2")) {
+		dbl(i);
+		return;
+	}
 	if (!isunk(k) || rtype(i->arg[1]) != RCon)
 		return;
 	if (!cval(i->arg[1], k, &c))
@@ -458,6 +495,18 @@ lateins(Ins *i)
 		if (ispow2(u) && u > 1) {
 			i->op = Oshl;
 			i->arg[1] = getcon(ulog2(u), cfn);
+		} else if (ispow2(k == Kl ? -u : (uint32_t)-u)
+		&& u != (k == Kl ? ~(uint64_t)0 : 0xffffffffu)
+		&& rtype(i->arg[0]) == RTmp && !skip("mulneg")) {
+			/* x * -8, an index counting down: -(x << 3) */
+			Ref t = newtmp("mn", k, cfn);
+			u = k == Kl ? -u : (uint32_t)-u;
+			cpush((Ins){.op = Oshl, .cls = k, .to = t,
+				.arg = {i->arg[0], getcon(ulog2(u), cfn)}});
+			i->op = Oneg;
+			i->arg[0] = t;
+			i->arg[1] = R;
+			i->sigil_arg_ty[0] = i->sigil_arg_ty[1] = NULL;
 		} else if (u > 2 && strncmp(T.name, "arm64", 5) == 0
 		&& rtype(i->arg[0]) == RTmp && !skip("mulshadd"))
 			mulshadd(i, u);

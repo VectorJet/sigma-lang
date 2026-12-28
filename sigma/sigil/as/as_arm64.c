@@ -1090,6 +1090,14 @@ simd(Ctx *c, const char *mn, Op *o, int n)
 	if (n >= 2 && o[0].kind == OP_REG && (o[0].r.k == K_V || o[0].r.k == K_VE
 	|| (o[1].kind == OP_REG && (o[1].r.k == K_V || o[1].r.k == K_VE)))) {
 		Reg *d = &o[0].r;
+		if (n == 3 && !strcmp(mn, "fmul") && want_regs(o, 3, 3)
+		&& d->k == K_V && d->esz == 8 && o[1].r.k == K_V
+		&& o[2].r.k == K_VE && o[2].r.esz == 8 && o[2].r.idx == 0) {
+			put(c, (uint32_t)vq(d) << 30 | 0x0fc09000u
+				| (uint32_t)rnum(&o[2].r) << 16
+				| (uint32_t)rnum(&o[1].r) << 5 | (uint32_t)rnum(d));
+			return 1;
+		}
 		if (n == 3 && want_regs(o, 3, 3) && d->k == K_V && o[1].r.k == K_V
 		&& o[2].r.k == K_V) {
 			for (i = 0; i < sizeof t3 / sizeof t3[0]; i++)
@@ -1126,6 +1134,10 @@ simd(Ctx *c, const char *mn, Op *o, int n)
 			if ((!strcmp(mn, "mvn") || !strcmp(mn, "not")) && d->k == K_V && s->k == K_V) {
 				put(c, (uint32_t)vq(d) << 30 | 0x2e205800u | (uint32_t)rnum(s) << 5
 					| (uint32_t)rnum(d));
+				return 1;
+			}
+			if (!strcmp(mn, "faddp") && d->k == K_D && s->k == K_V && s->esz == 8) {
+				put(c, 0x7e70d800u | (uint32_t)rnum(s) << 5 | (uint32_t)rnum(d));
 				return 1;
 			}
 			if (!strcmp(mn, "cnt") && d->k == K_V && s->k == K_V) {

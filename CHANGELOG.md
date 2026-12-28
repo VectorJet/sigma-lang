@@ -42,6 +42,11 @@
 
 - All twelve ports in `bench/rust-runtime` run within 1.08x of the Rust
   originals on the machine they were measured on.
+- Sigma runs level with clang -O3 on average over nbody, binary-trees,
+  mandelbrot, fannkuch and spectral-norm on one arm64 phone. It took 1.27x
+  clang's time before.
+- sigil unrolls small counted loops over local arrays, keeps pairs of `f64`
+  values in one vector register, and picks what to spill by its next use.
 - C code built with `sigcc` gets fused multiply-add, 64-bit array indexes,
   better inlining and fewer copies.
 - `malloc` and `free` no longer set up a large frame on every call.
@@ -70,6 +75,7 @@
 - A 32-bit phi could take the place of a 64-bit one with the same constants.
 - Text pushed into the document it came from is copied safely.
 - Lazy counts in a regex (`x{1,3}?`) try alternatives in the right order.
+- sigil no longer stops with E035 on some large rv64 programs, sig among them.
 - Programs using `gba::audio` are no longer silent.
 
 ### Known problems

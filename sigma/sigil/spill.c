@@ -130,13 +130,98 @@ tcmp0(const void *pa, const void *pb)
 	return (cb < ca) ? -1 : (cb > ca);
 }
 
+/* Inside a block, who leaves its register is a matter of what that costs
+ * against how long the register is free (after Belady's rule and Braun and
+ * Hack, "Register Spilling and Live-Range Splitting for SSA-Form
+ * Programs"). Blocks are walked backwards: a value evicted at an
+ * instruction is reloaded just after it, and its register is free up to
+ * the value's occurrence before. The reload is one load; a value with no
+ * slot yet costs its store as well. A sum's running value in straight-line
+ * code has one definition and one use, so by the whole function's count it
+ * is the cheapest of all, and yet the next to be needed. */
+typedef struct {
+	int pos, prev;
+} Occ;
+
+static Occ *occ;     /* occurrences in the block, linked by temporary */
+static uint nocc;
+static int *lastocc; /* by temporary: its last one, or -1 */
+static int curpos;   /* the instruction being spilled around, or -1 */
+static int blkloop;
+static int *defloop; /* by temporary: the loop weight where it is made */
+
+enum { Away = 64 };  /* how far off what the block does not touch is */
+
+static void
+addocc(Ref r, int pos, Fn *fn)
+{
+	if (rtype(r) == RMem) {
+		addocc(fn->mem[r.val].base, pos, fn);
+		addocc(fn->mem[r.val].index, pos, fn);
+		return;
+	}
+	if (rtype(r) != RTmp || r.val < Tmp0)
+		return;
+	vgrow(&occ, ++nocc);
+	occ[nocc-1] = (Occ){pos, lastocc[r.val]};
+	lastocc[r.val] = nocc-1;
+}
+
+static void
+fillocc(Fn *fn, Blk *b)
+{
+	Ins *i;
+	int t;
+	uint n;
+
+	for (t=0; t<ntmp; t++)
+		lastocc[t] = -1;
+	nocc = 0;
+	for (n=0; n<b->nins; n++) {
+		i = &b->ins[n];
+		addocc(i->arg[0], n, fn);
+		addocc(i->arg[1], n, fn);
+		addocc(i->to, n, fn);
+	}
+}
+
+/* instructions the register is free for, over what that costs */
+static double
+worth(int t)
+{
+	int o;
+	double c, d;
+
+	if (t < Tmp0)
+		return -1;
+	while ((o = lastocc[t]) >= 0 && occ[o].pos > curpos)
+		lastocc[t] = occ[o].prev;
+	d = o >= 0 ? curpos - occ[o].pos : curpos + Away;
+	c = 1;
+	if (tmp[t].slot == -1) {
+		/* the store runs where the value is made */
+		c += defloop[t] < blkloop ? (double)defloop[t] / blkloop : 1;
+	}
+	return d / c;
+}
+
+static int
+tcmp2(const void *pa, const void *pb)
+{
+	double a, b;
+
+	a = worth(*(int *)pa);
+	b = worth(*(int *)pb);
+	return a < b ? -1 : a > b ? 1 : tcmp0(pa, pb);
+}
+
 static int
 tcmp1(const void *pa, const void *pb)
 {
 	int c;
 
 	c = bshas(fst, *(int *)pb) - bshas(fst, *(int *)pa);
-	return c ? c : tcmp0(pa, pb);
+	return c ? c : curpos >= 0 ? tcmp2(pa, pb) : tcmp0(pa, pb);
 }
 
 static Ref
@@ -208,7 +293,8 @@ limit(BSet *b, int k, BSet *f)
 	}
 	if (nt > 1) {
 		if (!f)
-			qsort(tarr, nt, sizeof tarr[0], tcmp0);
+			qsort(tarr, nt, sizeof tarr[0],
+				curpos >= 0 ? tcmp2 : tcmp0);
 		else {
 			fst = f;
 			qsort(tarr, nt, sizeof tarr[0], tcmp1);
@@ -533,7 +619,7 @@ void
 spill(Fn *fn)
 {
 	Blk *b, *s1, *s2, *hd, **bp;
-	int j, l, t, k, lvarg[2];
+	int j, l, t, k, near, lvarg[2];
 	uint n;
 	BSet u[1], v[1], w[1], d[1];
 	Ins *i;
@@ -543,6 +629,22 @@ spill(Fn *fn)
 
 	tmp = fn->tmp;
 	ntmp = fn->ntmp;
+	near = optlevel >= 2 && !skip("spillnear");
+	curpos = -1;
+	if (near) {
+		occ = vnew(0, sizeof occ[0], PHeap);
+		lastocc = emalloc(ntmp * sizeof lastocc[0]);
+		defloop = emalloc(ntmp * sizeof defloop[0]);
+		memset(defloop, 0, ntmp * sizeof defloop[0]);
+		for (b=fn->start; b; b=b->link) {
+			for (p=b->phi; p; p=p->link)
+				if (rtype(p->to) == RTmp)
+					defloop[p->to.val] = b->loop;
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (rtype(i->to) == RTmp)
+					defloop[i->to.val] = b->loop;
+		}
+	}
 	bsinit(u, ntmp);
 	bsinit(v, ntmp);
 	bsinit(w, ntmp);
@@ -667,8 +769,13 @@ spill(Fn *fn)
 
 		/* 2. process the block instructions */
 		curi = &insb[NIns];
+		if (near) {
+			fillocc(fn, b);
+			blkloop = b->loop;
+		}
 		for (i=&b->ins[b->nins]; i!=b->ins;) {
 			i--;
+			curpos = near ? i - b->ins : -1;
 			if (regcpy(i)) {
 				i = dopm(b, i, v);
 				continue;
@@ -741,6 +848,7 @@ spill(Fn *fn)
 			if (r)
 				sethint(v, r);
 		}
+		curpos = -1;
 		if (b == fn->start)
 			assert(v->t[0] == (T.rglob | fn->reg));
 		else
@@ -760,6 +868,11 @@ spill(Fn *fn)
 		idup(b, curi, &insb[NIns]-curi);
 	}
 
+	if (near) {
+		vfree(occ);
+		free(lastocc);
+		free(defloop);
+	}
 	sinkstores(fn);
 
 	/* align the locals to a 16 byte boundary */

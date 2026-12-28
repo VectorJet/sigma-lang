@@ -882,6 +882,10 @@ void phisimpl(Fn *, int);
 void licm(Fn *);
 int first_test(Fn *, Blk *, int, Ref, Ref);
 int loopdel(Fn *);
+/* unroll.c */
+int unroll(Fn *);
+/* slp.c */
+int slp(Fn *);
 
 /* idxwide.c */
 void nswext(Fn *);

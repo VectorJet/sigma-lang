@@ -29,3 +29,9 @@ jobs:
 
       - name: Run the complete test suite
         run: make ci
+
+      # as release.yml does: the largest rv64 and arm64 programs there are
+      - name: Cross-build sig for arm64 and rv64
+        run: |
+          SIG_TARGET=arm64 sh tools/sig/link.sh
+          SIG_TARGET=rv64 sh tools/sig/link.sh

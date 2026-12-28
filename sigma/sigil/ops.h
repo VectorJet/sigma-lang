@@ -228,6 +228,9 @@ O(qextd,   T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
  * qins0..7: a with 16-bit word k replaced by the low 16 bits of arg[1];
  * qshuf: pshufd, arg[1] the constant 32-bit word selector */
 O(qnot,    T(e,e,e,d, e,e,e,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+/* NEON only (slp.c), on two f64: the sum of a's lanes; a times the scalar b */
+O(qsumd,   T(e,e,e,d, e,e,e,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(qmuled,  T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 O(qmovmsk, T(d,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 O(qins0,   T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 O(qins1,   T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)

@@ -1503,6 +1503,13 @@ emitq(Ins *i, E *e)
 	case Oqnot:
 		fprintf(e->f, "\tmvn\tv%d.16b, v%d.16b\n", vn(i->to), vn(i->arg[0]));
 		return;
+	case Oqsumd:
+		fprintf(e->f, "\tfaddp\td%d, v%d.2d\n", vn(i->to), vn(i->arg[0]));
+		return;
+	case Oqmuled:
+		fprintf(e->f, "\tfmul\tv%d.2d, v%d.2d, v%d.d[0]\n", vn(i->to),
+			vn(i->arg[0]), vn(i->arg[1]));
+		return;
 	case Oqmaxv:
 	case Oqminv:
 		fprintf(e->f, "\t%s\tb31, v%d.16b\n\tumov\t%s, v31.b[0]\n",
@@ -1564,6 +1571,8 @@ emitq(Ins *i, E *e)
 	if (isqext(i->op)) {
 		k = i->op - Oqextb;
 		j = (int)e->fn->con[i->arg[1].val].bits.i;
+		if (k >= 4 && j == 0 && req(i->to, i->arg[0]))
+			return; /* a scalar is lane 0 */
 		if (k >= 4)
 			fprintf(e->f, "\tdup\t%c%d, v%d.%c[%d]\n", sel[k] == 's'
 				? 's' : 'd', i->to.val - V0, vn(i->arg[0]), sel[k], j);

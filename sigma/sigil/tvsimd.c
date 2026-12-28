@@ -165,6 +165,15 @@ tv_qop(St *s, Ins *i)
 		r.l[0] = ~a.l[0];
 		r.l[1] = ~a.l[1];
 		return vset(s, i->to, &r, pa);
+	case Oqsumd:
+		r.d[0] = a.d[0] + a.d[1];
+		x = r.l[0];
+		goto scalar;
+	case Oqmuled:
+		b.l[0] = tv_ref(s, i->arg[1], &pb);
+		r.d[0] = a.d[0] * b.d[0];
+		r.d[1] = a.d[1] * b.d[0];
+		return vset(s, i->to, &r, pa | pb);
 	case Oqshuf:
 		x = tv_ref(s, i->arg[1], &pb);
 		for (k = 0; k < 4; k++)

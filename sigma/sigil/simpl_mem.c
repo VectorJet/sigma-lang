@@ -293,7 +293,7 @@ memcall(Fn *fn)
 	Blk *b;
 	Ins *i, *nv;
 	uint nn, k;
-	int set, cmp, any, here, t, off, sz;
+	int set, cmp, zero, any, here, t, off, sz, na;
 	int64_t n, c;
 	uint64_t fill;
 	Con *cn;
@@ -309,8 +309,7 @@ memcall(Fn *fn)
 		here = 0;
 		for (k = 0; k < b->nins; k++) {
 			i = &b->ins[k];
-			if (i->op != Ocall || rtype(i->arg[0]) != RCon || !req(i->arg[1], R)
-			|| k < 3 || (k > 3 && isarg(b->ins[k - 4].op)))
+			if (i->op != Ocall || rtype(i->arg[0]) != RCon || !req(i->arg[1], R))
 				goto keep;
 			cn = &fn->con[i->arg[0].val];
 			if (cn->type != CAddr || cn->bits.i != 0)
@@ -318,9 +317,24 @@ memcall(Fn *fn)
 			nm = str(cn->sym.id);
 			set = strcmp(nm, "memset") == 0;
 			cmp = strcmp(nm, "memcmp") == 0 || strcmp(nm, "bcmp") == 0;
-			if (!set && !cmp && strcmp(nm, "memcpy") != 0)
+			/* the runtime's own, which sigc calls for every field or
+			 * element it copies or clears: they look at the alignment
+			 * for the targets where an unaligned word traps */
+			zero = 0;
+			if (strncmp(nm, "__sigma_mem", 11) == 0) {
+				if (SIGIL_PTRSZ != 8 || strncmp(T.name, "rv64", 4) == 0
+				|| skip("rtmemcall"))
+					goto keep;
+				zero = strcmp(nm, "__sigma_memzero") == 0;
+				if (!zero && strcmp(nm, "__sigma_memcpy") != 0)
+					goto keep;
+				set = zero;
+			} else if (!set && !cmp && strcmp(nm, "memcpy") != 0)
 				goto keep;
-			if (b->ins[k - 3].op != Oarg || b->ins[k - 2].op != Oarg
+			na = zero ? 2 : 3;
+			if (k < na || (k > na && isarg(b->ins[k - na - 1].op)))
+				goto keep;
+			if (b->ins[k - na].op != Oarg || b->ins[k - 2].op != Oarg
 			|| b->ins[k - 1].op != Oarg
 			|| !memcon(fn, b->ins[k - 1].arg[0], &n) || n < 0 || n > MemCallMax)
 				goto keep;
@@ -328,17 +342,17 @@ memcall(Fn *fn)
 			? MemCmpMaxByte : MemCmpMax) || i->cls != Kw || !zerotest(fn, i->to)))
 				goto keep;
 			c = 0;
-			if (set && !memcon(fn, b->ins[k - 2].arg[0], &c))
+			if (set && !zero && !memcon(fn, b->ins[k - 2].arg[0], &c))
 				goto keep;
 			if (!here) {
-				/* the instructions so far, but the three arguments */
+				/* the instructions so far, but the arguments */
 				nv = vnew(b->nins + 32, sizeof(Ins), PFn);
 				memcpy(nv, b->ins, k * sizeof(Ins));
 				nn = k;
 				here = 1;
 			}
-			nn -= 3;
-			d = b->ins[k - 3].arg[0];
+			nn -= na;
+			d = b->ins[k - na].arg[0];
 			s = b->ins[k - 2].arg[0];
 			if (cmp) {
 				memcmpput(fn, &nv, &nn, i->to, d, s, n);

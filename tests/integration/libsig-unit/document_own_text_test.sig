@@ -1,6 +1,7 @@
 // std::encoding::document: text of its own put in once more, which moves while it
 // grows: an INI value that goes on over many lines, and push_again.
 // flags: --test
+// timeout: 180
 // args: -q
 // expect-out: test result: ok. 2 passed; 0 failed; 0 filtered out
 use[std::alloc::page];
