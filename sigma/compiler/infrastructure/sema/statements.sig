@@ -575,6 +575,11 @@ export func gset_G_ret_deduced[v: i64] {
     set G_ret_deduced = v;
 }
 
+// the @unsafe { } block being checked, or 0
+export func gget_G_unsafe_block[] return[i64] {
+    return G_unsafe_block;
+}
+
 // shared state: reads of G_unsafe_depth from other modules
 export func gget_G_unsafe_depth[] return[i64] {
     return G_unsafe_depth;

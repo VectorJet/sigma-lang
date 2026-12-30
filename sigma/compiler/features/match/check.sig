@@ -341,15 +341,11 @@ export func pattern_variant[st: i64, pat: i64] return[i64] {
 // The exhaustiveness bitmap is indexed by VORD, not VIDX: aliases share a
 // tag but retain distinct declaration-order slots.
 private @unsafe func variant_seen[seen: i64, v: i64] return[i64] {
-    @unsafe {
-        return deref[bitcast[seen +% as_variant[v].ordinal *% 8, rawptr], i64];
-    };
+    return deref[bitcast[seen +% as_variant[v].ordinal *% 8, rawptr], i64];
 }
 
 private @unsafe func mark_variant_seen[seen: i64, v: i64] {
-    @unsafe {
-        set deref[bitcast[seen +% as_variant[v].ordinal *% 8, rawptr], i64] = 1;
-    };
+    set deref[bitcast[seen +% as_variant[v].ordinal *% 8, rawptr], i64] = 1;
 }
 
 private @unsafe func mark_variant_aliases[st: i64, v: i64, seen: i64] {

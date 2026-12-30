@@ -19,6 +19,9 @@ public-unsafe = [
     "sigma/lib/std/platform/virtual_memory/region make_writable",
     "sigma/lib/std/platform/virtual_memory/region region_for_code",
     "sigma/lib/std/fmt/named named_arg",
+    # the only two ways between a bounds-checked Block and a raw pointer
+    "sigma/lib/std/collections/block address",
+    "sigma/lib/std/collections/block borrow",
     # tests pin the LSE or load/store-exclusive path of every atomic
     "sigma/lib/std/platform/atomic/ops lse_force",
     "sigma/lib/std/fmt/pointer pointer_from_raw",

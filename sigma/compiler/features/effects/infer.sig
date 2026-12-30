@@ -38,7 +38,7 @@ use[vec_at, vec_len, vec_new, vec_push, vec_put from util];
 use[as_sym, sym_some from records];
 use[gget_G_fn, gget_G_unsafe_depth, scc_of, unsafe_block_used from sigma::compiler::core::hooks];
 use[cur_module from sigma::compiler::infrastructure::types::scope];
-use[gget_G_defer from sigma::compiler::infrastructure::sema::statements];
+use[gget_G_defer, gget_G_unsafe_block from sigma::compiler::infrastructure::sema::statements];
 use[apply_callee from sigma::compiler::features::expressions::ast];
 use[raw_body from sigma::compiler::features::asm::check];
 use[rawblock_raw, rawblock_raw_len from sigma::compiler::features::asm::ast];
@@ -267,19 +267,39 @@ export func effect_declares[] {
  * inside an @unsafe { } block the function's own effect[...] clause is
  * trusted, as its @profile is: the author vouches that what the block does
  * amounts to no more than the clause says.
+ *
+ * The block is needed only if something in it goes beyond the clause, which
+ * is known once the sets are solved: G_vouches keeps what each block vouched
+ * for, five words a time: the block, the record, what, whether `what` is a
+ * declaration (1) or effect bits (0), and what a handler around it answers.
  */
+mut G_vouches: i64 = 0;
+
 func vouched_here[r: ptr[effect_record]] return[bool] {
-    if[gget_G_unsafe_depth[] == 0 || r.fn == 0 || node_kind[r.fn] == N_CLOSURE || effect_clause[r.fn] == 0] {
-        return false;
-    };
-    unsafe_block_used[];
-    return true;
+    return gget_G_unsafe_depth[] != 0 && r.fn != 0 && node_kind[r.fn] != N_CLOSURE && effect_clause[r.fn] != 0;
+}
+
+func vouch[r: ptr[effect_record], what: i64, decl: i64] {
+    set G_vouches = list_of[G_vouches];
+    vec_push[G_vouches, cstr_at[gget_G_unsafe_block[]]];
+    vec_push[G_vouches, cstr_at[vec_at[G_er_all, r.index]]];
+    vec_push[G_vouches, cstr_at[what]];
+    vec_push[G_vouches, cstr_at[decl]];
+    vec_push[G_vouches, cstr_at[G_handled]];
+}
+
+export func effect_vouches[] return[i64] {
+    return G_vouches;
 }
 
 // the code at n, being checked, has effects b
 export func effect_note[b: i64, n: i64] {
     expr r = as_effect_record[record_now[]];
-    if[vouched_here[r] || (b & (0 -% 1 -% r.local)) == 0] {
+    if[vouched_here[r]] {
+        vouch[r, b, 0];
+        return;
+    };
+    if[(b & (0 -% 1 -% r.local)) == 0] {
         return;
     };
     set r.local = r.local | b;
@@ -300,6 +320,7 @@ export func effect_uses[d: i64, n: i64] {
     };
     expr r = as_effect_record[record_now[]];
     if[vouched_here[r]] {
+        vouch[r, d, 1];
         set r.vouched = list_of[r.vouched];
         edge_push[r.vouched, d, n];
         return;
@@ -354,6 +375,8 @@ export func effect_iface_value[sd: i64] {
 export func effect_closure[n: i64] {
     expr r = as_effect_record[record_now[]];
     if[vouched_here[r]] {
+        // its captures are known later: count the block as needed
+        unsafe_block_used[];
         return;
     };
     set r.calls = list_of[r.calls];
@@ -609,6 +632,7 @@ export func effect_records[] return[i64] {
 }
 
 export func effects_begin[] {
+    set G_vouches = 0;
     set G_er_all  = 0;
     set G_er_last = 0;
     set G_er_tab  = 0;

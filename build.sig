@@ -78,7 +78,7 @@ func fe_module[t: plan::Target, m: str] {
 }
 
 expr STD_COUNT: i64 = 156;
-expr std_sources: array[str, 157] = [
+expr std_sources: array[str, 159] = [
     "sigma/lib/std/alloc/allocator.sig",
     "sigma/lib/std/alloc/arena.sig",
     "sigma/lib/std/alloc/fixed.sig",
@@ -87,6 +87,7 @@ expr std_sources: array[str, 157] = [
     "sigma/lib/std/alloc/page.sig",
     "sigma/lib/std/alloc/pool.sig",
     "sigma/lib/std/alloc/slab.sig",
+    "sigma/lib/std/collections/block.sig",
     "sigma/lib/std/collections/hashmap.sig",
     "sigma/lib/std/collections/hashset.sig",
     "sigma/lib/std/collections/queue.sig",
@@ -180,6 +181,7 @@ expr std_sources: array[str, 157] = [
     "sigma/lib/std/io/buffered.sig",
     "sigma/lib/std/io/fd.sig",
     "sigma/lib/std/io/format.sig",
+    "sigma/lib/std/io/hold.sig",
     "sigma/lib/std/io/print.sig",
     "sigma/lib/std/io/reader.sig",
     "sigma/lib/std/io/stdio.sig",

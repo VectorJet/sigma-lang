@@ -11,6 +11,9 @@
  * reads within the same parser limit instead of silently truncating replies.
  */
 mode[functional];
+
+use[std::collections::block];
+use[Block, bytes_of, text_at from term::heapbuf];
 use[max from std::core::order];
 use[std::alloc::heap];
 use[std::crypto::base64];
@@ -37,7 +40,7 @@ func encode_text_into[text: str, dst: mut slice[u8]] return[i64] {
 }
 
 private func byte_at[s: str, i: i64] return[i64] {
-    @unsafe { return s[i] as i64; }
+    { return s[i] as i64; }
 }
 
 // Decode a complete terminal OSC 52 reply into caller-owned storage.
@@ -68,7 +71,7 @@ func decode_response[reply: str, dst: mut slice[u8]] return[i64] {
 
 store Osc52Backend {
     mut session:          i64;
-    mut scratch:          i64;
+    mut scratch:          Block;
     mut scratch_capacity: i64;
 }
 
@@ -93,14 +96,14 @@ private func osc52_write[context: i64, text: str] return[bool] {
     @unsafe {
         expr backend = bitcast[context, ptr[Osc52Backend]];
         expr sp      = bitcast[backend.session, ptr[session::session]];
-        expr dst     = view[bitcast[backend.scratch, ptr[u8]], backend.scratch_capacity] as mut slice[u8];
+        expr dst     = bytes_of[backend.scratch, backend.scratch_capacity];
         match base64::encode[text as slice[u8], dst, base64::Alphabet.Standard] {
             Ok[n] => {
                 expr prefix = "\x1b]52;c;";
                 expr suffix = "\x1b\\";
-                sp.write[bitcast[prefix.data, i64], prefix.len as i64];
-                sp.write[backend.scratch, n];
-                sp.write[bitcast[suffix.data, i64], suffix.len as i64];
+                sp.write[prefix];
+                sp.write[text_at[backend.scratch, n]];
+                sp.write[suffix];
                 return true;
             },
             Err[e] => { return false; },
@@ -114,7 +117,7 @@ private func osc52_request[context: i64] return[bool] {
         expr sp      = bitcast[backend.session, ptr[session::session]];
         sp.begin_clipboard_request[];
         expr request = "\x1b]52;c;?\x1b\\";
-        sp.write[bitcast[request.data, i64], request.len as i64];
+        sp.write[request];
         return true;
     }
 }
@@ -125,7 +128,7 @@ func osc52[sp: noescape ptr[session::session]] return[Clipboard] {
         expr backend                 = bitcast[raw, ptr[Osc52Backend]];
         set backend.session          = bitcast[sp, i64];
         set backend.scratch_capacity = base64::encoded_len[MAX_CLIPBOARD, base64::Alphabet.Standard];
-        set backend.scratch          = alloc[backend.scratch_capacity];
+        set backend.scratch          = block::alloc[backend.scratch_capacity];
         return Clipboard[
             context = bitcast[backend, i64],
             write_fn = osc52_write,

@@ -19,7 +19,7 @@
  * ignored; grapheme clusters and their widths as term::text measures them),
  * one line per row.
  */
-caps[fs, proc, env];
+caps[fs, proc, env, unsafe, thread, time];
 use[std::io];
 use[std::script];
 use[std::process::cmd];

@@ -8,7 +8,8 @@
  *   io/writer    the writer interface; fd, stdout/stderr, memory and null sinks
  *   io/buffered  bufw / bufr over any writer / reader; buf_writer / buf_reader on a descriptor
  *   io/format    numbers, hex, chars, padding, floats on a writer
- *   io/terminal  tty queries, raw mode, ANSI, key decoding
+ *   io/terminal  tty queries, raw mode, descriptor waits, ANSI, key decoding
+ *   io/hold      hold descriptors 1 and 2 while a full-screen view is up
  *   io/concurrency  the runtime interface; future, async, concurrent, await,
  *                cancel (after Zig 0.16's Io: concurrency through a value)
  *   io/threaded  a runtime of native threads, one per launched unit

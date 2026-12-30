@@ -33,6 +33,8 @@ A library beside `std` (`use[term::style]`), in layers; each uses only the ones 
 | `markdown` | Markdown with streaming (after opentui's MarkdownRenderable): headings, paragraphs, fenced code (highlighted), quotes, bullet / ordered / task lists, rules, pipe tables (via `texttable`), with quotes and list items as containers nesting any block to any depth; strong, emphasis, strike, code, OSC 8 links; concealed or dimmed markers. While streaming, a last line that could still become a table row, fence or setext underline waits, and open inline spans in the last block draw as closed; after `finish[]` it draws as the whole text would. Appends re-parse only from the last settled top-level block, and block heights are cached per width, so only visible blocks are drawn. |
 | `heapbuf` | The growable heap blocks the views above keep their records in: none of them has a fixed capacity. |
 | `anim` | A generic animation engine (after opentui's Timeline): f64 channels, timelines that tween them with 20 easing curves, loops with delays, alternation, one-off tweens, call events, synced child timelines, looping or open-ended timelines, and an event queue the app drains. Time is the app's frame delta, so tests are deterministic. |
+| `dsl` | High-level declarative TUI API over `ui`: typed builders for boxes, columns, rows, labels, buttons, toggles, selects, inputs, scroll boxes, split panes, modals, toasts and status bars. Named state (`label`, `input_text`, `select_index`, ...), human-readable key bindings parsed on top of `keymap` (`ctrl+s`, `alt+enter`, `g g`), responsive width / height breakpoints and draggable split panes. |
+| `test_host` | Headless virtual-terminal host for tests: renders frames into an in-memory `screen::buffer`, injects synthetic key / text / mouse / resize events, exposes text and cell snapshots, and offers the `ui_host` effect for `handle/with` programs. |
 
 ## Composing the new primitives
 
@@ -75,6 +77,52 @@ widgets::bar_chart_horizontal[dst, 12, 3, 18, 5, samples[..], 12, screen::defaul
 For a Bubble Tea-style app, `program::new` takes an application-owned model address and `init`, `update`, and `view` callbacks. `step[]` consumes one message and returns the command (if any); the host executes it and sends its result back. To connect it to the built-in UI loop, call `app.attach_program[addr[model]]` before the first `app.frame[]`. The app translates session key, mouse, paste, focus and resize events into messages, emits a tick each frame, drains commands inline, and paints the model view after the immediate-mode widget tree. `app.quit[]` delivers `MSG_QUIT` before the final frame. Detach before freeing the program; the model and callback contexts remain caller-owned. Session paste/focus text is borrowed and is drained before the next terminal poll. `styled_buffer::new` gives each output task an independent styled writer buffer, which can be merged before a single terminal write.
 
 For a clipboard session, construct `clipboard::osc52[addr[session]]`, call `copy[text]` or `request_paste[]`, then poll the session and check `session.clipboard_has_text[]` before reading `session.clipboard_text[]`. A terminal can refuse an OSC 52 request, so paste is intentionally asynchronous and never treated as guaranteed.
+
+## Declarative TUI API and headless tests
+
+`term::dsl` removes the `addr[...]` plumbing, integer target IDs and opaque payload casts of the low-level widgets. State is addressed by name, key bindings are written as strings, and the same view code runs in a real session or in a headless test host:
+
+```sig
+use[term::dsl];
+use[term::keymap];
+use[term::input];
+use[term::layout];
+use[term::session];
+use[term::test_host];
+
+mut keys = dsl::keys_new[16];
+expr kb = addr[keys];
+kb.bind["ctrl+s", 1];               // command ID 1
+kb.bind["g g", 2];                  // chord of two keys
+
+mut view = dsl::new[session::MOUSE];
+expr vp = addr[view];
+limit[vp.frame[100]] {
+    if[vp.poll_keys[kb, 0, vp.millis[]] == 1] { vp.toast["Saved"]; };
+    vp.box["root", layout::style[].column[].grow[]];
+    vp.select["pick", TASKS[..], 0];
+    vp.input["name", 16];
+    vp.split_pane["split", false, layout::style[].grow[1]];
+    vp.split_pane_a["split", layout::style[].grow[]]; vp.close[];
+    vp.split_pane_divider["split"];
+    vp.split_pane_b["split", layout::style[].grow[]]; vp.close[];
+    vp.toast_bar[layout::style[]];
+    vp.status_bar["app", "Tab focus · q quit"];
+    vp.close[];
+};
+
+// headless: drive frames by hand and inspect cells
+mut h = test_host::host_new[40, 10];
+expr hp = addr[h];
+hp.frame[]; draw[hp];                // draw calls view builders + hp.present[]
+hp.key[input::KEY_TAB, 0]; hp.frame[]; draw[hp];
+io::print[hp.snapshot[]];            // trailing-space-trimmed text rows
+io::print[hp.cells[]];               // non-blank cells with fg/bg/attr
+```
+
+`tests/term/headless_snapshot.sig` is compared with `harness::golden` in `tests/harness/term.sig`; run the harness with `--bless` to update `tests/term/headless_snapshot.out`. `examples/term/dsl_demo.sig` is a full interactive app using the same API.
+
+`std::io::terminal` adds `guard_new[]`, a linear store whose `enter[in, out, sync_on]` enters raw mode, optionally the alternate screen and synchronized output (`CSI ?2026h`), and whose `leave[]` restores everything; `sync_begin` / `sync_end` are also available for manual frame writes. `read_key` covers CSI / SS3 arrows, F1-F12, Insert, Home, End, Page Up / Page Down and modifier parameters.
 
 `examples/term/term_views.sig` shows markdown streaming in, a code view with diagnostics, a diff (s: split) and a table, with pages sliding in by `anim`. `examples/term/term_demo.sig` shows the command-line layers, `examples/term/tui_demo.sig` a full immediate-mode TUI, `examples/term/tui_showcase.sig` grapheme clusters, tables, a text area, an animated image, links and terminal capabilities, and `examples/term/tea_demo.sig` attaches an Elm / Bubble Tea-style model to the UI event and render loop. The integration tests for the new primitives live in `tests/integration/term/*_test.sig`.
 

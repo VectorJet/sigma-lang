@@ -83,3 +83,21 @@ func main[] return[i64] {
     waits[];
     return 0;
 }
+
+// the block vouches for more than the clause says, directly and by a call
+private effect[none] func vouches[x: i64] {
+    @unsafe {
+        io::print[x, "\n"];
+    };
+}
+
+private effect[none] func vouches_call[x: i64] {
+    @unsafe {
+        vouches[x];
+        said[x];
+    };
+}
+
+private func said[x: i64] {
+    io::print[x, "\n"];
+}

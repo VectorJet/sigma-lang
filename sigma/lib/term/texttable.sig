@@ -20,7 +20,7 @@ mode[functional];
 use[max, min from std::core::order];
 use[term::screen];
 use[term::text];
-use[alloc, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
+use[Block, alloc, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
 
 const COL_MAX: i64 = 32;
 
@@ -97,14 +97,14 @@ store TextTable {
     mut cell_cap:    i64;
     mut byte_cap:    i64;
     mut row_cap:     i64;
-    mut cells:       i64; // (offset, length) per cell, row-major
+    mut cells:       Block; // (offset, length) per cell, row-major
     mut n_cells:     i64;
-    mut bytes:       i64;
+    mut bytes:       Block;
     mut n_bytes:     i64;
-    mut aligns:      i64; // per column
-    mut want:        i64; // per column: intrinsic width + padding
-    mut widths:      i64; // per column, from the last layout (cell content + padding)
-    mut heights:     i64; // per row, from the last layout
+    mut aligns:      Block; // per column
+    mut want:        Block; // per column: intrinsic width + padding
+    mut widths:      Block; // per column, from the last layout (cell content + padding)
+    mut heights:     Block; // per row, from the last layout
     mut wrap:        i64;
     mut width_mode:  i64;
     mut fitter:      i64;
@@ -175,7 +175,7 @@ store TextTable {
     op cell[self: noescape ptr[TextTable], r: i64, c: i64] return[str] {
         expr k = r * self.cols + c;
         if[r < 0 || c < 0 || c >= self.cols || k >= self.n_cells] { return ""; };
-        return text_at[self.bytes + word[self.cells, k * 2], word[self.cells, k * 2 + 1]];
+        return text_at[self.bytes.from[word[self.cells, k * 2]], word[self.cells, k * 2 + 1]];
     }
 
     op set_align[self: noescape ptr[TextTable], c: i64, a: i64] {

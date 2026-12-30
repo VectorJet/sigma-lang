@@ -19,7 +19,7 @@ script::set_echo[false];
 mut host = text::builder_new[heap::default_allocator[]];
 expr h1 = task::sig_paths["sigma/lib/std/*", "sigma/lib/std/nit\nsigma/lib/std/syntax\nsigma/lib/std/fmt"]?;
 host.append[h1[..]]?;
-host.append["sigma/sigld\nsigma/sigil\nbench\nexamples/basics\nexamples/apps\nexamples/language\nexamples/term\n"]?;
+host.append["sigma/sigld\nsigma/sigil\nbench\nexamples/basics\nexamples/apps\nexamples/language\nexamples/term\nsigma/lib/term\n"]?;
 expr h2 = task::sig_paths["examples/c-interop/*", "examples/c-interop/raylib_header.sig"]?;
 host.append[h2[..]]?;
 expr hl = host.to_owned[]?;

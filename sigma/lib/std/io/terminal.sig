@@ -20,6 +20,7 @@ use[std::io::reader];
 use[std::io::format];
 use[std::core::strings];
 use[std::process::env];
+use[std::platform::syscall::calls];
 
 effect[io] func ioctl[fd: i64, req: i64, arg: noescape rawptr] return[i64] = @sigil {
     %fd = arg fd
@@ -138,77 +139,186 @@ private func enter_raw[self: noescape ptr[rawmode], tty: i64, keep_output: bool]
     };
 }
 
+// a zeroed settings block (enter fills it from the terminal first)
+private func zero64[] return[array[u8, 64]] {
+    mut z: array[u8, 64];
+    over[i = 0 until 64] {
+        set z[i] = 0;
+    };
+    return z;
+}
+
 func rawmode_new[] return[rawmode] {
-    return rawmode[
-        saved = [
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-        fd = 0,
-        active = false,
-    ];
+    return rawmode[saved = zero64[], fd = 0, active = false];
+}
+
+/*
+ * A scoped guard for a full-screen terminal session: raw input, the
+ * alternate screen, a hidden cursor, and synchronized output markers
+ * around each frame (CSI ?2026h / CSI ?2026l; harmless where unsupported).
+ *
+ *   mut g = terminal::guard_new[];
+ *   expr gp = addr[g];
+ *   match gp.enter[0, 1] { Ok[n] => {}, Err[e] => { ... }, };
+ *   defer gp.leave[];
+ *   gp.sync_begin[];
+ *   // draw a frame
+ *   gp.sync_end[];
+ *
+ * leave is idempotent and restores everything in reverse order.
+ */
+store termguard {
+    mut raw:    rawmode;
+    mut out:    i64;
+    mut active: bool;
+    mut sync:   bool;
+
+    // raw input on tty_in, alternate screen and hidden cursor on tty_out;
+    // sync_on also brackets enter/leave with synchronized output markers.
+    op enter[self: noescape ptr[termguard], tty_in: i64, tty_out: i64, sync_on: bool] return[i64!errors::CoreError] {
+        if[self.active] {
+            return Ok[0];
+        };
+        expr rp = addr[self.raw];
+        rp.enter[tty_in]?;
+        expr w = writer::fd_writer[tty_out];
+        if[sync_on] {
+            sync_begin[w]?;
+        };
+        enter_alt_screen[w]?;
+        hide_cursor[w]?;
+        if[sync_on] {
+            sync_end[w]?;
+        };
+        set self.out    = tty_out;
+        set self.active = true;
+        set self.sync   = sync_on;
+        return Ok[0];
+    }
+
+    // begin a synchronized output update (CSI ?2026h)
+    op sync_begin[self: noescape ptr[termguard]] return[i64!errors::CoreError] {
+        if[!self.active] {
+            return Ok[0];
+        };
+        return sync_begin[writer::fd_writer[self.out]];
+    }
+
+    // end a synchronized output update (CSI ?2026l)
+    op sync_end[self: noescape ptr[termguard]] return[i64!errors::CoreError] {
+        if[!self.active] {
+            return Ok[0];
+        };
+        return sync_end[writer::fd_writer[self.out]];
+    }
+
+    // close synchronized output, show the cursor, leave the alternate
+    // screen and restore the terminal settings; idempotent
+    op leave[self: noescape ptr[termguard]] return[i64!errors::CoreError] {
+        if[!self.active] {
+            return Ok[0];
+        };
+        expr w = writer::fd_writer[self.out];
+        if[self.sync] {
+            sync_end[w]?;
+        };
+        show_cursor[w]?;
+        leave_alt_screen[w]?;
+        expr rp = addr[self.raw];
+        rp.leave[]?;
+        set self.active = false;
+        set self.sync   = false;
+        return Ok[0];
+    }
+}
+
+func guard_new[] return[termguard] {
+    return termguard[raw = rawmode_new[], out = 1, active = false, sync = false];
+}
+
+// ---- descriptor I/O ------------------------------------------------------------------------------------
+
+// write all n bytes at address a to fd; stops at the first error
+func write_at[fd: i64, a: i64, n: i64] {
+    mut off: i64 = 0;
+    limit[off < n] {
+        expr k = calls::sys_write[fd, a + off, n - off];
+        if[k <= 0] {
+            return;
+        };
+        set off += k;
+    };
+}
+
+// write all of s to fd; stops at the first error
+func write_str[fd: i64, s: str] {
+    @unsafe {
+        write_at[fd, bitcast[s.data, i64], s.len as i64];
+    };
+}
+
+// read what fd has into buf: the byte count, 0 at end of input, or -errno
+func read_fd[fd: i64, buf: mut slice[u8]] return[i64] {
+    @unsafe {
+        if[buf.len == 0] {
+            return 0;
+        };
+        return calls::sys_read[fd, bitcast[addr[buf[0]], i64], buf.len as i64];
+    };
+}
+
+const READY_A: i64 = 1;
+const READY_B: i64 = 2;
+
+// Wait until a or b is readable (a negative descriptor is not watched) or
+// timeout_ms passes (-1: forever). READY_A | READY_B for those that are;
+// 0 on a timeout or when a signal cut the wait short.
+func wait_readable[a: i64, b: i64, timeout_ms: i64] return[i64] {
+    @unsafe {
+        // struct pollfd: fd i32, events i16, revents i16 (POLLIN = 1)
+        mut fds: array[i64, 2] = [0, 0];
+        set fds[0]             = a | (1 << 32);
+        mut nfds: i64          = 1;
+        if[b >= 0] {
+            set fds[1] = b | (1 << 32);
+            set nfds   = 2;
+        };
+        mut ts: array[i64, 2] = [0, 0];
+        mut tsp: i64          = 0;
+        if[timeout_ms >= 0] {
+            set ts[0] = timeout_ms / 1000;
+            set ts[1] = (timeout_ms % 1000) * 1000000;
+            set tsp   = bitcast[addr[ts[0]], i64];
+        };
+        mut ready: i64 = 0;
+        if[calls::sys_ppoll[bitcast[addr[fds[0]], i64], nfds, tsp, 0, 8] > 0] {
+            if[((fds[0] >> 48) & 65535) != 0] {
+                set ready = READY_A;
+            };
+            if[b >= 0 && ((fds[1] >> 48) & 65535) != 0] {
+                set ready = ready | READY_B;
+            };
+        };
+        return ready;
+    };
+}
+
+// For a fatal-signal handler: turn back on the line-discipline bits raw mode
+// cleared on tty_in, then write reset to tty_out. Isolated: it uses no saved
+// state.
+isolated func emergency_restore[tty_in: i64, tty_out: i64, reset: str] {
+    @unsafe {
+        mut t: array[u8, 64];
+        expr ta = bitcast[addr[t[0]], i64];
+        if[calls::sys_ioctl[tty_in, TCGETS, ta] == 0] {
+            // iflag ICRNL IXON BRKINT; oflag OPOST; lflag ECHO ICANON ISIG IEXTEN
+            set deref[bitcast[ta, rawptr], u32]      = deref[bitcast[ta, rawptr], u32] | (256 | 1024 | 2);
+            set deref[bitcast[ta + 4, rawptr], u32]  = deref[bitcast[ta + 4, rawptr], u32] | 1;
+            set deref[bitcast[ta + 12, rawptr], u32] = deref[bitcast[ta + 12, rawptr], u32] | (8 | 2 | 1 | 32768);
+            calls::sys_ioctl[tty_in, TCSETS, ta];
+        };
+        calls::sys_write[tty_out, bitcast[reset.data, i64], reset.len as i64];
+    };
 }
 
 // ---- ANSI output --------------------------------------------------------------------------------------------
@@ -281,6 +391,15 @@ func leave_alt_screen[w: writer::writer] return[i64!errors::CoreError] {
     return w.write_str["\x1b[?1049l"];
 }
 
+// synchronized output (DEC 2026): a terminal without it ignores both
+func sync_begin[w: writer::writer] return[i64!errors::CoreError] {
+    return w.write_str["\x1b[?2026h"];
+}
+
+func sync_end[w: writer::writer] return[i64!errors::CoreError] {
+    return w.write_str["\x1b[?2026l"];
+}
+
 // SGR (Select Graphic Rendition): ESC [ code m. 0 resets, 1 bold, 30+c / 40+c
 // a base foreground / background color (BLACK .. WHITE). Richer styling is
 // the `term` library's job.
@@ -343,13 +462,17 @@ func color_level[fd: i64] return[i64] {
 
 // read_key returns a byte (0-255), or for an escape sequence one of these
 // codes; -1 at end of input.
-const KEY_UP: i64    = 1000;
-const KEY_DOWN: i64  = 1001;
-const KEY_RIGHT: i64 = 1002;
-const KEY_LEFT: i64  = 1003;
-const KEY_HOME: i64  = 1004;
-const KEY_END: i64   = 1005;
-const KEY_DEL: i64   = 1006;
+const KEY_UP: i64      = 1000;
+const KEY_DOWN: i64    = 1001;
+const KEY_RIGHT: i64   = 1002;
+const KEY_LEFT: i64    = 1003;
+const KEY_HOME: i64    = 1004;
+const KEY_END: i64     = 1005;
+const KEY_DEL: i64     = 1006;
+const KEY_INSERT: i64  = 1007;
+const KEY_PAGE_UP: i64 = 1008;
+const KEY_PAGE_DN: i64 = 1009;
+const KEY_F1: i64      = 1010; // F n is KEY_F1 + n - 1, up to F12
 
 // one byte from r, or -1 at end of input / on an error
 func next_byte[r: reader::reader] return[i64] {
@@ -367,25 +490,70 @@ func next_byte[r: reader::reader] return[i64] {
     };
 }
 
-// the next key press from r (in raw mode, one byte at a time): a plain byte,
-// or a KEY_* code for the arrow, home, end and delete sequences; a lone or
-// unrecognised escape is 27
+/*
+ * the next key press from r (in raw mode, one byte at a time): a plain byte,
+ * or a KEY_* code for arrows, home, end, insert, delete, page up/down and
+ * F1..F12 (CSI and SS3 forms, modifiers skipped); a lone or unrecognised
+ * escape is 27. term::input is the full decoder (mouse, paste, Kitty keys).
+ */
 func read_key[r: reader::reader] return[i64] {
     expr c = next_byte[r];
     if[c != 27] {
         return c;
     };
     expr c1 = next_byte[r];
+    if[c1 == 79] {
+        // SS3: ESC O P/Q/R/S are F1..F4
+        expr f = next_byte[r];
+        if[f == 80] { return KEY_F1; };
+        if[f == 81] { return KEY_F1 + 1; };
+        if[f == 82] { return KEY_F1 + 2; };
+        if[f == 83] { return KEY_F1 + 3; };
+        return 27;
+    };
     if[c1 != 91] {
         return 27;
     };
-    expr c2 = next_byte[r];
-    if[c2 == 65] { return KEY_UP; };
-    if[c2 == 66] { return KEY_DOWN; };
-    if[c2 == 67] { return KEY_RIGHT; };
-    if[c2 == 68] { return KEY_LEFT; };
-    if[c2 == 72] { return KEY_HOME; };
-    if[c2 == 70] { return KEY_END; };
-    if[c2 == 51 && next_byte[r] == 126] { return KEY_DEL; };
+    // CSI: parameter bytes 0x30..0x3f, then intermediates, then the final
+    mut par: i64 = 0 - 1;
+    mut sub: i64 = 0;
+    limit {
+        expr b = next_byte[r];
+        if[b < 0] { return 27; };
+        if[b >= 48 && b <= 57] {
+            if[sub == 0] {
+                if[par < 0] { set par = b - 48; } else { set par = par * 10 + (b - 48); };
+            };
+            continue;
+        };
+        if[b == 59] { // ';' between parameters
+            set sub += 1;
+            continue;
+        };
+        if[b >= 64 && b <= 126] {
+            if[b == 65] { return KEY_UP; };
+            if[b == 66] { return KEY_DOWN; };
+            if[b == 67] { return KEY_RIGHT; };
+            if[b == 68] { return KEY_LEFT; };
+            if[b == 72] { return KEY_HOME; };
+            if[b == 70] { return KEY_END; };
+            if[b == 80] { return KEY_F1; }
+            if[b == 81] { return KEY_F1 + 1; }
+            if[b == 82] { return KEY_F1 + 2; }
+            if[b == 83] { return KEY_F1 + 3; }
+            if[b == 126] {
+                if[par == 1 || par == 7] { return KEY_HOME; }
+                if[par == 4 || par == 8] { return KEY_END; }
+                if[par == 2] { return KEY_INSERT; }
+                if[par == 3] { return KEY_DEL; }
+                if[par == 5] { return KEY_PAGE_UP; }
+                if[par == 6] { return KEY_PAGE_DN; }
+                if[par >= 11 && par <= 15] { return KEY_F1 + (par - 11); }
+                if[par >= 17 && par <= 21] { return KEY_F1 + 5 + (par - 17); }
+                if[par >= 23 && par <= 24] { return KEY_F1 + 10 + (par - 23); }
+            };
+            return 27;
+        };
+    };
     return 27;
 }

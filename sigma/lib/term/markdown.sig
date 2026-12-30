@@ -39,7 +39,7 @@ use[term::screen];
 use[term::text];
 use[term::highlight];
 use[term::texttable];
-use[alloc, byte_at, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
+use[Block, alloc, byte_at, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
 
 // block kinds (a quote is not a block: blocks inside quotes have quote depth > 0)
 const B_PARA: i64    = 1;
@@ -74,7 +74,7 @@ private const S_GROUP: i64 = 256;
 private const S_LINK: i64  = 65536;
 
 store Markdown {
-    mut src:       i64;
+    mut src:       Block;
     mut len:       i64;
     mut cap:       i64;
     mut streaming: bool;
@@ -86,20 +86,20 @@ store Markdown {
     mut quote_fg:  i64;
     mut rule_fg:   i64;
     mut bullet_fg: i64;
-    mut blocks:    i64;
+    mut blocks:    Block;
     mut n_blocks:  i64;
     mut block_cap: i64;
     mut dirty_at:  i64; // the first byte changed since the last parse (len: none)
     mut parsed:    bool;
     mut parses:    i64; // blocks parsed so far (to observe incremental work)
     mut cache_w:   i64;
-    mut stack:     i64;
+    mut stack:     Block;
     mut depth:     i64;
-    mut join:      i64; // a block's content with prefixes stripped
+    mut join:      Block; // a block's content with prefixes stripped
     mut join_len:  i64;
     mut join_cap:  i64;
-    mut disp:      i64; // what shows, after inline parsing
-    mut dstyle:    i64; // a style word per display byte
+    mut disp:      Block; // what shows, after inline parsing
+    mut dstyle:    Block; // a style word per display byte
     mut disp_len:  i64;
     mut disp_cap:  i64;
     mut spans:     highlight::Spans;
@@ -916,7 +916,7 @@ private func has_scheme[m: noescape ptr[Markdown], a: i64, b: i64] return[bool] 
 
 private func link_id[m: noescape ptr[Markdown], a: i64, b: i64] return[i64] {
     if[b <= a] { return 0; };
-    return screen::link[text_at[m.join + a, b - a]];
+    return screen::link[text_at[m.join.from[a], b - a]];
 }
 
 /*
@@ -1242,7 +1242,7 @@ private func draw_code[
     limit[ib < bw[m, k, K_AUX2] && byte_at[m.src, ib] != 32 && byte_at[m.src, ib] != 123] { set ib += 1; };
     gather_code[m, k];
     expr body = text_at[m.join, m.join_len];
-    mut lang  = highlight::lang_for[text_at[m.src + ia, ib - ia]];
+    mut lang  = highlight::lang_for[text_at[m.src.from[ia], ib - ia]];
     expr sp   = addr[m.spans];
     highlight::lex[addr[lang], body, sp];
     set m.disp_len = 0;

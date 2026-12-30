@@ -18,7 +18,8 @@
  *   pp.draw[screen_buffer];
  */
 mode[functional];
-use[alloc, copy, release from term::heapbuf];
+use[std::alloc::heap];
+use[vector, vector_new from std::collections::vector];
 use[term::screen];
 
 const MSG_NONE: i64   = 0;
@@ -114,7 +115,7 @@ store Program {
     init_fn:      func[i64] return[Command];
     update_fn:    func[i64, Message] return[Command];
     view_fn:      func[i64, i64] return[void];
-    mut messages: i64;
+    mut messages: vector[Message]; // a ring of `capacity` slots
     mut capacity: i64;
     mut head:     i64;
     mut count:    i64;
@@ -130,30 +131,29 @@ store Program {
 
     // Enqueue a message from input, a command, a timer, or another subsystem.
     op send[self: noescape ptr[Program], msg: Message] return[bool] {
-        @unsafe {
-            if[self.count >= self.capacity] { return false; };
-            mut at = self.head + self.count;
-            if[at >= self.capacity] { set at -= self.capacity; };
-            expr size = sizeof(Message) as i64;
-            copy[self.messages + at * size, bitcast[addr[msg], i64], size];
-            set self.count += 1;
-            return true;
+        if[self.count >= self.capacity] {
+            return false;
         };
+        mut at = self.head + self.count;
+        if[at >= self.capacity] {
+            set at -= self.capacity;
+        };
+        self.messages.put[at, msg];
+        set self.count += 1;
+        return true;
     }
 
     // Consume one message, update the model, and return the resulting effect.
     // If the queue is empty, returns none_command[].
     op step[self: noescape ptr[Program]] return[Command] {
-        @unsafe {
-            if[self.count <= 0] { return none_command[]; };
-            expr size     = sizeof(Message) as i64;
-            expr at       = self.messages + self.head * size;
-            expr msg      = deref[bitcast[at, ptr[Message]]];
-            set self.head = (self.head + 1) % self.capacity;
-            set self.count -= 1;
-            set self.updates += 1;
-            return self.update_fn[self.model, msg];
+        if[self.count <= 0] {
+            return none_command[];
         };
+        expr msg      = self.messages.get[self.head];
+        set self.head = (self.head + 1) % self.capacity;
+        set self.count -= 1;
+        set self.updates += 1;
+        return self.update_fn[self.model, msg];
     }
 
     // Execute a returned effect and feed its result back as another message.
@@ -173,12 +173,9 @@ store Program {
 
     // Free the bounded message queue. The model and callbacks are caller-owned.
     op deinit[self: noescape ptr[Program]] {
-        @unsafe {
-            if[self.messages != 0] { release[self.messages]; };
-            set self.messages = 0;
-            set self.count    = 0;
-            set self.capacity = 0;
-        };
+        self.messages.deinit[];
+        set self.count    = 0;
+        set self.capacity = 0;
     }
 }
 
@@ -191,8 +188,16 @@ func new[
 ] return[Program] {
     mut cap = capacity;
     if[cap < 1] { set cap = 1; };
-    expr queue = alloc[cap * (sizeof(Message) as i64)];
-    if[queue == 0] { set cap = 0; };
+    mut queue  = vector_new[Message][heap::default_allocator[]];
+    mut filled = 0;
+    limit[filled < cap][filled += 1] {
+        match queue.push[message[MSG_NONE, 0, 0, 0, 0, ""]] {
+            Ok[i] => {},
+            Err[e] => {
+                set cap = filled;
+            },
+        };
+    };
     return Program[
         model = model,
         init_fn = init_fn,

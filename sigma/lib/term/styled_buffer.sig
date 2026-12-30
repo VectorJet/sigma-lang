@@ -14,10 +14,10 @@ mode[functional];
 use[std::core::errors];
 use[writer, writer_new from std::io::writer];
 use[term::style];
-use[alloc, copy, grow, next_cap, release, text_at from term::heapbuf];
+use[Block, alloc, borrow, copy, grow, next_cap, none, release, text_at from term::heapbuf];
 
 store Buffer {
-    mut data: i64;
+    mut data: Block;
     mut len:  i64;
     mut cap:  i64;
 
@@ -59,16 +59,16 @@ store Buffer {
     // Append another worker's buffer in one contiguous write.
     op merge[self: noescape ptr[Buffer], other: Buffer] return[i64!errors::CoreError] {
         expr w = self.writer[];
-        return w.write_all[other.data, other.len];
+        return w.write_str[other.text[]];
     }
 
     op write_to[self: Buffer, w: writer] return[i64!errors::CoreError] {
-        return w.write_all[self.data, self.len];
+        return w.write_str[self.text[]];
     }
 
     op deinit[self: noescape ptr[Buffer]] {
         release[self.data];
-        set self.data = 0;
+        set self.data = none[];
         set self.len  = 0;
         set self.cap  = 0;
     }
@@ -81,11 +81,11 @@ func buffer_write[impl: i64, src: i64, n: i64] return[i64] {
         if[b.len + n > b.cap] {
             expr nc = next_cap[b.cap, b.len + n];
             expr np = grow[b.data, b.cap, nc];
-            if[np == 0] { return 0 - 12; };
+            if[np.is_null[]] { return 0 - 12; };
             set b.data = np;
             set b.cap  = nc;
         };
-        copy[b.data + b.len, src, n];
+        copy[b.data.from[b.len], borrow[src, n], n];
         set b.len += n;
         return n;
     };
@@ -94,12 +94,12 @@ func buffer_write[impl: i64, src: i64, n: i64] return[i64] {
 func new[initial_capacity: i64] return[Buffer] {
     mut cap = initial_capacity;
     if[cap < 0] { set cap = 0; };
-    mut data: i64 = 0;
+    mut data = none[];
     if[cap > 0] { set data = alloc[cap]; };
     return Buffer[data = data, len = 0, cap = if_cap[cap, data]];
 }
 
-private func if_cap[requested: i64, data: i64] return[i64] {
-    if[data == 0] { return 0; };
+private func if_cap[requested: i64, data: Block] return[i64] {
+    if[data.is_null[]] { return 0; };
     return requested;
 }

@@ -10,7 +10,7 @@ mode[functional];
 use[max, min from std::core::order];
 use[term::screen];
 use[term::text];
-use[alloc, byte_at, put, word from term::heapbuf];
+use[Block, alloc, byte_at, put, put_byte, text_at, word from term::heapbuf];
 
 const ROOT: i64      = 0;
 const PARAGRAPH: i64 = 1;
@@ -70,11 +70,11 @@ func style[] return[RichStyle] {
 }
 
 store RichText {
-    mut nodes:    i64;
+    mut nodes:    Block;
     mut count:    i64;
-    mut stack:    i64;
+    mut stack:    Block;
     mut depth:    i64;
-    mut bytes:    i64;
+    mut bytes:    Block;
     mut byte_len: i64;
     mut anchor:   i64;
     mut cursor:   i64;
@@ -103,7 +103,7 @@ store RichText {
     }
 
     op full_text[self: noescape ptr[RichText]] return[str] {
-        @unsafe { return view[bitcast[self.bytes, ptr[u8]], self.byte_len] as str; }
+        return text_at[self.bytes, self.byte_len];
     }
 
     op set_selection[self: noescape ptr[RichText], anchor: i64, cursor: i64] {
@@ -140,11 +140,9 @@ store RichText {
     }
 
     op selected_text[self: noescape ptr[RichText]] return[str] {
-        @unsafe {
-            expr a = self.selection_start[];
-            expr n = self.selection_end[] - a;
-            return view[bitcast[self.bytes + a, ptr[u8]], n] as str;
-        }
+        expr a = self.selection_start[];
+        expr n = self.selection_end[] - a;
+        return text_at[self.bytes.from[a], n];
     }
 
     // Draw leaves in document order, applying inherited style and selection.
@@ -160,53 +158,51 @@ store RichText {
         base_bg: i64,
         selection_bg: i64,
     ] return[i64] {
-        @unsafe {
-            expr doc                = self.full_text[];
-            expr sel_a              = self.selection_start[];
-            expr sel_b              = self.selection_end[];
-            mut row: i64            = 0;
-            mut col: i64            = 0;
-            mut n: i64              = 1;
-            mut consumed_until: i64 = 0;
-            dst.push_scissor[x, y, width, height];
-            limit[n < self.count && row < height][n += 1] {
-                if[word[self.nodes, n * N_WORDS + N_KIND] != TEXT && word[self.nodes, n * N_WORDS + N_KIND] != BREAK] { continue; };
-                expr off  = word[self.nodes, n * N_WORDS + N_OFF];
-                expr len  = word[self.nodes, n * N_WORDS + N_LEN];
-                expr fg0  = effective[self, n, N_FG];
-                expr bg0  = effective[self, n, N_BG];
-                mut attr  = effective_attrs[self, n];
-                expr link = effective[self, n, N_LINK];
-                mut fg    = base_fg;
-                mut bg    = base_bg;
-                if[fg0 >= 0] { set fg = fg0; };
-                if[bg0 >= 0] { set bg = bg0; };
-                if[link > 0] { set attr = screen::with_link[attr, link]; };
-                mut p     = max[off, consumed_until];
-                expr last = off + len;
-                limit[p < last && row < height] {
-                    expr e = text::cluster_end[doc, p];
-                    if[e <= p] { break; };
-                    if[byte_at[self.bytes, p] == 10 || byte_at[self.bytes, p] == 13] {
-                        set row += 1; set col = 0; set p = e; set consumed_until = e; continue;
-                    };
-                    expr cw = text::cluster_width[doc, p, e];
-                    if[cw > 0 && col + cw > width] { set row += 1; set col = 0; };
-                    if[row >= height] { break; };
-                    mut cell_bg = bg;
-                    if[self.has_selection[] && p < sel_b && e > sel_a] { set cell_bg = selection_bg; };
-                    if[cw > 0 && cw <= width] {
-                        expr cluster = doc[(p as u64) until (e as u64)];
-                        dst.draw_text[x + col, y + row, cluster, fg, cell_bg, attr];
-                        set col += cw;
-                    };
-                    set p              = e;
-                    set consumed_until = e;
+        expr doc                = self.full_text[];
+        expr sel_a              = self.selection_start[];
+        expr sel_b              = self.selection_end[];
+        mut row: i64            = 0;
+        mut col: i64            = 0;
+        mut n: i64              = 1;
+        mut consumed_until: i64 = 0;
+        dst.push_scissor[x, y, width, height];
+        limit[n < self.count && row < height][n += 1] {
+            if[word[self.nodes, n * N_WORDS + N_KIND] != TEXT && word[self.nodes, n * N_WORDS + N_KIND] != BREAK] { continue; };
+            expr off  = word[self.nodes, n * N_WORDS + N_OFF];
+            expr len  = word[self.nodes, n * N_WORDS + N_LEN];
+            expr fg0  = effective[self, n, N_FG];
+            expr bg0  = effective[self, n, N_BG];
+            mut attr  = effective_attrs[self, n];
+            expr link = effective[self, n, N_LINK];
+            mut fg    = base_fg;
+            mut bg    = base_bg;
+            if[fg0 >= 0] { set fg = fg0; };
+            if[bg0 >= 0] { set bg = bg0; };
+            if[link > 0] { set attr = screen::with_link[attr, link]; };
+            mut p     = max[off, consumed_until];
+            expr last = off + len;
+            limit[p < last && row < height] {
+                expr e = text::cluster_end[doc, p];
+                if[e <= p] { break; };
+                if[byte_at[self.bytes, p] == 10 || byte_at[self.bytes, p] == 13] {
+                    set row += 1; set col = 0; set p = e; set consumed_until = e; continue;
                 };
+                expr cw = text::cluster_width[doc, p, e];
+                if[cw > 0 && col + cw > width] { set row += 1; set col = 0; };
+                if[row >= height] { break; };
+                mut cell_bg = bg;
+                if[self.has_selection[] && p < sel_b && e > sel_a] { set cell_bg = selection_bg; };
+                if[cw > 0 && cw <= width] {
+                    expr cluster = doc[(p as u64) until (e as u64)];
+                    dst.draw_text[x + col, y + row, cluster, fg, cell_bg, attr];
+                    set col += cw;
+                };
+                set p              = e;
+                set consumed_until = e;
             };
-            dst.pop_scissor[];
-            return min[row + 1, height];
-        }
+        };
+        dst.pop_scissor[];
+        return min[row + 1, height];
     }
 }
 
@@ -217,49 +213,47 @@ private func add_node[
     value: str,
     leaf: bool,
 ] return[i64] {
-    @unsafe {
-        if[self.count >= NODE_MAX || self.depth >= STACK_MAX] { return 0 - 1; };
-        expr n = self.count;
-        set self.count += 1;
-        expr at    = self.nodes + n * N_WORDS * 8;
-        mut i: i64 = 0;
-        limit[i < N_WORDS][i += 1] { put[at, i, 0]; };
-        expr parent = word[self.stack, self.depth - 1];
-        put[at, N_PARENT, parent];
-        put[at, N_FIRST, 0 - 1];
-        put[at, N_LAST, 0 - 1];
-        put[at, N_NEXT, 0 - 1];
-        put[at, N_KIND, kind];
-        put[at, N_OFF, self.byte_len];
-        put[at, N_LEN, 0];
-        mut attrs = s.attrs;
-        if[kind == STRONG] { set attrs = attrs | screen::ATTR_BOLD; };
-        if[kind == EMPHASIS] { set attrs = attrs | screen::ATTR_ITALIC; };
-        if[kind == CODE] { set attrs = attrs | screen::ATTR_DIM; };
-        if[kind == LINK] { set attrs = attrs | screen::ATTR_UNDERLINE; };
-        put[at, N_FG, s.fg]; put[at, N_BG, s.bg];
-        put[at, N_ATTR, attrs]; put[at, N_LINK, s.link];
-        if[word[self.nodes, parent * N_WORDS + N_LAST] < 0] {
-            put[self.nodes, parent * N_WORDS + N_FIRST, n];
-        } else {
-            put[self.nodes, word[self.nodes, parent * N_WORDS + N_LAST] * N_WORDS + N_NEXT, n];
+    if[self.count >= NODE_MAX || self.depth >= STACK_MAX] { return 0 - 1; };
+    expr n = self.count;
+    set self.count += 1;
+    expr at    = self.nodes.from[n * N_WORDS * 8];
+    mut i: i64 = 0;
+    limit[i < N_WORDS][i += 1] { put[at, i, 0]; };
+    expr parent = word[self.stack, self.depth - 1];
+    put[at, N_PARENT, parent];
+    put[at, N_FIRST, 0 - 1];
+    put[at, N_LAST, 0 - 1];
+    put[at, N_NEXT, 0 - 1];
+    put[at, N_KIND, kind];
+    put[at, N_OFF, self.byte_len];
+    put[at, N_LEN, 0];
+    mut attrs = s.attrs;
+    if[kind == STRONG] { set attrs = attrs | screen::ATTR_BOLD; };
+    if[kind == EMPHASIS] { set attrs = attrs | screen::ATTR_ITALIC; };
+    if[kind == CODE] { set attrs = attrs | screen::ATTR_DIM; };
+    if[kind == LINK] { set attrs = attrs | screen::ATTR_UNDERLINE; };
+    put[at, N_FG, s.fg]; put[at, N_BG, s.bg];
+    put[at, N_ATTR, attrs]; put[at, N_LINK, s.link];
+    if[word[self.nodes, parent * N_WORDS + N_LAST] < 0] {
+        put[self.nodes, parent * N_WORDS + N_FIRST, n];
+    } else {
+        put[self.nodes, word[self.nodes, parent * N_WORDS + N_LAST] * N_WORDS + N_NEXT, n];
+    };
+    put[self.nodes, parent * N_WORDS + N_LAST, n];
+    if[leaf] {
+        mut count = min[value.len as i64, TEXT_MAX - self.byte_len];
+        if[count < value.len as i64] { set count = boundary_floor[value, count]; };
+        mut j: i64 = 0;
+        limit[j < count][j += 1] {
+            put_byte[self.bytes, self.byte_len + j, value[j] as i64];
         };
-        put[self.nodes, parent * N_WORDS + N_LAST, n];
-        if[leaf] {
-            mut count = min[value.len as i64, TEXT_MAX - self.byte_len];
-            if[count < value.len as i64] { set count = boundary_floor[value, count]; };
-            mut j: i64 = 0;
-            limit[j < count][j += 1] {
-                set deref[bitcast[self.bytes + self.byte_len + j, rawptr], u8] = value[j];
-            };
-            put[at, N_LEN, count];
-            set self.byte_len += count;
-        } else {
-            put[self.stack, self.depth, n];
-            set self.depth += 1;
-        };
-        return n;
-    }
+        put[at, N_LEN, count];
+        set self.byte_len += count;
+    } else {
+        put[self.stack, self.depth, n];
+        set self.depth += 1;
+    };
+    return n;
 }
 
 private func boundary_floor[s: str, at: i64] return[i64] {

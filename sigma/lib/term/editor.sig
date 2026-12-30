@@ -24,39 +24,10 @@ mode[functional];
 use[std::alloc::heap];
 use[max, min from std::core::order];
 use[term::screen];
+use[Block, alloc, byte_at, copy, put, put_byte, text_at, word from term::heapbuf];
 use[term::text];
 
 const SNAP_META: i64 = 32;
-
-private func alloc[n: i64] return[i64] {
-    @unsafe {
-        match heap::malloc[max[n, 1]] {
-            Ok[p] => { return bitcast[p, i64]; },
-            Err[e] => { return 0; },
-        };
-    };
-}
-
-private func byte_at[a: i64, i: i64] return[i64] {
-    @unsafe { return deref[bitcast[a + i, rawptr], u8] as i64; }
-}
-
-private func put_byte[a: i64, i: i64, v: i64] {
-    @unsafe { set deref[bitcast[a + i, rawptr], u8] = v as u8; }
-}
-
-private func get_word[a: i64, i: i64] return[i64] {
-    @unsafe { return deref[bitcast[a + i * 8, rawptr], i64]; }
-}
-
-private func put_word[a: i64, i: i64, v: i64] {
-    @unsafe { set deref[bitcast[a + i * 8, rawptr], i64] = v; }
-}
-
-private func copy_bytes[dst: i64, src: i64, n: i64] {
-    mut i: i64 = 0;
-    limit[i < n][i += 1] { put_byte[dst, i, byte_at[src, i]]; };
-}
 
 private func prev_cluster[s: str, at: i64] return[i64] {
     mut p: i64    = 0;
@@ -128,24 +99,24 @@ private func line_end_of[s: str, at: i64] return[i64] {
 }
 
 store EditBuffer {
-    mut data:          i64;
+    mut data:          Block;
     mut capacity:      i64;
     mut length:        i64;
     mut cursor:        i64; // UTF-8 byte offset, always a grapheme boundary
     mut anchor:        i64; // -1 means no selection
     mut goal_column:   i64; // retained by vertical cursor motion
     mut tab_width:     i64;
-    mut undo_data:     i64;
-    mut redo_data:     i64;
+    mut undo_data:     Block;
+    mut redo_data:     Block;
     mut undo_count:    i64;
     mut redo_count:    i64;
     mut history_depth: i64;
     mut snapshot_size: i64;
-    mut kill_data:     i64; // the kill buffer (capacity bytes)
+    mut kill_data:     Block; // the kill buffer (capacity bytes)
     mut kill_len:      i64;
 
     op text[self: noescape ptr[EditBuffer]] return[str] {
-        @unsafe { return view[bitcast[self.data, ptr[u8]], self.length] as str; }
+        return text_at[self.data, self.length];
     }
 
     op selection_start[self: noescape ptr[EditBuffer]] return[i64] {
@@ -191,46 +162,44 @@ store EditBuffer {
 
     // The range is replaced as one undo step. Returns inserted byte count.
     op replace[self: noescape ptr[EditBuffer], at: i64, remove_n: i64, value: str] return[i64] {
-        @unsafe {
-            expr original = min[max[at, 0], self.length];
-            expr s        = self.text[];
-            mut start     = boundary_floor[s, original];
-            mut finish    = start;
-            if[remove_n > 0] {
-                expr requested_end = min[original + remove_n, self.length];
-                set finish         = boundary_ceil[s, requested_end];
-            };
-            expr gone = max[finish - start, 0];
-            mut add   = min[value.len as i64, self.capacity - (self.length - gone)];
-            if[add < 0] { return 0; };
-            if[add < value.len as i64] { set add = boundary_floor[value, add]; };
-            if[gone == 0 && add == 0] { return 0; };
-            save_snapshot[self, self.undo_data, addr[self.undo_count]];
-            set self.redo_count = 0;
-            expr tail_start     = start + gone;
-            expr tail_len       = self.length - tail_start;
-            if[add != gone] {
-                if[add > gone] {
-                    mut i = tail_len - 1;
-                    limit[i >= 0][i -= 1] {
-                        put_byte[self.data, start + add + i, byte_at[self.data, tail_start + i]];
-                    };
-                } else {
-                    mut i: i64 = 0;
-                    limit[i < tail_len][i += 1] {
-                        put_byte[self.data, start + add + i, byte_at[self.data, tail_start + i]];
-                    };
+        expr original = min[max[at, 0], self.length];
+        expr s        = self.text[];
+        mut start     = boundary_floor[s, original];
+        mut finish    = start;
+        if[remove_n > 0] {
+            expr requested_end = min[original + remove_n, self.length];
+            set finish         = boundary_ceil[s, requested_end];
+        };
+        expr gone = max[finish - start, 0];
+        mut add   = min[value.len as i64, self.capacity - (self.length - gone)];
+        if[add < 0] { return 0; };
+        if[add < value.len as i64] { set add = boundary_floor[value, add]; };
+        if[gone == 0 && add == 0] { return 0; };
+        save_snapshot[self, self.undo_data, addr[self.undo_count]];
+        set self.redo_count = 0;
+        expr tail_start     = start + gone;
+        expr tail_len       = self.length - tail_start;
+        if[add != gone] {
+            if[add > gone] {
+                mut i = tail_len - 1;
+                limit[i >= 0][i -= 1] {
+                    put_byte[self.data, start + add + i, byte_at[self.data, tail_start + i]];
+                };
+            } else {
+                mut i: i64 = 0;
+                limit[i < tail_len][i += 1] {
+                    put_byte[self.data, start + add + i, byte_at[self.data, tail_start + i]];
                 };
             };
-            mut i: i64 = 0;
-            limit[i < add][i += 1] { put_byte[self.data, start + i, value[i] as i64]; };
-            set self.length      = self.length - gone + add;
-            expr updated         = self.text[];
-            set self.cursor      = boundary_ceil[updated, start + add];
-            set self.anchor      = 0 - 1;
-            set self.goal_column = 0 - 1;
-            return add;
         };
+        mut i: i64 = 0;
+        limit[i < add][i += 1] { put_byte[self.data, start + i, value[i] as i64]; };
+        set self.length      = self.length - gone + add;
+        expr updated         = self.text[];
+        set self.cursor      = boundary_ceil[updated, start + add];
+        set self.anchor      = 0 - 1;
+        set self.goal_column = 0 - 1;
+        return add;
     }
 
     op insert[self: noescape ptr[EditBuffer], value: str] return[i64] {
@@ -470,14 +439,14 @@ store EditBuffer {
         expr a = min[max[min[from, to], 0], self.length];
         expr b = min[max[max[from, to], 0], self.length];
         if[b <= a] { return false; };
-        copy_bytes[self.kill_data, self.data + a, b - a];
+        copy[self.kill_data, self.data.from[a], b - a];
         set self.kill_len = b - a;
         self.replace[a, b - a, ""];
         return true;
     }
 
     op killed[self: noescape ptr[EditBuffer]] return[str] {
-        @unsafe { return view[bitcast[self.kill_data, ptr[u8]], self.kill_len] as str; };
+        return text_at[self.kill_data, self.kill_len];
     }
 
     // insert what the last kill removed; false when nothing was killed
@@ -489,67 +458,57 @@ store EditBuffer {
     }
 
     op selected_text[self: noescape ptr[EditBuffer]] return[str] {
-        @unsafe {
-            if[!self.has_selection[]] { return ""; };
-            expr a = self.selection_start[];
-            expr b = self.selection_end[];
-            return view[bitcast[self.data + a, ptr[u8]], b - a] as str;
-        }
+        if[!self.has_selection[]] { return ""; };
+        expr a = self.selection_start[];
+        expr b = self.selection_end[];
+        return text_at[self.data.from[a], b - a];
     }
 
     op undo[self: noescape ptr[EditBuffer]] return[bool] {
-        @unsafe {
-            if[self.undo_count == 0] { return false; };
-            save_snapshot[self, self.redo_data, addr[self.redo_count]];
-            set self.undo_count -= 1;
-            restore_snapshot[self, self.undo_data, self.undo_count];
-            return true;
-        }
+        if[self.undo_count == 0] { return false; };
+        save_snapshot[self, self.redo_data, addr[self.redo_count]];
+        set self.undo_count -= 1;
+        restore_snapshot[self, self.undo_data, self.undo_count];
+        return true;
     }
 
     op redo[self: noescape ptr[EditBuffer]] return[bool] {
-        @unsafe {
-            if[self.redo_count == 0] { return false; };
-            save_snapshot[self, self.undo_data, addr[self.undo_count]];
-            set self.redo_count -= 1;
-            restore_snapshot[self, self.redo_data, self.redo_count];
-            return true;
-        }
+        if[self.redo_count == 0] { return false; };
+        save_snapshot[self, self.undo_data, addr[self.undo_count]];
+        set self.redo_count -= 1;
+        restore_snapshot[self, self.redo_data, self.redo_count];
+        return true;
     }
 }
 
-private func save_snapshot[b: noescape ptr[EditBuffer], stack: i64, count_ptr: noescape ptr[i64]] {
-    @unsafe {
-        expr depth = b.history_depth;
-        if[depth <= 0] { return; };
-        mut count = deref[count_ptr];
-        mut slot  = count;
-        if[slot >= depth] {
-            mut i: i64 = 1;
-            limit[i < depth][i += 1] {
-                copy_bytes[stack + (i - 1) * b.snapshot_size, stack + i * b.snapshot_size, b.snapshot_size];
-            };
-            set slot = depth - 1;
+private func save_snapshot[b: noescape ptr[EditBuffer], stack: Block, count_ptr: noescape ptr[i64]] {
+    expr depth = b.history_depth;
+    if[depth <= 0] { return; };
+    mut count = deref[count_ptr];
+    mut slot  = count;
+    if[slot >= depth] {
+        mut i: i64 = 1;
+        limit[i < depth][i += 1] {
+            copy[stack.from[(i - 1) * b.snapshot_size], stack.from[i * b.snapshot_size], b.snapshot_size];
         };
-        expr dst = stack + slot * b.snapshot_size;
-        put_word[dst, 0, b.length];
-        put_word[dst, 1, b.cursor];
-        put_word[dst, 2, b.anchor];
-        copy_bytes[dst + SNAP_META, b.data, b.length];
-        set deref[count_ptr] = min[count + 1, depth];
-        set b.goal_column    = 0 - 1;
-    }
+        set slot = depth - 1;
+    };
+    expr dst = stack.from[slot * b.snapshot_size];
+    put[dst, 0, b.length];
+    put[dst, 1, b.cursor];
+    put[dst, 2, b.anchor];
+    copy[dst.from[SNAP_META], b.data, b.length];
+    set deref[count_ptr] = min[count + 1, depth];
+    set b.goal_column    = 0 - 1;
 }
 
-private func restore_snapshot[b: noescape ptr[EditBuffer], stack: i64, slot: i64] {
-    @unsafe {
-        expr src     = stack + slot * b.snapshot_size;
-        set b.length = get_word[src, 0];
-        set b.cursor = get_word[src, 1];
-        set b.anchor = get_word[src, 2];
-        copy_bytes[b.data, src + SNAP_META, b.length];
-        set b.goal_column = 0 - 1;
-    }
+private func restore_snapshot[b: noescape ptr[EditBuffer], stack: Block, slot: i64] {
+    expr src     = stack.from[slot * b.snapshot_size];
+    set b.length = word[src, 0];
+    set b.cursor = word[src, 1];
+    set b.anchor = word[src, 2];
+    copy[b.data, src.from[SNAP_META], b.length];
+    set b.goal_column = 0 - 1;
 }
 
 func buffer_new[capacity: i64, history_depth: i64] return[EditBuffer] {
@@ -610,75 +569,73 @@ store EditorView {
         bg: i64,
         selection_bg: i64,
     ] return[i64] {
-        @unsafe {
-            self.ensure_cursor[doc];
-            expr s      = doc.text[];
-            expr sel_a  = doc.selection_start[];
-            expr sel_b  = doc.selection_end[];
-            expr gutter = self.line_numbers as i64 * 5;
-            expr text_x = x + gutter;
-            expr text_w = max[self.width - gutter, 0];
-            dst.push_scissor[x, y, self.width, self.height];
-            mut at: i64       = 0;
-            mut line: i64     = 0;
-            mut row: i64      = 0;
-            mut cursor_x: i64 = 0 - 1;
-            mut cursor_y: i64 = 0 - 1;
-            limit[at <= s.len as i64 && row < self.height] {
-                expr end = doc.line_end[at];
-                if[line >= self.top_line] {
-                    if[self.line_numbers] {
-                        draw_line_number[dst, x, y + row, line + 1, fg, bg];
-                    };
-                    mut p        = at;
-                    mut col: i64 = 0;
-                    limit[p < end] {
-                        expr e        = text::cluster_end[s, p];
-                        mut cw        = text::cluster_width[s, p, e];
-                        expr selected = doc.has_selection[] && p < sel_b && e > sel_a;
-                        mut cell_bg   = bg;
-                        if[selected] { set cell_bg = selection_bg; };
-                        if[byte_at[doc.data, p] == 9] {
-                            expr tab   = max[self.tab_width, 1];
-                            set cw     = tab - (col % tab);
-                            mut q: i64 = 0;
-                            limit[q < cw][q += 1] {
-                                expr screen_col = col + q;
-                                if[screen_col >= self.left_column && screen_col < self.left_column + text_w] {
-                                    dst.cell[text_x + screen_col - self.left_column, y + row, 32, fg, cell_bg, 0];
-                                };
+        self.ensure_cursor[doc];
+        expr s      = doc.text[];
+        expr sel_a  = doc.selection_start[];
+        expr sel_b  = doc.selection_end[];
+        expr gutter = self.line_numbers as i64 * 5;
+        expr text_x = x + gutter;
+        expr text_w = max[self.width - gutter, 0];
+        dst.push_scissor[x, y, self.width, self.height];
+        mut at: i64       = 0;
+        mut line: i64     = 0;
+        mut row: i64      = 0;
+        mut cursor_x: i64 = 0 - 1;
+        mut cursor_y: i64 = 0 - 1;
+        limit[at <= s.len as i64 && row < self.height] {
+            expr end = doc.line_end[at];
+            if[line >= self.top_line] {
+                if[self.line_numbers] {
+                    draw_line_number[dst, x, y + row, line + 1, fg, bg];
+                };
+                mut p        = at;
+                mut col: i64 = 0;
+                limit[p < end] {
+                    expr e        = text::cluster_end[s, p];
+                    mut cw        = text::cluster_width[s, p, e];
+                    expr selected = doc.has_selection[] && p < sel_b && e > sel_a;
+                    mut cell_bg   = bg;
+                    if[selected] { set cell_bg = selection_bg; };
+                    if[byte_at[doc.data, p] == 9] {
+                        expr tab   = max[self.tab_width, 1];
+                        set cw     = tab - (col % tab);
+                        mut q: i64 = 0;
+                        limit[q < cw][q += 1] {
+                            expr screen_col = col + q;
+                            if[screen_col >= self.left_column && screen_col < self.left_column + text_w] {
+                                dst.cell[text_x + screen_col - self.left_column, y + row, 32, fg, cell_bg, 0];
                             };
-                        } elif[cw > 0 && col >= self.left_column && col + cw <= self.left_column + text_w] {
-                            dst.cell[
-                                text_x + col - self.left_column,
-                                y + row,
-                                screen::grapheme[s, p, e],
-                                fg,
-                                cell_bg,
-                                0,
-                            ];
                         };
-                        if[p == doc.cursor] {
-                            set cursor_x = text_x + col - self.left_column;
-                            set cursor_y = y + row;
-                        };
-                        set col += cw;
-                        set p = e;
+                    } elif[cw > 0 && col >= self.left_column && col + cw <= self.left_column + text_w] {
+                        dst.cell[
+                            text_x + col - self.left_column,
+                            y + row,
+                            screen::grapheme[s, p, e],
+                            fg,
+                            cell_bg,
+                            0,
+                        ];
                     };
-                    if[doc.cursor == end] {
+                    if[p == doc.cursor] {
                         set cursor_x = text_x + col - self.left_column;
                         set cursor_y = y + row;
                     };
-                    set row += 1;
+                    set col += cw;
+                    set p = e;
                 };
-                set at = end;
-                if[at < s.len as i64 && s[at] == 10] { set at += 1; } else { if[at >= s.len as i64] { break; }; };
-                set line += 1;
+                if[doc.cursor == end] {
+                    set cursor_x = text_x + col - self.left_column;
+                    set cursor_y = y + row;
+                };
+                set row += 1;
             };
-            dst.pop_scissor[];
-            if[cursor_x < 0 || cursor_y < y || cursor_y >= y + self.height] { return 0 - 1; };
-            return (cursor_y << 32) | cursor_x;
-        }
+            set at = end;
+            if[at < s.len as i64 && s[at] == 10] { set at += 1; } else { if[at >= s.len as i64] { break; }; };
+            set line += 1;
+        };
+        dst.pop_scissor[];
+        if[cursor_x < 0 || cursor_y < y || cursor_y >= y + self.height] { return 0 - 1; };
+        return (cursor_y << 32) | cursor_x;
     }
 }
 

@@ -99,7 +99,8 @@ use[func_name, func_name_len, func_params from sigma::compiler::features::functi
 
 // inside an unsafe function (or closure), or under -C unsafe-pointers
 export func in_unsafe[] return[i64] {
-    if[gget_G_unsafe_depth[] > 0] {
+    // a block inside an unsafe function grants nothing it did not have
+    if[gget_G_unsafe_depth[] > 0 && (gget_G_fn[] == 0 || (node_flags[gget_G_fn[]] & F_UNSAFE) == 0)] {
         unsafe_block_used[];
     };
     if[opt_on[OPT_UNSAFE_PTRS] == 1] {

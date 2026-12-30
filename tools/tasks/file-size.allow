@@ -45,7 +45,6 @@ sigma/lib/std/zork/explain.sig
 sigma/lib/term/input.sig
 sigma/lib/term/markdown.sig
 sigma/lib/term/render.sig
-sigma/lib/term/screen.sig
 sigma/lib/term/ui.sig
 sigma/sigld/ld/input.sig
 sigma/sigld/ld/layout.sig

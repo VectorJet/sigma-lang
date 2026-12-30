@@ -9,6 +9,7 @@ use[std::io];
 use[std::io::reader];
 use[std::alloc::heap];
 use[std::core::strings];
+use[std::collections::block];
 use[term::input];
 
 // the output line, and the last event held back so a paste can join it
@@ -58,8 +59,8 @@ func out_int[v: i64] {
 }
 
 func out_hex[a: i64, n: i64] {
-    expr digits     = "0123456789abcdef";
-    mut i: i64 = 0;
+    expr digits = "0123456789abcdef";
+    mut i: i64  = 0;
     limit[i < n][i += 1] {
         expr b = byte_at[a, i];
         out_byte[digits[b >> 4] as i64];
@@ -67,10 +68,10 @@ func out_hex[a: i64, n: i64] {
     };
 }
 
-func copy_to[dst: i64, at: i64, src: i64, n: i64] {
+func copy_to[dst: i64, at: i64, src: block::Block, n: i64] {
     mut i: i64 = 0;
     limit[i < n][i += 1] {
-        put[dst, at + i, byte_at[src, i]];
+        put[dst, at + i, block::byte_at[src, i]];
     };
 }
 
@@ -135,13 +136,13 @@ func hex_val[c: i64] return[i64] {
 }
 
 // run one vector into OUT
-func run[line: str, pp: noescape ptr[input::parser], sp: noescape ptr[input::sink], bytes: i64] {
+func run[line: str, pp: noescape ptr[input::parser], sp: noescape ptr[input::sink], bytes: block::Block] {
     @unsafe {
-        set OUT_LEN       = 0;
-        set EVENTS        = 0;
-        set HAS_LAST      = false;
+        set OUT_LEN  = 0;
+        set EVENTS   = 0;
+        set HAS_LAST = false;
         mut now: i64 = 1000000000;
-        expr n            = line.len as i64;
+        expr n       = line.len as i64;
         // the expectation bits
         mut i: i64    = 0;
         mut bits: i64 = 0;
@@ -157,14 +158,14 @@ func run[line: str, pp: noescape ptr[input::parser], sp: noescape ptr[input::sin
                 set i += 1;
             } else {
                 limit[i < n && line[i] != 32][i += 2] {
-                    put[bytes, len, hex_val[line[i] as i64] * 16 + hex_val[line[i + 1] as i64]];
+                    block::put_byte[bytes, len, hex_val[line[i] as i64] * 16 + hex_val[line[i + 1] as i64]];
                     set len += 1;
                 };
             };
             mut off: i64 = 0;
             limit {
                 sp.clear[];
-                expr used = pp.feed[bytes + off, len - off, now, sp];
+                expr used = pp.feed[bytes.from[off], len - off, now, sp];
                 collect[sp];
                 set off += used;
                 if[off >= len] {
@@ -179,9 +180,9 @@ func run[line: str, pp: noescape ptr[input::parser], sp: noescape ptr[input::sin
 // all of stdin
 func slurp[] return[str] {
     @unsafe {
-        expr cap        = 16777216;
-        expr b          = buffer[cap];
-        expr r          = reader::stdin[];
+        expr cap   = 16777216;
+        expr b     = buffer[cap];
+        expr r     = reader::stdin[];
         mut n: i64 = 0;
         limit[n < cap] {
             match r.read_some[b + n, cap - n] {
@@ -200,14 +201,14 @@ func slurp[] return[str] {
 
 func main[] return[i64] {
     @unsafe {
-        set OUT             = buffer[4194304];
-        set LRAW            = buffer[65536];
-        set LTEXT           = buffer[1048576];
-        expr bytes          = buffer[65536];
+        set OUT        = buffer[4194304];
+        set LRAW       = buffer[65536];
+        set LTEXT      = buffer[1048576];
+        expr bytes     = block::alloc[65536];
         mut s          = input::sink_new[64, 65536];
-        expr sp             = addr[s];
-        expr all            = slurp[];
-        expr total          = all.len as i64;
+        expr sp        = addr[s];
+        expr all       = slurp[];
+        expr total     = all.len as i64;
         mut at: i64    = 0;
         mut count: i64 = 0;
         mut ok: i64    = 0;
@@ -220,7 +221,7 @@ func main[] return[i64] {
             mut e2 = e1 + 1;
             limit[e2 < total && all[e2] != 10][e2 += 1] {
             };
-            expr vec      = all[(at as u64) until (e1 as u64)];
+            expr vec = all[(at as u64) until (e1 as u64)];
             mut wend = e2;
             if[wend > total] {
                 set wend = total;
@@ -228,8 +229,8 @@ func main[] return[i64] {
             expr want = all[((e1 + 1) as u64) until (wend as u64)];
             set at    = e2 + 1;
             set count += 1;
-            mut p = input::parser_new[];
-            expr pp    = addr[p];
+            mut p   = input::parser_new[];
+            expr pp = addr[p];
             run[vec, pp, sp, bytes];
             expr got = view[bitcast[OUT, ptr[u8]], OUT_LEN] as str;
             if[strings::equal[got, want]] {

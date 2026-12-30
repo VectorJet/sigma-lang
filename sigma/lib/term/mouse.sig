@@ -136,110 +136,108 @@ func process[
     wheel: i64,
     now_ms: i64,
 ] return[MouseEvent] {
-    @unsafe {
-        mut delta_x: i64    = 0;
-        mut delta_y: i64    = 0;
-        expr previous_hover = state.hover_target;
-        if[state.x >= 0 && state.y >= 0] {
-            set delta_x = x - state.x;
-            set delta_y = y - state.y;
+    mut delta_x: i64    = 0;
+    mut delta_y: i64    = 0;
+    expr previous_hover = state.hover_target;
+    if[state.x >= 0 && state.y >= 0] {
+        set delta_x = x - state.x;
+        set delta_y = y - state.y;
+    };
+    set state.x            = x;
+    set state.y            = y;
+    expr actual            = hit_test[tree, x, y];
+    set state.hover_target = actual;
+    mut target             = actual;
+    mut captured           = false;
+    mut click: i64         = 0;
+    mut is_inside          = actual != 0;
+    mut was_dragging       = state.dragging;
+    if[state.capture_target != 0 && action != input::MOUSE_DOWN && action != input::MOUSE_SCROLL] {
+        set target   = state.capture_target;
+        set captured = true;
+        expr rx      = rect_of[tree, target, 0];
+        expr ry      = rect_of[tree, target, 1];
+        expr rw      = rect_of[tree, target, 2];
+        expr rh      = rect_of[tree, target, 3];
+        expr index   = rect_of[tree, target, 4];
+        set is_inside = x >= rx && y >= ry && x < rx + rw && y < ry + rh && index >= 0 && visible_at[
+            tree,
+            index,
+            x,
+            y,
+        ];
+    };
+    if[action == input::MOUSE_DOWN] {
+        set state.down_x         = x;
+        set state.down_y         = y;
+        set state.down_target    = actual;
+        set state.down_button    = button;
+        set state.capture_target = actual;
+        set state.dragging       = false;
+        set target               = actual;
+    } elif[action == input::MOUSE_DRAG] {
+        if[state.capture_target != 0] {
+            set state.dragging = true;
+            set was_dragging   = true;
+            set target         = state.capture_target;
+            set captured       = true;
         };
-        set state.x            = x;
-        set state.y            = y;
-        expr actual            = hit_test[tree, x, y];
-        set state.hover_target = actual;
-        mut target             = actual;
-        mut captured           = false;
-        mut click: i64         = 0;
-        mut is_inside          = actual != 0;
-        mut was_dragging       = state.dragging;
-        if[state.capture_target != 0 && action != input::MOUSE_DOWN && action != input::MOUSE_SCROLL] {
+    } elif[action == input::MOUSE_UP] {
+        if[state.capture_target != 0] {
             set target   = state.capture_target;
             set captured = true;
-            expr rx      = rect_of[tree, target, 0];
-            expr ry      = rect_of[tree, target, 1];
-            expr rw      = rect_of[tree, target, 2];
-            expr rh      = rect_of[tree, target, 3];
-            expr index   = rect_of[tree, target, 4];
-            set is_inside = x >= rx && y >= ry && x < rx + rw && y < ry + rh && index >= 0 && visible_at[
-                tree,
-                index,
-                x,
-                y,
-            ];
-        };
-        if[action == input::MOUSE_DOWN] {
-            set state.down_x         = x;
-            set state.down_y         = y;
-            set state.down_target    = actual;
-            set state.down_button    = button;
-            set state.capture_target = actual;
-            set state.dragging       = false;
-            set target               = actual;
-        } elif[action == input::MOUSE_DRAG] {
-            if[state.capture_target != 0] {
-                set state.dragging = true;
-                set was_dragging   = true;
-                set target         = state.capture_target;
-                set captured       = true;
-            };
-        } elif[action == input::MOUSE_UP] {
-            if[state.capture_target != 0] {
-                set target   = state.capture_target;
-                set captured = true;
-                if[actual == state.down_target && button == state.down_button] {
-                    if[state.last_click_target == actual && state.last_click_button == button && now_ms - state.last_click_ms <= CLICK_WINDOW_MS] {
-                        set state.click_count = min[state.click_count + 1, 3];
-                    } else {
-                        set state.click_count = 1;
-                    };
-                    set state.last_click_target = actual;
-                    set state.last_click_button = button;
-                    set state.last_click_ms     = now_ms;
-                    set click                   = state.click_count;
+            if[actual == state.down_target && button == state.down_button] {
+                if[state.last_click_target == actual && state.last_click_button == button && now_ms - state.last_click_ms <= CLICK_WINDOW_MS] {
+                    set state.click_count = min[state.click_count + 1, 3];
                 } else {
-                    set state.click_count       = 0;
-                    set state.last_click_target = 0;
+                    set state.click_count = 1;
                 };
+                set state.last_click_target = actual;
+                set state.last_click_button = button;
+                set state.last_click_ms     = now_ms;
+                set click                   = state.click_count;
+            } else {
+                set state.click_count       = 0;
+                set state.last_click_target = 0;
             };
-            set state.capture_target = 0;
-            set state.dragging       = false;
-        } elif[action == input::MOUSE_SCROLL] {
-            set target = actual;
         };
-        expr rx     = rect_of[tree, target, 0];
-        expr ry     = rect_of[tree, target, 1];
-        mut lx: i64 = 0 - 1;
-        mut ly: i64 = 0 - 1;
-        if[rx >= 0 && ry >= 0] {
-            set lx = x - rx;
-            set ly = y - ry;
-        };
-        return MouseEvent[
-            action = action,
-            target = target,
-            x = x,
-            y = y,
-            delta_x = delta_x,
-            delta_y = delta_y,
-            down_x = state.down_x,
-            down_y = state.down_y,
-            local_x = lx,
-            local_y = ly,
-            button = button,
-            mods = mods,
-            wheel_x = 0,
-            wheel_y = wheel,
-            click_count = click,
-            previous_target = previous_hover,
-            hover_target = actual,
-            hover_changed = previous_hover != actual,
-            source_target = target,
-            was_dragging = was_dragging,
-            captured = captured,
-            inside = is_inside,
-        ];
-    }
+        set state.capture_target = 0;
+        set state.dragging       = false;
+    } elif[action == input::MOUSE_SCROLL] {
+        set target = actual;
+    };
+    expr rx     = rect_of[tree, target, 0];
+    expr ry     = rect_of[tree, target, 1];
+    mut lx: i64 = 0 - 1;
+    mut ly: i64 = 0 - 1;
+    if[rx >= 0 && ry >= 0] {
+        set lx = x - rx;
+        set ly = y - ry;
+    };
+    return MouseEvent[
+        action = action,
+        target = target,
+        x = x,
+        y = y,
+        delta_x = delta_x,
+        delta_y = delta_y,
+        down_x = state.down_x,
+        down_y = state.down_y,
+        local_x = lx,
+        local_y = ly,
+        button = button,
+        mods = mods,
+        wheel_x = 0,
+        wheel_y = wheel,
+        click_count = click,
+        previous_target = previous_hover,
+        hover_target = actual,
+        hover_changed = previous_hover != actual,
+        source_target = target,
+        was_dragging = was_dragging,
+        captured = captured,
+        inside = is_inside,
+    ];
 }
 
 // Dispatch a decoded mouse event through the generic event tree. Listener

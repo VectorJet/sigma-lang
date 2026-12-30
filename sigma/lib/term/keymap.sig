@@ -14,7 +14,7 @@
 mode[functional];
 
 use[max from std::core::order];
-use[alloc, put, word from term::heapbuf];
+use[Block, alloc, put, word from term::heapbuf];
 
 const NONE: i64               = 0;
 const PENDING: i64            = 0 - 1;
@@ -29,7 +29,7 @@ store KeyInput {
 }
 
 store Keymap {
-    mut records:          i64;
+    mut records:          Block;
     mut count:            i64;
     mut capacity:         i64;
     mut serial:           i64;
@@ -57,57 +57,53 @@ store Keymap {
         command: i64,
         flags: i64,
     ] return[bool] {
-        @unsafe {
-            expr n = codes.len as i64;
-            if[n < 1 || n > MAX_KEYS || mods.len as i64 != n || command <= 0] { return false; };
-            mut slot: i64 = 0 - 1;
-            mut i: i64    = 0;
-            limit[i < self.count][i += 1] {
-                expr r = self.records + i * B_WORDS * 8;
-                if[word[r, 0] == layer && word[r, 1] == context && word[r, 4] == n] {
-                    mut same   = true;
-                    mut k: i64 = 0;
-                    limit[k < n][k += 1] {
-                        if[word[r, 8 + k] != codes[k] || word[r, 8 + MAX_KEYS + k] != mods[k]] { set same = false; };
-                    };
-                    if[same] { set slot = i; break; };
+        expr n = codes.len as i64;
+        if[n < 1 || n > MAX_KEYS || mods.len as i64 != n || command <= 0] { return false; };
+        mut slot: i64 = 0 - 1;
+        mut i: i64    = 0;
+        limit[i < self.count][i += 1] {
+            expr r = self.records.from[i * B_WORDS * 8];
+            if[word[r, 0] == layer && word[r, 1] == context && word[r, 4] == n] {
+                mut same   = true;
+                mut k: i64 = 0;
+                limit[k < n][k += 1] {
+                    if[word[r, 8 + k] != codes[k] || word[r, 8 + MAX_KEYS + k] != mods[k]] { set same = false; };
                 };
+                if[same] { set slot = i; break; };
             };
-            if[slot < 0] {
-                if[self.count >= self.capacity] { return false; };
-                set slot = self.count;
-                set self.count += 1;
+        };
+        if[slot < 0] {
+            if[self.count >= self.capacity] { return false; };
+            set slot = self.count;
+            set self.count += 1;
+        };
+        expr r = self.records.from[slot * B_WORDS * 8];
+        put[r, 0, layer]; put[r, 1, context]; put[r, 2, priority];
+        put[r, 3, command]; put[r, 4, n]; put[r, 5, flags];
+        put[r, 6, 1];
+        set self.serial += 1;
+        put[r, 7, self.serial];
+        mut k: i64 = 0;
+        limit[k < MAX_KEYS][k += 1] {
+            mut key: i64      = 0;
+            mut modifier: i64 = 0;
+            if[k < n] {
+                set key      = codes[k];
+                set modifier = mods[k];
             };
-            expr r = self.records + slot * B_WORDS * 8;
-            put[r, 0, layer]; put[r, 1, context]; put[r, 2, priority];
-            put[r, 3, command]; put[r, 4, n]; put[r, 5, flags];
-            put[r, 6, 1];
-            set self.serial += 1;
-            put[r, 7, self.serial];
-            mut k: i64 = 0;
-            limit[k < MAX_KEYS][k += 1] {
-                mut key: i64      = 0;
-                mut modifier: i64 = 0;
-                if[k < n] {
-                    set key      = codes[k];
-                    set modifier = mods[k];
-                };
-                put[r, 8 + k, key];
-                put[r, 8 + MAX_KEYS + k, modifier];
-            };
-            return true;
-        }
+            put[r, 8 + k, key];
+            put[r, 8 + MAX_KEYS + k, modifier];
+        };
+        return true;
     }
 
     op enable_layer[self: noescape ptr[Keymap], layer: i64, enabled: bool] {
-        @unsafe {
-            mut i: i64 = 0;
-            limit[i < self.count][i += 1] {
-                expr r = self.records + i * B_WORDS * 8;
-                if[word[r, 0] == layer] { put[r, 6, enabled as i64]; };
-            };
-            self.clear_pending[];
-        }
+        mut i: i64 = 0;
+        limit[i < self.count][i += 1] {
+            expr r = self.records.from[i * B_WORDS * 8];
+            if[word[r, 0] == layer] { put[r, 6, enabled as i64]; };
+        };
+        self.clear_pending[];
     }
 
     op set_timeout[self: noescape ptr[Keymap], ms: i64] {
@@ -137,9 +133,16 @@ store Keymap {
     // If an exact command also prefixes a longer binding, the exact command
     // is deferred until a mismatch or timeout.
     op dispatch[self: noescape ptr[Keymap], context: i64, code: i64, mods: i64, now_ms: i64] return[i64] {
-        @unsafe {
-            if[self.pending_len > 0] {
-                if[self.pending_context != context || now_ms - self.pending_since >= self.timeout_ms] {
+        if[self.pending_len > 0] {
+            if[self.pending_context != context || now_ms - self.pending_since >= self.timeout_ms] {
+                expr old = self.deferred_command;
+                self.clear_pending[];
+                if[old > 0] {
+                    self.defer_replay[context, code, mods];
+                    return old;
+                };
+            } else {
+                if[self.pending_len >= MAX_KEYS] {
                     expr old = self.deferred_command;
                     self.clear_pending[];
                     if[old > 0] {
@@ -147,35 +150,26 @@ store Keymap {
                         return old;
                     };
                 } else {
-                    if[self.pending_len >= MAX_KEYS] {
-                        expr old = self.deferred_command;
-                        self.clear_pending[];
-                        if[old > 0] {
-                            self.defer_replay[context, code, mods];
-                            return old;
-                        };
-                    } else {
-                        expr fallback                           = self.deferred_command;
-                        set self.pending[self.pending_len]      = code;
-                        set self.pending_mods[self.pending_len] = mods;
-                        set self.pending_len += 1;
-                        expr result = resolve[self, context];
-                        if[result != 0] { return result; };
-                        self.clear_pending[];
-                        if[fallback > 0] {
-                            self.defer_replay[context, code, mods];
-                            return fallback;
-                        };
+                    expr fallback                           = self.deferred_command;
+                    set self.pending[self.pending_len]      = code;
+                    set self.pending_mods[self.pending_len] = mods;
+                    set self.pending_len += 1;
+                    expr result = resolve[self, context];
+                    if[result != 0] { return result; };
+                    self.clear_pending[];
+                    if[fallback > 0] {
+                        self.defer_replay[context, code, mods];
+                        return fallback;
                     };
                 };
             };
-            set self.pending[0]      = code;
-            set self.pending_mods[0] = mods;
-            set self.pending_len     = 1;
-            set self.pending_context = context;
-            set self.pending_since   = now_ms;
-            return resolve[self, context];
-        }
+        };
+        set self.pending[0]      = code;
+        set self.pending_mods[0] = mods;
+        set self.pending_len     = 1;
+        set self.pending_context = context;
+        set self.pending_since   = now_ms;
+        return resolve[self, context];
     }
 
     op defer_replay[self: noescape ptr[Keymap], context: i64, code: i64, mods: i64] {
@@ -196,46 +190,44 @@ store Keymap {
 }
 
 private func resolve[m: noescape ptr[Keymap], context: i64] return[i64] {
-    @unsafe {
-        mut exact: i64          = 0;
-        mut exact_priority: i64 = 0 - 9223372036854775807;
-        mut exact_serial: i64   = 0 - 1;
-        mut prefix              = false;
-        mut i: i64              = 0;
-        limit[i < m.count][i += 1] {
-            expr r = m.records + i * B_WORDS * 8;
-            if[word[r, 6] == 0] { continue; };
-            if[word[r, 1] != 0 && word[r, 1] != context] { continue; };
-            expr n = word[r, 4];
-            if[n < m.pending_len] { continue; };
-            mut same   = true;
-            mut k: i64 = 0;
-            limit[k < m.pending_len][k += 1] {
-                if[word[r, 8 + k] != m.pending[k] || word[r, 8 + MAX_KEYS + k] != m.pending_mods[k]] { set same = false; };
-            };
-            if[!same] { continue; };
-            if[n > m.pending_len] {
-                set prefix = true;
-            } else {
-                expr p   = word[r, 2];
-                expr ser = word[r, 7];
-                if[p > exact_priority || (p == exact_priority && ser > exact_serial)] {
-                    set exact          = word[r, 3];
-                    set exact_priority = p;
-                    set exact_serial   = ser;
-                };
+    mut exact: i64          = 0;
+    mut exact_priority: i64 = 0 - 9223372036854775807;
+    mut exact_serial: i64   = 0 - 1;
+    mut prefix              = false;
+    mut i: i64              = 0;
+    limit[i < m.count][i += 1] {
+        expr r = m.records.from[i * B_WORDS * 8];
+        if[word[r, 6] == 0] { continue; };
+        if[word[r, 1] != 0 && word[r, 1] != context] { continue; };
+        expr n = word[r, 4];
+        if[n < m.pending_len] { continue; };
+        mut same   = true;
+        mut k: i64 = 0;
+        limit[k < m.pending_len][k += 1] {
+            if[word[r, 8 + k] != m.pending[k] || word[r, 8 + MAX_KEYS + k] != m.pending_mods[k]] { set same = false; };
+        };
+        if[!same] { continue; };
+        if[n > m.pending_len] {
+            set prefix = true;
+        } else {
+            expr p   = word[r, 2];
+            expr ser = word[r, 7];
+            if[p > exact_priority || (p == exact_priority && ser > exact_serial)] {
+                set exact          = word[r, 3];
+                set exact_priority = p;
+                set exact_serial   = ser;
             };
         };
-        if[prefix] {
-            set m.deferred_command = exact;
-            return PENDING;
-        };
-        set m.pending_len      = 0;
-        set m.pending_context  = 0;
-        set m.pending_since    = 0;
-        set m.deferred_command = 0;
-        return exact;
-    }
+    };
+    if[prefix] {
+        set m.deferred_command = exact;
+        return PENDING;
+    };
+    set m.pending_len      = 0;
+    set m.pending_context  = 0;
+    set m.pending_since    = 0;
+    set m.deferred_command = 0;
+    return exact;
 }
 
 func keymap_new[capacity: i64] return[Keymap] {

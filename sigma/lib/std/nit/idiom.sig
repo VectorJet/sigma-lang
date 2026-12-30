@@ -124,7 +124,7 @@ export func idiom_lints[] {
         "N035",
         3,
         "An @unsafe { } block in which nothing needs unsafe",
-        "The block grants a capability nothing uses: it adds nesting and hides where raw memory really is.",
+        "The block grants a capability nothing uses (nothing in it needs unsafe, the function is already @unsafe, or its effect[...] clause already allows it): it adds nesting and hides where raw memory really is.",
         "Drop the @unsafe { } and keep its statements, or narrow it to the operation that needs it.",
         "func area[w: i64, h: i64] return[i64] {\n    @unsafe {\n        return w *% h;\n    };\n}",
         "func area[w: i64, h: i64] return[i64] {\n    return w *% h;\n}",

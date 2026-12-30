@@ -215,6 +215,21 @@ func showcase_case[n: str] {
     emits_glob[r5, "\\x1b_Ga=p,q=2,C=1,i=[0-9]*,p=1,c=68,r=17,x=0,y=8,w=45,h=22"];
 }
 
+
+func headless_case[n: str] {
+    if[!build["tests/term/headless_snapshot.sig", "headless_snapshot"]] {
+        return;
+    };
+    mut c = cmd::new[];
+    c.arg[exe["headless_snapshot"]];
+    expr r = harness::run[c];
+    if[r.code != 0] {
+        test::fail[harness::cat[["headless_snapshot exit ", harness::itoa[r.code], ": ", r.err]]];
+        return;
+    };
+    harness::golden["tests/term/headless_snapshot.out", r.out];
+}
+
 func main[] return[i64] {
     harness::begin[];
     set G_sigc = harness::sigc_or["build/sigc"];
@@ -224,5 +239,6 @@ func main[] return[i64] {
     harness::case["tui demo", demo_case];
     harness::case["tui showcase", showcase_case];
     harness::case["tea program demo", tea_case];
+    harness::case["headless snapshot", headless_case];
     return harness::finish[];
 }

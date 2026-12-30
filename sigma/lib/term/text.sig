@@ -259,32 +259,30 @@ mut G_emoji: i64 = 0;
 mut G_conj: i64  = 0;
 
 private func track[p: i64, ri: i64, emoji: i64, conj: i64] {
-    @unsafe {
-        expr gcb  = p & 15;
-        expr incb = (p >> 5) & 3;
-        if[gcb == GCB_RI] {
-            set G_ri = ri + 1;
-        } else {
-            set G_ri = 0;
-        };
-        if[(p & 16) != 0] {
-            set G_emoji = 1;
-        } elif[gcb == GCB_EXTEND && emoji == 1] {
-            set G_emoji = 1;
-        } elif[gcb == GCB_ZWJ && emoji == 1] {
-            set G_emoji = 2;
-        } else {
-            set G_emoji = 0;
-        };
-        if[incb == 1] {
-            set G_conj = 1;
-        } elif[incb == 3 && conj >= 1] {
-            set G_conj = 2;
-        } elif[incb == 2 && conj >= 1] {
-            set G_conj = conj;
-        } else {
-            set G_conj = 0;
-        };
+    expr gcb  = p & 15;
+    expr incb = (p >> 5) & 3;
+    if[gcb == GCB_RI] {
+        set G_ri = ri + 1;
+    } else {
+        set G_ri = 0;
+    };
+    if[(p & 16) != 0] {
+        set G_emoji = 1;
+    } elif[gcb == GCB_EXTEND && emoji == 1] {
+        set G_emoji = 1;
+    } elif[gcb == GCB_ZWJ && emoji == 1] {
+        set G_emoji = 2;
+    } else {
+        set G_emoji = 0;
+    };
+    if[incb == 1] {
+        set G_conj = 1;
+    } elif[incb == 3 && conj >= 1] {
+        set G_conj = 2;
+    } elif[incb == 2 && conj >= 1] {
+        set G_conj = conj;
+    } else {
+        set G_conj = 0;
     };
 }
 
@@ -468,169 +466,159 @@ func width[s: str] return[i64] {
 
 // s without its escape sequences
 func strip[w: writer::writer, s: str] return[i64!errors::CoreError] {
-    @unsafe {
-        mut n: i64     = 0;
-        mut start: i64 = 0;
-        mut i: i64     = 0;
-        limit[i < (s.len as i64)] {
-            expr e = escape_len[s, i];
-            if[e > 0] {
-                set n += w.write_str[s[start until i]]?;
-                set i += e;
-                set start = i;
-            } else {
-                set i += 1;
-            };
+    mut n: i64     = 0;
+    mut start: i64 = 0;
+    mut i: i64     = 0;
+    limit[i < (s.len as i64)] {
+        expr e = escape_len[s, i];
+        if[e > 0] {
+            set n += w.write_str[s[start until i]]?;
+            set i += e;
+            set start = i;
+        } else {
+            set i += 1;
         };
-        set n += w.write_str[s[start until (s.len as i64)]]?;
-        return Ok[n];
     };
+    set n += w.write_str[s[start until (s.len as i64)]]?;
+    return Ok[n];
 }
 
 // ---- layout ------------------------------------------------------------------------------------------
 
 func spaces[w: writer::writer, k: i64] return[i64!errors::CoreError] {
-    @unsafe {
-        mut n: i64 = 0;
-        mut left   = k;
-        limit[left > 0] {
-            mut chunk = left;
-            if[chunk > 16] {
-                set chunk = 16;
-            };
-            set n += w.write_str["                "[0 until chunk]]?;
-            set left -= chunk;
+    mut n: i64 = 0;
+    mut left   = k;
+    limit[left > 0] {
+        mut chunk = left;
+        if[chunk > 16] {
+            set chunk = 16;
         };
-        return Ok[n];
+        set n += w.write_str["                "[0 until chunk]]?;
+        set left -= chunk;
     };
+    return Ok[n];
 }
 
 // s padded with spaces to cols columns (unchanged when already wider)
 func pad[w: writer::writer, s: str, cols: i64, align: i64] return[i64!errors::CoreError] {
-    @unsafe {
-        mut gap = cols - width[s];
-        if[gap < 0] {
-            set gap = 0;
-        };
-        mut before: i64 = 0;
-        if[align == ALIGN_RIGHT] {
-            set before = gap;
-        } elif[align == ALIGN_CENTER] {
-            set before = gap / 2;
-        };
-        mut n = spaces[w, before]?;
-        set n += w.write_str[s]?;
-        set n += spaces[w, gap - before]?;
-        return Ok[n];
+    mut gap = cols - width[s];
+    if[gap < 0] {
+        set gap = 0;
     };
+    mut before: i64 = 0;
+    if[align == ALIGN_RIGHT] {
+        set before = gap;
+    } elif[align == ALIGN_CENTER] {
+        set before = gap / 2;
+    };
+    mut n = spaces[w, before]?;
+    set n += w.write_str[s]?;
+    set n += spaces[w, gap - before]?;
+    return Ok[n];
 }
 
 // s cut to at most cols columns, ending in tail (e.g. "…") when it was cut.
 // Escape sequences after the cut are still written, so a closing reset is
 // not lost.
 func truncate[w: writer::writer, s: str, cols: i64, tail: str] return[i64!errors::CoreError] {
-    @unsafe {
-        if[width[s] <= cols] {
-            expr all = w.write_str[s]?;
-            return Ok[all];
-        };
-        expr room     = cols - width[tail];
-        mut n: i64    = 0;
-        mut used: i64 = 0;
-        mut cut       = false;
-        mut i: i64    = 0;
-        limit[i < (s.len as i64)] {
-            expr e = escape_len[s, i];
-            if[e > 0] {
-                set n += w.write_str[s[i until (i + e)]]?;
-                set i += e;
-            } else {
-                expr k  = cluster_end[s, i] - i;
-                expr cw = cluster_width[s, i, i + k];
-                if[!cut && used + cw > room] {
-                    set n += w.write_str[tail]?;
-                    set cut = true;
-                };
-                if[!cut] {
-                    set n += w.write_str[s[i until (i + k)]]?;
-                    set used += cw;
-                };
-                set i += k;
-            };
-        };
-        return Ok[n];
+    if[width[s] <= cols] {
+        expr all = w.write_str[s]?;
+        return Ok[all];
     };
+    expr room     = cols - width[tail];
+    mut n: i64    = 0;
+    mut used: i64 = 0;
+    mut cut       = false;
+    mut i: i64    = 0;
+    limit[i < (s.len as i64)] {
+        expr e = escape_len[s, i];
+        if[e > 0] {
+            set n += w.write_str[s[i until (i + e)]]?;
+            set i += e;
+        } else {
+            expr k  = cluster_end[s, i] - i;
+            expr cw = cluster_width[s, i, i + k];
+            if[!cut && used + cw > room] {
+                set n += w.write_str[tail]?;
+                set cut = true;
+            };
+            if[!cut] {
+                set n += w.write_str[s[i until (i + k)]]?;
+                set used += cw;
+            };
+            set i += k;
+        };
+    };
+    return Ok[n];
 }
 
 // s with its words wrapped to lines of at most cols columns: breaks at
 // spaces, a word longer than a line is broken where it reaches the edge,
 // and newlines in s start a new line. Runs of spaces collapse to one.
 func wrap[w: writer::writer, s: str, cols: i64] return[i64!errors::CoreError] {
-    @unsafe {
-        mut n: i64   = 0;
-        mut col: i64 = 0;
-        mut i: i64   = 0;
-        limit[i < (s.len as i64)] {
-            if[s[i] == 32] {
-                set i += 1;
-                continue;
-            };
-            if[s[i] == 10] {
-                set n += w.write_str["\n"]?;
-                set col = 0;
-                set i += 1;
-                continue;
-            };
-            // the word s[i until j]
-            mut j = i;
-            limit[j < (s.len as i64) && s[j] != 32 && s[j] != 10] {
-                expr e = escape_len[s, j];
-                if[e > 0] {
-                    set j += e;
-                } else {
-                    set j += utf8_len[s[j] as i64];
-                };
-            };
-            if[j > (s.len as i64)] {
-                set j = (s.len as i64);
-            };
-            expr word = s[i until j];
-            expr ww   = width[word];
-            if[col > 0 && col + 1 + ww > cols] {
-                set n += w.write_str["\n"]?;
-                set col = 0;
-            } elif[col > 0] {
-                set n += w.write_str[" "]?;
-                set col += 1;
-            };
-            if[ww <= cols - col] {
-                set n += w.write_str[word]?;
-                set col += ww;
-            } else {
-                // longer than a line: break it at the edge
-                mut k = i;
-                limit[k < j] {
-                    expr e = escape_len[s, k];
-                    if[e > 0] {
-                        set n += w.write_str[s[k until (k + e)]]?;
-                        set k += e;
-                    } else {
-                        expr len = cluster_end[s, k] - k;
-                        expr cw  = cluster_width[s, k, k + len];
-                        if[col + cw > cols && col > 0] {
-                            set n += w.write_str["\n"]?;
-                            set col = 0;
-                        };
-                        set n += w.write_str[s[k until (k + len)]]?;
-                        set col += cw;
-                        set k += len;
-                    };
-                };
-            };
-            set i = j;
+    mut n: i64   = 0;
+    mut col: i64 = 0;
+    mut i: i64   = 0;
+    limit[i < (s.len as i64)] {
+        if[s[i] == 32] {
+            set i += 1;
+            continue;
         };
-        return Ok[n];
+        if[s[i] == 10] {
+            set n += w.write_str["\n"]?;
+            set col = 0;
+            set i += 1;
+            continue;
+        };
+        // the word s[i until j]
+        mut j = i;
+        limit[j < (s.len as i64) && s[j] != 32 && s[j] != 10] {
+            expr e = escape_len[s, j];
+            if[e > 0] {
+                set j += e;
+            } else {
+                set j += utf8_len[s[j] as i64];
+            };
+        };
+        if[j > (s.len as i64)] {
+            set j = (s.len as i64);
+        };
+        expr word = s[i until j];
+        expr ww   = width[word];
+        if[col > 0 && col + 1 + ww > cols] {
+            set n += w.write_str["\n"]?;
+            set col = 0;
+        } elif[col > 0] {
+            set n += w.write_str[" "]?;
+            set col += 1;
+        };
+        if[ww <= cols - col] {
+            set n += w.write_str[word]?;
+            set col += ww;
+        } else {
+            // longer than a line: break it at the edge
+            mut k = i;
+            limit[k < j] {
+                expr e = escape_len[s, k];
+                if[e > 0] {
+                    set n += w.write_str[s[k until (k + e)]]?;
+                    set k += e;
+                } else {
+                    expr len = cluster_end[s, k] - k;
+                    expr cw  = cluster_width[s, k, k + len];
+                    if[col + cw > cols && col > 0] {
+                        set n += w.write_str["\n"]?;
+                        set col = 0;
+                    };
+                    set n += w.write_str[s[k until (k + len)]]?;
+                    set col += cw;
+                    set k += len;
+                };
+            };
+        };
+        set i = j;
     };
+    return Ok[n];
 }
 
 /*

@@ -21,13 +21,13 @@ use[term::screen];
 use[term::text];
 use[term::highlight];
 use[term::gutter];
-use[alloc, grow, next_cap, put, put_byte, word from term::heapbuf];
+use[Block, alloc, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
 
 store CodeView {
-    mut bytes:        i64;
+    mut bytes:        Block;
     mut cap:          i64;
     mut len:          i64;
-    mut starts:       i64; // byte offset each line starts at
+    mut starts:       Block; // byte offset each line starts at
     mut line_cap:     i64;
     mut n_lines:      i64;
     mut spans:        highlight::Spans;
@@ -47,14 +47,14 @@ store CodeView {
     mut sel_a:        i64;
     mut sel_b:        i64;
     mut sel_bg:       i64;
-    mut marks:        i64;
+    mut marks:        Block;
     mut n_marks:      i64;
     mut mark_cap:     i64;
     mut inline_msgs:  bool;
     mut highlight_on: bool;
 
     op text[self: noescape ptr[CodeView]] return[str] {
-        @unsafe { return view[bitcast[self.bytes, ptr[u8]], self.len] as str; }
+        return text_at[self.bytes, self.len];
     }
 
     op set_text[self: noescape ptr[CodeView], s: str] {
@@ -110,11 +110,9 @@ store CodeView {
     }
 
     op line_text[self: noescape ptr[CodeView], line: i64] return[str] {
-        @unsafe {
-            if[line < 0 || line >= self.n_lines] { return ""; };
-            expr a = self.line_start[line];
-            return view[bitcast[self.bytes + a, ptr[u8]], self.line_stop[line] - a] as str;
-        }
+        if[line < 0 || line >= self.n_lines] { return ""; };
+        expr a = self.line_start[line];
+        return text_at[self.bytes.from[a], self.line_stop[line] - a];
     }
 
     op set_lang[self: noescape ptr[CodeView], l: highlight::Lang] { set self.lang = l; set self.lexed = false; }

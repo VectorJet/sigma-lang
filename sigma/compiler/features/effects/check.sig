@@ -10,10 +10,10 @@
  * against a grant: a module's globals are its own.
  */
 
-use[AK_PERFORM, F_INTERNC, F_STACKENV from defs];
+use[AK_PERFORM, F_INTERNC, F_STACKENV, F_UNSAFE_USED from defs];
 use[N_CLOSURE, N_DEFAULTS, N_FUNC, N_MEMBER from syntax];
 use[buf_cstr, buf_cstr_copy, buf_mem, buf_new, cstr_at, cstr_eq, fe_alloc, range_is from rt];
-use[node_f, node_flags, node_kind, node_next, node_src from node];
+use[node_f, node_flags, node_kind, node_next, node_set_flags, node_src from node];
 use[vec_at, vec_len, vec_new, vec_push from util];
 use[use_import_graph from sigma::compiler::core::hooks];
 use[zork_note, zork_ref, zork_symbol, zork_what from sigma::zork::context];
@@ -45,6 +45,7 @@ use[
     effect_record,
     effect_record_of,
     effect_records,
+    effect_vouches,
     effects_solve,
     from sigma::compiler::features::effects::infer
 ];
@@ -595,6 +596,26 @@ func check_io_builtins[] {
     };
 }
 
+// an @unsafe { } block that vouched for more than the clause says is needed
+// (nit needless-unsafe reports the others)
+func mark_vouching_blocks[] {
+    expr v     = effect_vouches[];
+    mut i: i64 = 0;
+    limit[i < effect_list_len[v]][i +%= 5] {
+        expr block = vec_at[v, i];
+        expr r     = as_effect_record[vec_at[v, i +% 1]];
+        mut b: i64 = vec_at[v, i +% 2];
+        if[vec_at[v, i +% 3] == 1] {
+            set b = effect_cover[effect_of_use[b]];
+        };
+        expr have = effect_cover[effect_bits[effect_entries[effect_clause[r.fn]], node_src[r.fn]]];
+        // operations need their handlers checked, which only the block waives
+        if[(b & (0 -% 1 -% (have | vec_at[v, i +% 4]))) != 0 || effect_op_bits[b] != 0] {
+            node_set_flags[block, node_flags[block] | F_UNSAFE_USED];
+        };
+    };
+}
+
 // every body is checked: solve, then hold each set to what was declared
 export func effects_check[] {
     effects_solve[];
@@ -618,6 +639,7 @@ export func effects_check[] {
     if[G_restricted == 1] {
         check_io_builtins[];
     };
+    mark_vouching_blocks[];
     set i = 0;
     limit[i < vec_len[all]][i +%= 1] {
         expr r = as_effect_record[vec_at[all, i]];

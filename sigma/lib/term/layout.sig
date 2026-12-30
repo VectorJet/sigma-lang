@@ -28,7 +28,7 @@ mode[functional];
 use[max, min from std::core::order];
 use[term::screen];
 use[term::text];
-use[alloc, put, word from term::heapbuf];
+use[Block, alloc, put, put_byte, text_at, word from term::heapbuf];
 
 // sizing modes
 const FIT: i64     = 0;
@@ -214,120 +214,106 @@ const N_IMAGE: i64   = 40; // an image's address, or 0
 const N_WORDS: i64   = 42;
 
 store tree {
-    mut nodes:    i64;
+    mut nodes:    Block;
     mut count:    i64;
-    mut stack:    i64;
+    mut stack:    Block;
     mut depth:    i64;
-    mut text:     i64; // this frame's strings
+    mut text:     Block; // this frame's strings
     mut text_len: i64;
     mut width:    i64;
     mut height:   i64;
 
     // a new frame on a w x h screen; node 0 is the root, a column filling it
     op begin[self: noescape ptr[tree], w: i64, h: i64] {
-        @unsafe {
-            set self.count    = 0;
-            set self.depth    = 0;
-            set self.text_len = 0;
-            set self.width    = w;
-            set self.height   = h;
-            self.open[0, style[].column[].width[w].height[h]];
-        };
+        set self.count    = 0;
+        set self.depth    = 0;
+        set self.text_len = 0;
+        set self.width    = w;
+        set self.height   = h;
+        self.open[0, style[].column[].width[w].height[h]];
     }
 
     // a node's word
     op get[self: noescape ptr[tree], n: i64, f: i64] return[i64] {
-        @unsafe {
-            return word[self.nodes, n * N_WORDS + f];
-        };
+        return word[self.nodes, n * N_WORDS + f];
     }
 
     op put[self: noescape ptr[tree], n: i64, f: i64, v: i64] {
-        @unsafe {
-            put[self.nodes, n * N_WORDS + f, v];
-        };
+        put[self.nodes, n * N_WORDS + f, v];
     }
 
     // the node index of an element opened now, as a child of the open one
     op add[self: noescape ptr[tree], id: i64, s: Style] return[i64] {
-        @unsafe {
-            if[self.count >= NODE_MAX] {
-                return 0 - 1;
-            };
-            expr n = self.count;
-            set self.count += 1;
-            mut i: i64 = 0;
-            limit[i < N_WORDS][i += 1] {
-                self.put[n, i, 0];
-            };
-            mut parent: i64 = 0 - 1;
-            if[self.depth > 0] {
-                set parent = word[self.stack, self.depth - 1];
-            };
-            self.put[n, N_PARENT, parent];
-            self.put[n, N_FIRST, 0 - 1];
-            self.put[n, N_LAST, 0 - 1];
-            self.put[n, N_NEXT, 0 - 1];
-            if[parent >= 0] {
-                if[self.get[parent, N_LAST] < 0] {
-                    self.put[parent, N_FIRST, n];
-                } else {
-                    self.put[self.get[parent, N_LAST], N_NEXT, n];
-                };
-                self.put[parent, N_LAST, n];
-            };
-            self.put[n, N_ID, id];
-            self.put[n, N_DIR, s.dir];
-            self.put[n, N_WMODE, s.wmode];
-            self.put[n, N_WVAL, s.wval];
-            self.put[n, N_HMODE, s.hmode];
-            self.put[n, N_HVAL, s.hval];
-            self.put[n, N_PADL, s.pad_l];
-            self.put[n, N_PADT, s.pad_t];
-            self.put[n, N_PADR, s.pad_r];
-            self.put[n, N_PADB, s.pad_b];
-            self.put[n, N_GAP, s.gap_n];
-            self.put[n, N_AX, s.align_x];
-            self.put[n, N_AY, s.align_y];
-            self.put[n, N_BG, s.bg_c];
-            self.put[n, N_FG, s.fg_c];
-            self.put[n, N_ATTR, s.attrs];
-            self.put[n, N_BORDER, s.border_kind];
-            self.put[n, N_BFG, s.border_fg];
-            self.put[n, N_TOFF, 0 - 1];
-            self.put[n, N_SCROLL, 0 - 1];
-            self.put[n, N_WRAP, s.wraps as i64];
-            self.put[n, N_TALIGN, s.talign];
-            self.put[n, N_CLIP, s.clips as i64];
-            return n;
+        if[self.count >= NODE_MAX] {
+            return 0 - 1;
         };
+        expr n = self.count;
+        set self.count += 1;
+        mut i: i64 = 0;
+        limit[i < N_WORDS][i += 1] {
+            self.put[n, i, 0];
+        };
+        mut parent: i64 = 0 - 1;
+        if[self.depth > 0] {
+            set parent = word[self.stack, self.depth - 1];
+        };
+        self.put[n, N_PARENT, parent];
+        self.put[n, N_FIRST, 0 - 1];
+        self.put[n, N_LAST, 0 - 1];
+        self.put[n, N_NEXT, 0 - 1];
+        if[parent >= 0] {
+            if[self.get[parent, N_LAST] < 0] {
+                self.put[parent, N_FIRST, n];
+            } else {
+                self.put[self.get[parent, N_LAST], N_NEXT, n];
+            };
+            self.put[parent, N_LAST, n];
+        };
+        self.put[n, N_ID, id];
+        self.put[n, N_DIR, s.dir];
+        self.put[n, N_WMODE, s.wmode];
+        self.put[n, N_WVAL, s.wval];
+        self.put[n, N_HMODE, s.hmode];
+        self.put[n, N_HVAL, s.hval];
+        self.put[n, N_PADL, s.pad_l];
+        self.put[n, N_PADT, s.pad_t];
+        self.put[n, N_PADR, s.pad_r];
+        self.put[n, N_PADB, s.pad_b];
+        self.put[n, N_GAP, s.gap_n];
+        self.put[n, N_AX, s.align_x];
+        self.put[n, N_AY, s.align_y];
+        self.put[n, N_BG, s.bg_c];
+        self.put[n, N_FG, s.fg_c];
+        self.put[n, N_ATTR, s.attrs];
+        self.put[n, N_BORDER, s.border_kind];
+        self.put[n, N_BFG, s.border_fg];
+        self.put[n, N_TOFF, 0 - 1];
+        self.put[n, N_SCROLL, 0 - 1];
+        self.put[n, N_WRAP, s.wraps as i64];
+        self.put[n, N_TALIGN, s.talign];
+        self.put[n, N_CLIP, s.clips as i64];
+        return n;
     }
 
     // open an element; its children follow until close
     op open[self: noescape ptr[tree], id: i64, s: Style] return[i64] {
-        @unsafe {
-            expr n = self.add[id, s];
-            if[n >= 0 && self.depth < STACK_MAX] {
-                put[self.stack, self.depth, n];
-                set self.depth += 1;
-            };
-            return n;
+        expr n = self.add[id, s];
+        if[n >= 0 && self.depth < STACK_MAX] {
+            put[self.stack, self.depth, n];
+            set self.depth += 1;
         };
+        return n;
     }
 
     op close[self: noescape ptr[tree]] {
-        @unsafe {
-            if[self.depth > 1] {
-                set self.depth -= 1;
-            };
+        if[self.depth > 1] {
+            set self.depth -= 1;
         };
     }
 
     // the element open now
     op top[self: noescape ptr[tree]] return[i64] {
-        @unsafe {
-            return word[self.stack, self.depth - 1];
-        };
+        return word[self.stack, self.depth - 1];
     }
 
     // a text element (no children)
@@ -381,22 +367,18 @@ store tree {
 
     // copy t into this frame's text; its offset
     op keep[self: noescape ptr[tree], t: str] return[i64] {
-        @unsafe {
-            expr off   = self.text_len;
-            expr n     = min[t.len as i64, TEXT_MAX - off];
-            mut i: i64 = 0;
-            limit[i < n][i += 1] {
-                set deref[bitcast[self.text + off + i, rawptr], u8] = t[i];
-            };
-            set self.text_len += n;
-            return off;
+        expr off   = self.text_len;
+        expr n     = min[t.len as i64, TEXT_MAX - off];
+        mut i: i64 = 0;
+        limit[i < n][i += 1] {
+            put_byte[self.text, off + i, t[i] as i64];
         };
+        set self.text_len += n;
+        return off;
     }
 
     op str_at[self: noescape ptr[tree], off: i64, n: i64] return[str] {
-        @unsafe {
-            return view[bitcast[self.text + off, ptr[u8]], n] as str;
-        };
+        return text_at[self.text.from[off], n];
     }
 
     op text_of[self: noescape ptr[tree], n: i64] return[str] {
@@ -557,20 +539,18 @@ private func child_count[t: noescape ptr[tree], n: i64] return[i64] {
 }
 
 func lay_out[t: noescape ptr[tree]] {
-    @unsafe {
-        if[t.count == 0] {
-            return;
-        };
-        fit_width[t, 0];
-        t.put[0, N_W, t.width];
-        size_children[t, 0, true];
-        fit_height[t, 0];
-        t.put[0, N_H, t.height];
-        size_children[t, 0, false];
-        t.put[0, N_X, 0];
-        t.put[0, N_Y, 0];
-        place[t, 0];
+    if[t.count == 0] {
+        return;
     };
+    fit_width[t, 0];
+    t.put[0, N_W, t.width];
+    size_children[t, 0, true];
+    fit_height[t, 0];
+    t.put[0, N_H, t.height];
+    size_children[t, 0, false];
+    t.put[0, N_X, 0];
+    t.put[0, N_Y, 0];
+    place[t, 0];
 }
 
 // fit and minimum widths, bottom up

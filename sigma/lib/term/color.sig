@@ -148,35 +148,33 @@ func downsample[c: Color, level: i64] return[Color] {
 // without the ESC [ and m; nothing for the default color. Already
 // downsampled: no level check here.
 func write_params[w: writer::writer, c: Color, bg: bool] return[i64!errors::CoreError] {
-    @unsafe {
-        mut base: i64 = 30;
-        if[bg] {
-            set base = 40;
-        };
-        if[c.kind == KIND_BASIC] {
-            if[c.value < 8] {
-                return format::write_i64[w, base + c.value];
-            };
-            return format::write_i64[w, base + 60 + c.value - 8];
-        };
-        if[c.kind == KIND_XTERM] {
-            mut n = format::write_i64[w, base + 8]?;
-            set n += w.write_str[";5;"]?;
-            set n += format::write_i64[w, c.value]?;
-            return Ok[n];
-        };
-        if[c.kind == KIND_RGB] {
-            mut n = format::write_i64[w, base + 8]?;
-            set n += w.write_str[";2;"]?;
-            set n += format::write_i64[w, (c.value >> 16) & 255]?;
-            set n += w.write_str[";"]?;
-            set n += format::write_i64[w, (c.value >> 8) & 255]?;
-            set n += w.write_str[";"]?;
-            set n += format::write_i64[w, c.value & 255]?;
-            return Ok[n];
-        };
-        return Ok[0];
+    mut base: i64 = 30;
+    if[bg] {
+        set base = 40;
     };
+    if[c.kind == KIND_BASIC] {
+        if[c.value < 8] {
+            return format::write_i64[w, base + c.value];
+        };
+        return format::write_i64[w, base + 60 + c.value - 8];
+    };
+    if[c.kind == KIND_XTERM] {
+        mut n = format::write_i64[w, base + 8]?;
+        set n += w.write_str[";5;"]?;
+        set n += format::write_i64[w, c.value]?;
+        return Ok[n];
+    };
+    if[c.kind == KIND_RGB] {
+        mut n = format::write_i64[w, base + 8]?;
+        set n += w.write_str[";2;"]?;
+        set n += format::write_i64[w, (c.value >> 16) & 255]?;
+        set n += w.write_str[";"]?;
+        set n += format::write_i64[w, (c.value >> 8) & 255]?;
+        set n += w.write_str[";"]?;
+        set n += format::write_i64[w, c.value & 255]?;
+        return Ok[n];
+    };
+    return Ok[0];
 }
 
 // ---- parsing ---------------------------------------------------------------------------------------------

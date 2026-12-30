@@ -36,7 +36,7 @@ use[term::text];
 use[term::mouse];
 use[term::event];
 use[term::program];
-use[alloc, put, word from term::heapbuf];
+use[Block, alloc, byte_at, put, put_byte, text_at, word from term::heapbuf];
 
 const HIT_MAX: i64           = 4096;
 const FOCUS_MAX: i64         = 512;
@@ -71,59 +71,51 @@ func idx[name: str, i: i64] return[i64] {
 
 // an editable line of text
 store textbox {
-    mut buf:    i64;
+    mut buf:    Block;
     mut cap:    i64;
     mut len:    i64;
     mut cursor: i64; // a byte offset
     mut top:    i64; // a text area's first visible line
 
     op text[self: noescape ptr[textbox]] return[str] {
-        @unsafe {
-            return view[bitcast[self.buf, ptr[u8]], self.len] as str;
-        };
+        return text_at[self.buf, self.len];
     }
 
     op clear[self: noescape ptr[textbox]] {
-        @unsafe {
-            set self.len    = 0;
-            set self.cursor = 0;
-        };
+        set self.len    = 0;
+        set self.cursor = 0;
     }
 
     // insert s at the cursor (as much as fits)
     op insert[self: noescape ptr[textbox], s: str] {
-        @unsafe {
-            mut n = s.len as i64;
-            if[self.len + n > self.cap] {
-                set n = self.cap - self.len;
-            };
-            expr b   = self.buf;
-            expr cur = self.cursor;
-            mut i    = self.len - 1;
-            limit[i >= cur][i -= 1] {
-                set deref[bitcast[b + i + n, rawptr], u8] = deref[bitcast[b + i, rawptr], u8];
-            };
-            set i = 0;
-            limit[i < n][i += 1] {
-                set deref[bitcast[b + cur + i, rawptr], u8] = s[i];
-            };
-            set self.len += n;
-            set self.cursor += n;
+        mut n = s.len as i64;
+        if[self.len + n > self.cap] {
+            set n = self.cap - self.len;
         };
+        expr b   = self.buf;
+        expr cur = self.cursor;
+        mut i    = self.len - 1;
+        limit[i >= cur][i -= 1] {
+            put_byte[b, i + n, byte_at[b, i]];
+        };
+        set i = 0;
+        limit[i < n][i += 1] {
+            put_byte[b, cur + i, s[i] as i64];
+        };
+        set self.len += n;
+        set self.cursor += n;
     }
 
     // delete n bytes at `at`
     op remove[self: noescape ptr[textbox], at: i64, n: i64] {
-        @unsafe {
-            expr b = self.buf;
-            mut i  = at;
-            limit[i + n < self.len][i += 1] {
-                set deref[bitcast[b + i, rawptr], u8] = deref[bitcast[b + i + n, rawptr], u8];
-            };
-            set self.len -= n;
-            if[self.cursor > at] {
-                set self.cursor = max[at, self.cursor - n];
-            };
+        expr b = self.buf;
+        mut i  = at;
+        limit[i + n < self.len][i += 1] {
+            put_byte[b, i, byte_at[b, i + n]];
+        };
+        set self.len -= n;
+        if[self.cursor > at] {
+            set self.cursor = max[at, self.cursor - n];
         };
     }
 }
@@ -173,12 +165,12 @@ store app {
     mut program_handle:  i64;
     mut program_last_ms: i64;
     // hit rectangles of the frame on screen: id, x, y, w, h
-    mut hits:  i64;
+    mut hits:  Block;
     mut nhits: i64;
     // focusable ids, in order: last frame's and this frame's
-    mut fprev:  i64;
+    mut fprev:  Block;
     mut nfprev: i64;
-    mut fcur:   i64;
+    mut fcur:   Block;
     mut nfcur:  i64;
     mut focus:  i64;
     // the pointer
@@ -192,12 +184,12 @@ store app {
     mut pointer_event:    mouse::MouseEvent;
     mut mouse_dispatcher: event::Dispatcher;
     // which events of this frame a widget took
-    mut used: i64;
+    mut used: Block;
     // the text cursor: a node and a column in it
     mut cur_node: i64;
     mut cur_col:  i64;
     // scrolling elements: the offset's address and the node
-    mut scrolls: i64;
+    mut scrolls: Block;
     mut nscroll: i64;
 
     // ---- the loop ----
@@ -228,7 +220,7 @@ store app {
     }
 
     op detach_program[self: noescape ptr[app]] {
-        @unsafe { set self.program_handle = 0; };
+        { set self.program_handle = 0; };
     }
 
     // Queue an application-defined message for the attached model.
@@ -272,19 +264,51 @@ store app {
         };
     }
 
-    // gives the terminal back
-    op finish[self: noescape ptr[app]] {
-        @unsafe {
-            expr sp = addr[self.sess];
-            sp.leave[];
-            set self.program_handle = 0;
+    // Paint the frame that is open now without starting the next one. For
+    // headless tests; the normal loop calls this from next_frame.
+    op present[self: noescape ptr[app]] {
+        if[self.in_frame] {
+            end_frame[self];
+            set self.in_frame = false;
         };
     }
 
+    // The cells of the frame last painted (headless or real).
+    op buffer[self: noescape ptr[app]] return[ptr[screen::buffer]] {
+        return addr[self.rend.cur];
+    }
+
+    // Geometry an element had in the last frame; -1 when it was not there.
+    op rect_x[self: noescape ptr[app], i: i64] return[i64] {
+        return rect_of[self, i, 0];
+    }
+    op rect_y[self: noescape ptr[app], i: i64] return[i64] {
+        return rect_of[self, i, 1];
+    }
+    op rect_w[self: noescape ptr[app], i: i64] return[i64] {
+        return rect_of[self, i, 2];
+    }
+    op rect_h[self: noescape ptr[app], i: i64] return[i64] {
+        return rect_of[self, i, 3];
+    }
+
+    // The pointer position from the last polled events (-1 before any).
+    op pointer_x[self: noescape ptr[app]] return[i64] {
+        return self.mouse_x;
+    }
+    op pointer_y[self: noescape ptr[app]] return[i64] {
+        return self.mouse_y;
+    }
+
+    // gives the terminal back
+    op finish[self: noescape ptr[app]] {
+        expr sp = addr[self.sess];
+        sp.leave[];
+        set self.program_handle = 0;
+    }
+
     op set_ctrl_c_quits[self: noescape ptr[app], on: bool] {
-        @unsafe {
-            set self.ctrl_c = on;
-        };
+        set self.ctrl_c = on;
     }
 
     // Register the stable target tree used by semantic mouse events. Listener
@@ -315,113 +339,83 @@ store app {
     }
 
     op set_theme[self: noescape ptr[app], t: Theme] {
-        @unsafe {
-            set self.theme = t;
-        };
+        set self.theme = t;
     }
 
     op width[self: noescape ptr[app]] return[i64] {
-        @unsafe {
-            expr sp = addr[self.sess];
-            return sp.width[];
-        };
+        expr sp = addr[self.sess];
+        return sp.width[];
     }
 
     op height[self: noescape ptr[app]] return[i64] {
-        @unsafe {
-            expr sp = addr[self.sess];
-            return sp.height[];
-        };
+        expr sp = addr[self.sess];
+        return sp.height[];
     }
 
     // milliseconds since the app started (for animation)
     op millis[self: noescape ptr[app]] return[i64] {
-        @unsafe {
-            return (clock::nanos[] - self.t0) / 1000000;
-        };
+        return (clock::nanos[] - self.t0) / 1000000;
     }
 
     // ---- elements ----
 
     // open a container; its children follow until close
     op open[self: noescape ptr[app], i: i64, s: layout::Style] return[i64] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            return tp.open[i, s];
-        };
+        expr tp = addr[self.tree];
+        return tp.open[i, s];
     }
 
     op close[self: noescape ptr[app]] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            tp.close[];
-        };
+        expr tp = addr[self.tree];
+        tp.close[];
     }
 
     // a title on the open element's border
     op title[self: noescape ptr[app], t: str] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            tp.title[tp.top[], t];
-        };
+        expr tp = addr[self.tree];
+        tp.title[tp.top[], t];
     }
 
     op label[self: noescape ptr[app], t: str, s: layout::Style] return[i64] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            return tp.leaf_text[0, s, t];
-        };
+        expr tp = addr[self.tree];
+        return tp.leaf_text[0, s, t];
     }
 
     // an empty element taking the leftover space
     op spacer[self: noescape ptr[app]] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            tp.open[0, layout::style[].grow[]];
-            tp.close[];
-        };
+        expr tp = addr[self.tree];
+        tp.open[0, layout::style[].grow[]];
+        tp.close[];
     }
 
     // text that opens url when clicked in the terminal (OSC 8 hyperlink)
     op link[self: noescape ptr[app], t: str, url: str] return[i64] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            return tp.leaf_text[0, layout::style[].fg[self.theme.accent].underline[].link[screen::link[url]], t];
-        };
+        expr tp = addr[self.tree];
+        return tp.leaf_text[0, layout::style[].fg[self.theme.accent].underline[].link[screen::link[url]], t];
     }
 
     // a horizontal line across the open element
     op rule[self: noescape ptr[app]] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            tp.leaf_text[0, layout::style[].grow_x[1].fg[self.theme.muted], RULE];
-        };
+        expr tp = addr[self.tree];
+        tp.leaf_text[0, layout::style[].grow_x[1].fg[self.theme.muted], RULE];
     }
 
     // ---- input ----
 
     op focused[self: noescape ptr[app], i: i64] return[bool] {
-        @unsafe {
-            return self.focus == i && i != 0;
-        };
+        return self.focus == i && i != 0;
     }
 
     op set_focus[self: noescape ptr[app], i: i64] {
-        @unsafe {
-            set self.focus = i;
-        };
+        set self.focus = i;
     }
 
     op hovered[self: noescape ptr[app], i: i64] return[bool] {
-        @unsafe {
-            return self.hover == i && i != 0;
-        };
+        return self.hover == i && i != 0;
     }
 
     op clicked[self: noescape ptr[app], i: i64] return[bool] {
-        @unsafe {
-            return self.pressed == i && i != 0;
-        };
+        return self.pressed == i && i != 0;
     }
 
     // a press of key `code` with exactly modifiers `mods` (input::MOD_*) this
@@ -432,16 +426,12 @@ store app {
 
     // this frame's events (term::session's accessors), for what widgets do not cover
     op events[self: noescape ptr[app]] return[i64] {
-        @unsafe {
-            expr sp = addr[self.sess];
-            return sp.count;
-        };
+        expr sp = addr[self.sess];
+        return sp.count;
     }
 
     op session[self: noescape ptr[app]] return[ptr[session::session]] {
-        @unsafe {
-            return addr[self.sess];
-        };
+        return addr[self.sess];
     }
 
     // ---- widgets ----
@@ -493,31 +483,25 @@ store app {
     // an image cols x rows cells big (a real image where the terminal shows
     // them, half blocks elsewhere)
     op image[self: noescape ptr[app], img: noescape ptr[screen::image], cols: i64, rows: i64] {
-        @unsafe {
-            expr tp = addr[self.tree];
-            tp.image[0, layout::style[].width[cols].height[rows], img];
-        };
+        expr tp = addr[self.tree];
+        tp.image[0, layout::style[].width[cols].height[rows], img];
     }
 
     // a bar filled to value / total
     op progress[self: noescape ptr[app], value: i64, total: i64] {
-        @unsafe {
-            expr tp     = addr[self.tree];
-            mut pm: i64 = 0;
-            if[total > 0] {
-                set pm = value * 1000 / total;
-            };
-            tp.bar[0, layout::style[].grow_x[1].height[1].fg[self.theme.accent], pm];
+        expr tp     = addr[self.tree];
+        mut pm: i64 = 0;
+        if[total > 0] {
+            set pm = value * 1000 / total;
         };
+        tp.bar[0, layout::style[].grow_x[1].height[1].fg[self.theme.accent], pm];
     }
 
     // a spinning mark (animate it with a frame timeout)
     op spinner[self: noescape ptr[app]] {
-        @unsafe {
-            expr k  = (self.millis[] / 80) % 10;
-            expr tp = addr[self.tree];
-            tp.leaf_text[0, layout::style[].fg[self.theme.accent], SPIN[k]];
-        };
+        expr k  = (self.millis[] / 80) % 10;
+        expr tp = addr[self.tree];
+        tp.leaf_text[0, layout::style[].fg[self.theme.accent], SPIN[k]];
     }
 
     // Opens a scrolling container: its content keeps its height and moves
@@ -532,6 +516,26 @@ expr RULE: str            = "─────────────────
 expr SPIN: array[str, 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 // a new app; the terminal is taken over at once (modes: session::MOUSE, PASTE, FOCUS)
+// a headless app of w x h cells: no terminal is opened and no descriptor is
+// written; drive it with session inject_* ops and present[]/buffer[].
+func app_headless_new[w: i64, h: i64] return[app] {
+    mut a      = app_new[0];
+    set a.sess = session::headless_new[w, h];
+    set a.rend = render::renderer_new[w, h, 0];
+    return a;
+}
+
+private func rect_of[a: noescape ptr[app], i: i64, f: i64] return[i64] {
+    mut k: i64 = a.nhits - 1;
+    limit[k >= 0][k -= 1] {
+        expr h = a.hits.from[k * 40];
+        if[word[h, 0] == i] {
+            return word[h, 1 + f];
+        };
+    };
+    return 0 - 1;
+}
+
 func app_new[modes: i64] return[app] {
     mut a = app[
         sess = session::session_new[],
@@ -753,7 +757,7 @@ func end_frame[a: noescape ptr[app]] {
         limit[n < tp.count][n += 1] {
             expr i = tp.get[n, layout::N_ID];
             if[i != 0 && a.nhits < HIT_MAX] {
-                expr h = a.hits + a.nhits * 40;
+                expr h = a.hits.from[a.nhits * 40];
                 put[h, 0, i];
                 put[h, 1, tp.x[n]];
                 put[h, 2, tp.y[n]];
@@ -784,161 +788,142 @@ func end_frame[a: noescape ptr[app]] {
         } else {
             rp.set_cursor[false, 0, 0, render::CURSOR_DEFAULT, false];
         };
-        if[rp.frame[] > 0] {
+        expr sp = addr[a.sess];
+        if[rp.frame[] > 0 && !sp.headless_mode[]] {
             rp.write_to[1];
         };
     };
 }
 
 private func set_used[a: noescape ptr[app], i: i64, v: bool] {
-    @unsafe {
-        set deref[bitcast[a.used + i, rawptr], u8] = v as u8;
-    };
+    put_byte[a.used, i, v as i64];
 }
 
 private func is_used[a: noescape ptr[app], i: i64] return[bool] {
-    @unsafe {
-        return deref[bitcast[a.used + i, rawptr], u8] != 0;
-    };
+    return byte_at[a.used, i] != 0;
 }
 
 // the topmost element with an id at (x, y) on the screen, or 0
 private func hit[a: noescape ptr[app], x: i64, y: i64] return[i64] {
-    @unsafe {
-        mut k = a.nhits - 1;
-        limit[k >= 0][k -= 1] {
-            expr h = a.hits + k * 40;
-            if[x >= word[h, 1] && y >= word[h, 2] && x < word[h, 1] + word[h, 3] && y < word[h, 2] + word[h, 4]] {
-                return word[h, 0];
-            };
+    mut k = a.nhits - 1;
+    limit[k >= 0][k -= 1] {
+        expr h = a.hits.from[k * 40];
+        if[x >= word[h, 1] && y >= word[h, 2] && x < word[h, 1] + word[h, 3] && y < word[h, 2] + word[h, 4]] {
+            return word[h, 0];
         };
-        return 0;
     };
+    return 0;
 }
 
 private func is_focusable[a: noescape ptr[app], i: i64] return[bool] {
-    @unsafe {
-        if[i == 0] {
-            return false;
-        };
-        mut k: i64 = 0;
-        limit[k < a.nfprev][k += 1] {
-            if[word[a.fprev, k] == i] {
-                return true;
-            };
-        };
+    if[i == 0] {
         return false;
     };
+    mut k: i64 = 0;
+    limit[k < a.nfprev][k += 1] {
+        if[word[a.fprev, k] == i] {
+            return true;
+        };
+    };
+    return false;
 }
 
 private func move_focus[a: noescape ptr[app], back: bool] {
-    @unsafe {
-        expr n = a.nfprev;
-        if[n == 0] {
-            return;
-        };
-        mut at: i64 = 0 - 1;
-        mut k: i64  = 0;
-        limit[k < n][k += 1] {
-            if[word[a.fprev, k] == a.focus] {
-                set at = k;
-            };
-        };
-        if[back] {
-            if[at <= 0] {
-                set at = n - 1;
-            } else {
-                set at -= 1;
-            };
-        } else {
-            set at = (at + 1) % n;
-        };
-        set a.focus = word[a.fprev, at];
+    expr n = a.nfprev;
+    if[n == 0] {
+        return;
     };
+    mut at: i64 = 0 - 1;
+    mut k: i64  = 0;
+    limit[k < n][k += 1] {
+        if[word[a.fprev, k] == a.focus] {
+            set at = k;
+        };
+    };
+    if[back] {
+        if[at <= 0] {
+            set at = n - 1;
+        } else {
+            set at -= 1;
+        };
+    } else {
+        set at = (at + 1) % n;
+    };
+    set a.focus = word[a.fprev, at];
 }
 
 // i takes part in focus order this frame
 private func focusable[a: noescape ptr[app], i: i64] {
-    @unsafe {
-        if[a.nfcur < FOCUS_MAX] {
-            put[a.fcur, a.nfcur, i];
-            set a.nfcur += 1;
-        };
-        // the first focusable widget takes focus when nothing has it
-        if[a.focus == 0 && a.nfprev == 0 && a.nfcur == 1] {
-            set a.focus = i;
-        };
+    if[a.nfcur < FOCUS_MAX] {
+        put[a.fcur, a.nfcur, i];
+        set a.nfcur += 1;
+    };
+    // the first focusable widget takes focus when nothing has it
+    if[a.focus == 0 && a.nfprev == 0 && a.nfcur == 1] {
+        set a.focus = i;
     };
 }
 
 func take_key[a: noescape ptr[app], code: i64, mods: i64] return[bool] {
-    @unsafe {
-        expr sp    = addr[a.sess];
-        mut i: i64 = 0;
-        limit[i < sp.count][i += 1] {
-            if[!is_used[a, i] && sp.kind[i] == input::KIND_KEY && sp.action[i] != input::KEY_RELEASE && sp.code[i] == code && (sp.mods[i] & 15) == mods] {
-                set_used[a, i, true];
-                return true;
-            };
+    expr sp    = addr[a.sess];
+    mut i: i64 = 0;
+    limit[i < sp.count][i += 1] {
+        if[!is_used[a, i] && sp.kind[i] == input::KIND_KEY && sp.action[i] != input::KEY_RELEASE && sp.code[i] == code && (sp.mods[i] & 15) == mods] {
+            set_used[a, i, true];
+            return true;
         };
-        return false;
     };
+    return false;
 }
 
 // ---- widgets ----------------------------------------------------------------------------------------------
 
 private func tree_of[a: noescape ptr[app]] return[ptr[layout::tree]] {
-    @unsafe {
-        return addr[a.tree];
-    };
+    return addr[a.tree];
 }
 
 func widget_button[a: noescape ptr[app], i: i64, caption: str] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        mut fired = a.clicked[i];
-        if[a.focused[i] && (take_key[a, input::KEY_ENTER, 0] || take_key[a, 32, 0])] {
-            set fired = true;
-        };
-        mut s = layout::style[].pad_x[1];
-        if[a.focused[i]] {
-            set s = s.bg[a.theme.accent].fg[screen::default_bg[]].bold[];
-        } elif[a.hovered[i]] {
-            set s = s.reverse[];
-        } else {
-            set s = s.reverse[].dim[];
-        };
-        expr tp = tree_of[a];
-        tp.leaf_text[i, s, caption];
-        return fired;
+    focusable[a, i];
+    mut fired = a.clicked[i];
+    if[a.focused[i] && (take_key[a, input::KEY_ENTER, 0] || take_key[a, 32, 0])] {
+        set fired = true;
     };
+    mut s = layout::style[].pad_x[1];
+    if[a.focused[i]] {
+        set s = s.bg[a.theme.accent].fg[screen::default_bg[]].bold[];
+    } elif[a.hovered[i]] {
+        set s = s.reverse[];
+    } else {
+        set s = s.reverse[].dim[];
+    };
+    expr tp = tree_of[a];
+    tp.leaf_text[i, s, caption];
+    return fired;
 }
 
 func widget_checkbox[a: noescape ptr[app], i: i64, caption: str, v: noescape ptr[bool]] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        mut toggled = a.clicked[i];
-        if[a.focused[i] && (take_key[a, input::KEY_ENTER, 0] || take_key[a, 32, 0])] {
-            set toggled = true;
-        };
-        if[toggled] {
-            set deref[v] = !deref[v];
-        };
-        expr tp = tree_of[a];
-        mut s   = layout::style[];
-        if[a.focused[i]] {
-            set s = s.fg[a.theme.accent].bold[];
-        };
-        tp.open[i, layout::style[].row[]];
-        if[deref[v]] {
-            tp.leaf_text[0, s, "[x] "];
-        } else {
-            tp.leaf_text[0, s, "[ ] "];
-        };
-        tp.leaf_text[0, s, caption];
-        tp.close[];
-        return toggled;
+    focusable[a, i];
+    mut toggled = a.clicked[i];
+    if[a.focused[i] && (take_key[a, input::KEY_ENTER, 0] || take_key[a, 32, 0])] {
+        set toggled = true;
     };
+    if[toggled] {
+        set deref[v] = !deref[v];
+    };
+    expr tp = tree_of[a];
+    mut s   = layout::style[];
+    if[a.focused[i]] {
+        set s = s.fg[a.theme.accent].bold[];
+    };
+    tp.open[i, layout::style[].row[]];
+    if[deref[v]] {
+        tp.leaf_text[0, s, "[x] "];
+    } else {
+        tp.leaf_text[0, s, "[ ] "];
+    };
+    tp.leaf_text[0, s, caption];
+    tp.close[];
+    return toggled;
 }
 
 // the byte offset of the character before / after `at` in s
@@ -960,67 +945,65 @@ private func next_char[s: str, at: i64] return[i64] {
 // Enter is a newline and Up / Down move between lines; else Enter submits.
 // True when it was submitted.
 func edit_keys[a: noescape ptr[app], tb: noescape ptr[textbox], multi: bool] return[bool] {
-    @unsafe {
-        mut submitted = false;
-        expr sp       = addr[a.sess];
-        mut k: i64    = 0;
-        limit[k < sp.count][k += 1] {
-            if[is_used[a, k]] {
-                continue;
-            };
-            expr kind = sp.kind[k];
-            if[kind == input::KIND_PASTE] {
-                tb.insert[sp.text_of[k]];
-                set_used[a, k, true];
-                continue;
-            };
-            if[kind != input::KIND_KEY || sp.action[k] == input::KEY_RELEASE] {
-                continue;
-            };
-            expr code = sp.code[k];
-            expr mods = sp.mods[k] & 15;
-            expr s    = tb.text[];
-            expr cur  = tb.cursor;
-            mut took  = true;
-            if[(sp.flags[k] & input::FLAG_KEY_TYPED) != 0 && (mods & (input::MOD_CTRL | input::MOD_ALT)) == 0 && sp.text_of[k].len > 0] {
-                tb.insert[sp.text_of[k]];
-            } elif[code == input::KEY_BACKSPACE] {
-                if[cur > 0] {
-                    expr p = prev_char[s, cur];
-                    tb.remove[p, cur - p];
-                };
-            } elif[code == input::KEY_DELETE] {
-                if[cur < tb.len] {
-                    tb.remove[cur, next_char[s, cur] - cur];
-                };
-            } elif[code == input::KEY_LEFT] {
-                set tb.cursor = prev_char[s, cur];
-            } elif[code == input::KEY_RIGHT] {
-                set tb.cursor = next_char[s, cur];
-            } elif[code == input::KEY_HOME || (code == 97 && mods == input::MOD_CTRL)] {
-                set tb.cursor = line_start[s, cur, multi];
-            } elif[code == input::KEY_END || (code == 101 && mods == input::MOD_CTRL)] {
-                set tb.cursor = line_stop[s, cur, multi];
-            } elif[code == 117 && mods == input::MOD_CTRL] {
-                expr ls = line_start[s, cur, multi];
-                tb.remove[ls, cur - ls];
-            } elif[multi && code == input::KEY_UP] {
-                set tb.cursor = vertical[s, cur, false];
-            } elif[multi && code == input::KEY_DOWN] {
-                set tb.cursor = vertical[s, cur, true];
-            } elif[code == input::KEY_ENTER && multi] {
-                tb.insert["\n"];
-            } elif[code == input::KEY_ENTER] {
-                set submitted = true;
-            } else {
-                set took = false;
-            };
-            if[took] {
-                set_used[a, k, true];
-            };
+    mut submitted = false;
+    expr sp       = addr[a.sess];
+    mut k: i64    = 0;
+    limit[k < sp.count][k += 1] {
+        if[is_used[a, k]] {
+            continue;
         };
-        return submitted;
+        expr kind = sp.kind[k];
+        if[kind == input::KIND_PASTE] {
+            tb.insert[sp.text_of[k]];
+            set_used[a, k, true];
+            continue;
+        };
+        if[kind != input::KIND_KEY || sp.action[k] == input::KEY_RELEASE] {
+            continue;
+        };
+        expr code = sp.code[k];
+        expr mods = sp.mods[k] & 15;
+        expr s    = tb.text[];
+        expr cur  = tb.cursor;
+        mut took  = true;
+        if[(sp.flags[k] & input::FLAG_KEY_TYPED) != 0 && (mods & (input::MOD_CTRL | input::MOD_ALT)) == 0 && sp.text_of[k].len > 0] {
+            tb.insert[sp.text_of[k]];
+        } elif[code == input::KEY_BACKSPACE] {
+            if[cur > 0] {
+                expr p = prev_char[s, cur];
+                tb.remove[p, cur - p];
+            };
+        } elif[code == input::KEY_DELETE] {
+            if[cur < tb.len] {
+                tb.remove[cur, next_char[s, cur] - cur];
+            };
+        } elif[code == input::KEY_LEFT] {
+            set tb.cursor = prev_char[s, cur];
+        } elif[code == input::KEY_RIGHT] {
+            set tb.cursor = next_char[s, cur];
+        } elif[code == input::KEY_HOME || (code == 97 && mods == input::MOD_CTRL)] {
+            set tb.cursor = line_start[s, cur, multi];
+        } elif[code == input::KEY_END || (code == 101 && mods == input::MOD_CTRL)] {
+            set tb.cursor = line_stop[s, cur, multi];
+        } elif[code == 117 && mods == input::MOD_CTRL] {
+            expr ls = line_start[s, cur, multi];
+            tb.remove[ls, cur - ls];
+        } elif[multi && code == input::KEY_UP] {
+            set tb.cursor = vertical[s, cur, false];
+        } elif[multi && code == input::KEY_DOWN] {
+            set tb.cursor = vertical[s, cur, true];
+        } elif[code == input::KEY_ENTER && multi] {
+            tb.insert["\n"];
+        } elif[code == input::KEY_ENTER] {
+            set submitted = true;
+        } else {
+            set took = false;
+        };
+        if[took] {
+            set_used[a, k, true];
+        };
     };
+    return submitted;
 }
 
 // the start / end of the line around byte `at` (the whole text when single-line)
@@ -1080,158 +1063,146 @@ private func vertical[s: str, at: i64, down: bool] return[i64] {
 }
 
 func widget_input[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], width: i64] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        mut submitted = false;
-        if[a.focused[i]] {
-            set submitted = edit_keys[a, tb, false];
-        };
-        // what shows: the end of the text when it is wider than the field
-        expr tp = tree_of[a];
-        mut s   = layout::style[].pad_x[1].bg[screen::indexed[236]];
-        if[width > 0] {
-            set s = s.width[width];
-        } else {
-            set s = s.grow_x[1];
-        };
-        if[a.focused[i]] {
-            set s = s.bg[screen::indexed[238]];
-        };
-        expr all    = tb.text[];
-        expr before = text::width[all[0 until (tb.cursor as u64)]];
-        mut room    = width - 3;
-        if[width <= 0] {
-            set room = max[tp.width - 4, 1];
-        };
-        mut start: i64 = 0;
-        if[before > room] {
-            // drop characters from the front until the cursor fits
-            mut cut = before - room;
-            limit[cut > 0 && start < tb.len] {
-                expr nx = next_char[all, start];
-                set cut -= text::width[all[(start as u64) until (nx as u64)]];
-                set start = nx;
-            };
-        };
-        expr shown = all[(start as u64) until (tb.len as u64)];
-        expr n     = tp.leaf_text[i, s, shown];
-        if[a.focused[i]] {
-            set a.cur_node = n;
-            set a.cur_col  = text::width[all[(start as u64) until (tb.cursor as u64)]];
-        };
-        return submitted;
+    focusable[a, i];
+    mut submitted = false;
+    if[a.focused[i]] {
+        set submitted = edit_keys[a, tb, false];
     };
+    // what shows: the end of the text when it is wider than the field
+    expr tp = tree_of[a];
+    mut s   = layout::style[].pad_x[1].bg[screen::indexed[236]];
+    if[width > 0] {
+        set s = s.width[width];
+    } else {
+        set s = s.grow_x[1];
+    };
+    if[a.focused[i]] {
+        set s = s.bg[screen::indexed[238]];
+    };
+    expr all    = tb.text[];
+    expr before = text::width[all[0 until (tb.cursor as u64)]];
+    mut room    = width - 3;
+    if[width <= 0] {
+        set room = max[tp.width - 4, 1];
+    };
+    mut start: i64 = 0;
+    if[before > room] {
+        // drop characters from the front until the cursor fits
+        mut cut = before - room;
+        limit[cut > 0 && start < tb.len] {
+            expr nx = next_char[all, start];
+            set cut -= text::width[all[(start as u64) until (nx as u64)]];
+            set start = nx;
+        };
+    };
+    expr shown = all[(start as u64) until (tb.len as u64)];
+    expr n     = tp.leaf_text[i, s, shown];
+    if[a.focused[i]] {
+        set a.cur_node = n;
+        set a.cur_col  = text::width[all[(start as u64) until (tb.cursor as u64)]];
+    };
+    return submitted;
 }
 
 // The width element `i` had on screen last frame, or 0.
 private func last_width[a: noescape ptr[app], i: i64] return[i64] {
-    @unsafe {
-        mut k: i64 = 0;
-        limit[k < a.nhits][k += 1] {
-            expr h = a.hits + k * 40;
-            if[word[h, 0] == i] {
-                return word[h, 3];
-            };
+    mut k: i64 = 0;
+    limit[k < a.nhits][k += 1] {
+        expr h = a.hits.from[k * 40];
+        if[word[h, 0] == i] {
+            return word[h, 3];
         };
-        return 0;
     };
+    return 0;
 }
 
 // The height element `i` had on screen last frame, or 0.
 private func last_height[a: noescape ptr[app], i: i64] return[i64] {
-    @unsafe {
-        mut k: i64 = 0;
-        limit[k < a.nhits][k += 1] {
-            expr h = a.hits + k * 40;
-            if[word[h, 0] == i] {
-                return word[h, 4];
-            };
+    mut k: i64 = 0;
+    limit[k < a.nhits][k += 1] {
+        expr h = a.hits.from[k * 40];
+        if[word[h, 0] == i] {
+            return word[h, 4];
         };
-        return 0;
     };
+    return 0;
 }
 
 // Moves lv's selection for the keys, wheel and clicks aimed at the rows of
 // widget i (`visible` rows show); keeps it in view. True when Enter or a
 // click chose a row.
 func select_rows[a: noescape ptr[app], i: i64, lv: noescape ptr[listview], count: i64, visible: i64] return[bool] {
-    @unsafe {
-        mut chosen = false;
-        mut sel    = lv.selected;
-        expr page  = max[visible, 1];
-        if[a.focused[i]] {
-            limit[take_key[a, input::KEY_UP, 0] || take_key[a, 107, 0]] { set sel -= 1; };
-            limit[take_key[a, input::KEY_DOWN, 0] || take_key[a, 106, 0]] { set sel += 1; };
-            limit[take_key[a, input::KEY_PAGE_UP, 0]] { set sel -= page; };
-            limit[take_key[a, input::KEY_PAGE_DOWN, 0]] { set sel += page; };
-            if[take_key[a, input::KEY_HOME, 0]] { set sel = 0; };
-            if[take_key[a, input::KEY_END, 0]] { set sel = count - 1; };
-            if[take_key[a, input::KEY_ENTER, 0]] { set chosen = true; };
-        };
-        if[a.wheel_id != 0 && (a.wheel_id == i || is_row_of[i, a.wheel_id, count])] {
-            set sel += a.wheel;
-        };
-        // a click on a row
-        mut r: i64 = 0;
-        limit[r < count][r += 1] {
-            if[a.pressed == idx_of[i, r]] {
-                set sel     = r;
-                set chosen  = true;
-                set a.focus = i;
-            };
-        };
-        set sel         = max[0, min[sel, count - 1]];
-        set lv.selected = sel;
-        if[sel < lv.top] {
-            set lv.top = sel;
-        };
-        if[sel >= lv.top + page] {
-            set lv.top = sel - page + 1;
-        };
-        set lv.top = max[0, min[lv.top, max[count - page, 0]]];
-        return chosen;
+    mut chosen = false;
+    mut sel    = lv.selected;
+    expr page  = max[visible, 1];
+    if[a.focused[i]] {
+        limit[take_key[a, input::KEY_UP, 0] || take_key[a, 107, 0]] { set sel -= 1; };
+        limit[take_key[a, input::KEY_DOWN, 0] || take_key[a, 106, 0]] { set sel += 1; };
+        limit[take_key[a, input::KEY_PAGE_UP, 0]] { set sel -= page; };
+        limit[take_key[a, input::KEY_PAGE_DOWN, 0]] { set sel += page; };
+        if[take_key[a, input::KEY_HOME, 0]] { set sel = 0; };
+        if[take_key[a, input::KEY_END, 0]] { set sel = count - 1; };
+        if[take_key[a, input::KEY_ENTER, 0]] { set chosen = true; };
     };
+    if[a.wheel_id != 0 && (a.wheel_id == i || is_row_of[i, a.wheel_id, count])] {
+        set sel += a.wheel;
+    };
+    // a click on a row
+    mut r: i64 = 0;
+    limit[r < count][r += 1] {
+        if[a.pressed == idx_of[i, r]] {
+            set sel     = r;
+            set chosen  = true;
+            set a.focus = i;
+        };
+    };
+    set sel         = max[0, min[sel, count - 1]];
+    set lv.selected = sel;
+    if[sel < lv.top] {
+        set lv.top = sel;
+    };
+    if[sel >= lv.top + page] {
+        set lv.top = sel - page + 1;
+    };
+    set lv.top = max[0, min[lv.top, max[count - page, 0]]];
+    return chosen;
 }
 
 // a row's look: the selection stands out, more when the widget has focus
 private func row_style[a: noescape ptr[app], i: i64, selected: bool] return[layout::Style] {
-    @unsafe {
-        mut rs = layout::style[].grow_x[1].pad_x[1];
-        if[selected && a.focused[i]] {
-            set rs = rs.bg[a.theme.accent].fg[screen::default_bg[]].bold[];
-        } elif[selected] {
-            set rs = rs.reverse[];
-        };
-        return rs;
+    mut rs = layout::style[].grow_x[1].pad_x[1];
+    if[selected && a.focused[i]] {
+        set rs = rs.bg[a.theme.accent].fg[screen::default_bg[]].bold[];
+    } elif[selected] {
+        set rs = rs.reverse[];
     };
+    return rs;
 }
 
 func widget_list[a: noescape ptr[app], i: i64, items: slice[str], lv: noescape ptr[listview], rows: i64] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        expr count  = items.len as i64;
-        mut visible = rows;
-        if[visible <= 0] {
-            set visible = max[last_height[a, i], 1];
-        };
-        expr chosen = select_rows[a, i, lv, count, visible];
-        expr sel    = lv.selected;
-        mut r: i64  = 0;
-        expr tp     = tree_of[a];
-        mut s       = layout::style[].column[].grow_x[1].clip[];
-        if[rows > 0] {
-            set s = s.height[rows];
-        } else {
-            set s = s.grow_y[1];
-        };
-        tp.open[i, s];
-        set r = lv.top;
-        limit[r < count && r < lv.top + visible][r += 1] {
-            tp.leaf_text[idx_of[i, r], row_style[a, i, r == sel], items[r]];
-        };
-        tp.close[];
-        return chosen;
+    focusable[a, i];
+    expr count  = items.len as i64;
+    mut visible = rows;
+    if[visible <= 0] {
+        set visible = max[last_height[a, i], 1];
     };
+    expr chosen = select_rows[a, i, lv, count, visible];
+    expr sel    = lv.selected;
+    mut r: i64  = 0;
+    expr tp     = tree_of[a];
+    mut s       = layout::style[].column[].grow_x[1].clip[];
+    if[rows > 0] {
+        set s = s.height[rows];
+    } else {
+        set s = s.grow_y[1];
+    };
+    tp.open[i, s];
+    set r = lv.top;
+    limit[r < count && r < lv.top + visible][r += 1] {
+        tp.leaf_text[idx_of[i, r], row_style[a, i, r == sel], items[r]];
+    };
+    tp.close[];
+    return chosen;
 }
 
 // a list row's id
@@ -1283,70 +1254,66 @@ func widget_scroll[a: noescape ptr[app], i: i64, offset: noescape ptr[i64], s: l
 
 // whether the element with id `inner` lies within the one with id `outer` on screen
 private func inside[a: noescape ptr[app], outer: i64, inner: i64] return[bool] {
-    @unsafe {
-        if[outer == inner] {
-            return true;
+    if[outer == inner] {
+        return true;
+    };
+    mut ox: i64 = 0 - 1;
+    mut k: i64  = 0;
+    limit[k < a.nhits][k += 1] {
+        if[word[a.hits.from[k * 40], 0] == outer] {
+            set ox = k;
         };
-        mut ox: i64 = 0 - 1;
-        mut k: i64  = 0;
-        limit[k < a.nhits][k += 1] {
-            if[word[a.hits + k * 40, 0] == outer] {
-                set ox = k;
-            };
-        };
-        if[ox < 0] {
-            return false;
-        };
-        expr o = a.hits + ox * 40;
-        set k  = 0;
-        limit[k < a.nhits][k += 1] {
-            expr h = a.hits + k * 40;
-            if[word[h, 0] == inner && word[h, 1] >= word[o, 1] && word[h, 2] >= word[o, 2] && word[h, 1] < word[o, 1] + word[o, 3] && word[h, 2] < word[o, 2] + word[o, 4]] {
-                return true;
-            };
-        };
+    };
+    if[ox < 0] {
         return false;
     };
+    expr o = a.hits.from[ox * 40];
+    set k  = 0;
+    limit[k < a.nhits][k += 1] {
+        expr h = a.hits.from[k * 40];
+        if[word[h, 0] == inner && word[h, 1] >= word[o, 1] && word[h, 2] >= word[o, 2] && word[h, 1] < word[o, 1] + word[o, 3] && word[h, 2] < word[o, 2] + word[o, 4]] {
+            return true;
+        };
+    };
+    return false;
 }
 
 // Tabs: one label per tab, *sel the open one; Left / Right while focused,
 // or a click. True when it changed.
 func widget_tabs[a: noescape ptr[app], i: i64, labels: slice[str], sel: noescape ptr[i64]] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        expr count = labels.len as i64;
-        mut k      = deref[sel];
-        if[a.focused[i]] {
-            limit[take_key[a, input::KEY_LEFT, 0]] { set k -= 1; };
-            limit[take_key[a, input::KEY_RIGHT, 0]] { set k += 1; };
-        };
-        mut r: i64 = 0;
-        limit[r < count][r += 1] {
-            if[a.pressed == idx_of[i, r]] {
-                set k       = r;
-                set a.focus = i;
-            };
-        };
-        set k          = max[0, min[k, count - 1]];
-        expr changed   = k != deref[sel];
-        set deref[sel] = k;
-        expr tp        = tree_of[a];
-        tp.open[i, layout::style[].row[].gap[1]];
-        set r = 0;
-        limit[r < count][r += 1] {
-            mut ts = layout::style[].pad_x[1];
-            if[r == k && a.focused[i]] {
-                set ts = ts.bg[a.theme.accent].fg[screen::default_bg[]].bold[];
-            } elif[r == k] {
-                set ts = ts.bold[].underline[];
-            } else {
-                set ts = ts.dim[];
-            };
-            tp.leaf_text[idx_of[i, r], ts, labels[r]];
-        };
-        tp.close[];
-        return changed;
+    focusable[a, i];
+    expr count = labels.len as i64;
+    mut k      = deref[sel];
+    if[a.focused[i]] {
+        limit[take_key[a, input::KEY_LEFT, 0]] { set k -= 1; };
+        limit[take_key[a, input::KEY_RIGHT, 0]] { set k += 1; };
     };
+    mut r: i64 = 0;
+    limit[r < count][r += 1] {
+        if[a.pressed == idx_of[i, r]] {
+            set k       = r;
+            set a.focus = i;
+        };
+    };
+    set k          = max[0, min[k, count - 1]];
+    expr changed   = k != deref[sel];
+    set deref[sel] = k;
+    expr tp        = tree_of[a];
+    tp.open[i, layout::style[].row[].gap[1]];
+    set r = 0;
+    limit[r < count][r += 1] {
+        mut ts = layout::style[].pad_x[1];
+        if[r == k && a.focused[i]] {
+            set ts = ts.bg[a.theme.accent].fg[screen::default_bg[]].bold[];
+        } elif[r == k] {
+            set ts = ts.bold[].underline[];
+        } else {
+            set ts = ts.dim[];
+        };
+        tp.leaf_text[idx_of[i, r], ts, labels[r]];
+    };
+    tp.close[];
+    return changed;
 }
 
 // A table: `headers`, then the cells row by row (cells.len / headers.len
@@ -1359,150 +1326,146 @@ func widget_table[
     lv: noescape ptr[listview],
     rows: i64,
 ] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        expr cols   = max[headers.len as i64, 1];
-        expr count  = (cells.len as i64) / cols;
-        mut visible = rows;
-        if[visible <= 0] {
-            set visible = max[last_height[a, i] - 1, 1];
+    focusable[a, i];
+    expr cols   = max[headers.len as i64, 1];
+    expr count  = (cells.len as i64) / cols;
+    mut visible = rows;
+    if[visible <= 0] {
+        set visible = max[last_height[a, i] - 1, 1];
+    };
+    expr chosen = select_rows[a, i, lv, count, visible];
+    expr sel    = lv.selected;
+    // column widths
+    mut widths: array[i64, 32];
+    mut c: i64 = 0;
+    limit[c < cols && c < 32][c += 1] {
+        set widths[c] = text::width[headers[c]];
+        mut r: i64    = 0;
+        limit[r < count][r += 1] {
+            set widths[c] = max[widths[c], text::width[cells[r * cols + c]]];
         };
-        expr chosen = select_rows[a, i, lv, count, visible];
-        expr sel    = lv.selected;
-        // column widths
-        mut widths: array[i64, 32];
-        mut c: i64 = 0;
+    };
+    // too wide for where it was last frame: the widest column gives way
+    expr room = last_width[a, i] - 2 - 2 * (min[cols, 32] - 1);
+    if[room > 0] {
+        mut total: i64 = 0;
+        set c          = 0;
         limit[c < cols && c < 32][c += 1] {
-            set widths[c] = text::width[headers[c]];
-            mut r: i64    = 0;
-            limit[r < count][r += 1] {
-                set widths[c] = max[widths[c], text::width[cells[r * cols + c]]];
-            };
+            set total += widths[c];
         };
-        // too wide for where it was last frame: the widest column gives way
-        expr room = last_width[a, i] - 2 - 2 * (min[cols, 32] - 1);
-        if[room > 0] {
-            mut total: i64 = 0;
-            set c          = 0;
+        limit[total > room] {
+            mut widest: i64 = 0;
+            set c           = 1;
             limit[c < cols && c < 32][c += 1] {
-                set total += widths[c];
-            };
-            limit[total > room] {
-                mut widest: i64 = 0;
-                set c           = 1;
-                limit[c < cols && c < 32][c += 1] {
-                    if[widths[c] > widths[widest]] {
-                        set widest = c;
-                    };
+                if[widths[c] > widths[widest]] {
+                    set widest = c;
                 };
-                if[widths[widest] <= 1] {
-                    break;
-                };
-                set widths[widest] -= 1;
-                set total -= 1;
             };
+            if[widths[widest] <= 1] {
+                break;
+            };
+            set widths[widest] -= 1;
+            set total -= 1;
         };
-        expr tp = tree_of[a];
-        mut s   = layout::style[].column[].grow_x[1].clip[];
-        if[rows > 0] {
-            set s = s.height[rows + 1];
-        } else {
-            set s = s.grow_y[1];
-        };
-        tp.open[i, s];
-        tp.open[0, layout::style[].row[].grow_x[1].pad_x[1].gap[2]];
+    };
+    expr tp = tree_of[a];
+    mut s   = layout::style[].column[].grow_x[1].clip[];
+    if[rows > 0] {
+        set s = s.height[rows + 1];
+    } else {
+        set s = s.grow_y[1];
+    };
+    tp.open[i, s];
+    tp.open[0, layout::style[].row[].grow_x[1].pad_x[1].gap[2]];
+    set c = 0;
+    limit[c < cols && c < 32][c += 1] {
+        tp.leaf_text[0, layout::style[].width[widths[c]].bold[].underline[], headers[c]];
+    };
+    tp.close[];
+    mut r = lv.top;
+    limit[r < count && r < lv.top + visible][r += 1] {
+        tp.open[idx_of[i, r], row_style[a, i, r == sel].row[].gap[2]];
         set c = 0;
         limit[c < cols && c < 32][c += 1] {
-            tp.leaf_text[0, layout::style[].width[widths[c]].bold[].underline[], headers[c]];
+            tp.leaf_text[0, layout::style[].width[widths[c]], cells[r * cols + c]];
         };
         tp.close[];
-        mut r = lv.top;
-        limit[r < count && r < lv.top + visible][r += 1] {
-            tp.open[idx_of[i, r], row_style[a, i, r == sel].row[].gap[2]];
-            set c = 0;
-            limit[c < cols && c < 32][c += 1] {
-                tp.leaf_text[0, layout::style[].width[widths[c]], cells[r * cols + c]];
-            };
-            tp.close[];
-        };
-        tp.close[];
-        return chosen;
     };
+    tp.close[];
+    return chosen;
 }
 
 // A multi-line text field, `rows` tall (0: grow): Enter makes a new line,
 // arrows move, the view follows the cursor. True when the text changed.
 func widget_textarea[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], rows: i64] return[bool] {
-    @unsafe {
-        focusable[a, i];
-        expr before_len = tb.len;
-        if[a.focused[i]] {
-            edit_keys[a, tb, true];
-        };
-        expr all = tb.text[];
-        expr n   = all.len as i64;
-        // the cursor's line and column
-        mut line: i64 = 0;
-        mut k: i64    = 0;
-        limit[k < tb.cursor][k += 1] {
-            if[all[k] == 10] {
-                set line += 1;
-            };
-        };
-        expr col    = text::width[all[(line_start[all, tb.cursor, true] as u64) until (tb.cursor as u64)]];
-        mut visible = rows;
-        if[visible <= 0] {
-            set visible = max[last_height[a, i], 1];
-        };
-        if[line < tb.top] {
-            set tb.top = line;
-        };
-        if[line >= tb.top + visible] {
-            set tb.top = line - visible + 1;
-        };
-        // no empty rows below the text while lines are hidden above it
-        mut lines: i64 = 1;
-        set k          = 0;
-        limit[k < n][k += 1] {
-            if[all[k] == 10] {
-                set lines += 1;
-            };
-        };
-        set tb.top = max[0, min[tb.top, lines - visible]];
-        expr tp    = tree_of[a];
-        mut s      = layout::style[].column[].grow_x[1].clip[].pad_x[1].bg[screen::indexed[236]];
-        if[a.focused[i]] {
-            set s = s.bg[screen::indexed[238]];
-        };
-        if[rows > 0] {
-            set s = s.height[rows];
-        } else {
-            set s = s.grow_y[1];
-        };
-        tp.open[i, s];
-        // the lines from the first visible one
-        mut at: i64 = 0;
-        mut l: i64  = 0;
-        limit[l < tb.top && at < n] {
-            if[all[at] == 10] {
-                set l += 1;
-            };
-            set at += 1;
-        };
-        mut shown: i64 = 0;
-        limit[shown < visible][shown += 1] {
-            expr e  = line_stop[all, at, true];
-            expr ln = tp.leaf_text[0, layout::style[].grow_x[1], all[(at as u64) until (e as u64)]];
-            if[a.focused[i] && tb.top + shown == line] {
-                set a.cur_node = ln;
-                set a.cur_col  = col;
-            };
-            if[e >= n] {
-                break;
-            };
-            set at = e + 1;
-        };
-        tp.close[];
-        return tb.len != before_len;
+    focusable[a, i];
+    expr before_len = tb.len;
+    if[a.focused[i]] {
+        edit_keys[a, tb, true];
     };
+    expr all = tb.text[];
+    expr n   = all.len as i64;
+    // the cursor's line and column
+    mut line: i64 = 0;
+    mut k: i64    = 0;
+    limit[k < tb.cursor][k += 1] {
+        if[all[k] == 10] {
+            set line += 1;
+        };
+    };
+    expr col    = text::width[all[(line_start[all, tb.cursor, true] as u64) until (tb.cursor as u64)]];
+    mut visible = rows;
+    if[visible <= 0] {
+        set visible = max[last_height[a, i], 1];
+    };
+    if[line < tb.top] {
+        set tb.top = line;
+    };
+    if[line >= tb.top + visible] {
+        set tb.top = line - visible + 1;
+    };
+    // no empty rows below the text while lines are hidden above it
+    mut lines: i64 = 1;
+    set k          = 0;
+    limit[k < n][k += 1] {
+        if[all[k] == 10] {
+            set lines += 1;
+        };
+    };
+    set tb.top = max[0, min[tb.top, lines - visible]];
+    expr tp    = tree_of[a];
+    mut s      = layout::style[].column[].grow_x[1].clip[].pad_x[1].bg[screen::indexed[236]];
+    if[a.focused[i]] {
+        set s = s.bg[screen::indexed[238]];
+    };
+    if[rows > 0] {
+        set s = s.height[rows];
+    } else {
+        set s = s.grow_y[1];
+    };
+    tp.open[i, s];
+    // the lines from the first visible one
+    mut at: i64 = 0;
+    mut l: i64  = 0;
+    limit[l < tb.top && at < n] {
+        if[all[at] == 10] {
+            set l += 1;
+        };
+        set at += 1;
+    };
+    mut shown: i64 = 0;
+    limit[shown < visible][shown += 1] {
+        expr e  = line_stop[all, at, true];
+        expr ln = tp.leaf_text[0, layout::style[].grow_x[1], all[(at as u64) until (e as u64)]];
+        if[a.focused[i] && tb.top + shown == line] {
+            set a.cur_node = ln;
+            set a.cur_col  = col;
+        };
+        if[e >= n] {
+            break;
+        };
+        set at = e + 1;
+    };
+    tp.close[];
+    return tb.len != before_len;
 }

@@ -27,7 +27,7 @@ mode[functional];
 use[max, min from std::core::order];
 use[std::core::strings];
 use[term::text];
-use[alloc, put, release, word from term::heapbuf];
+use[Block, alloc, byte_at, none, put, put_byte, release, text_at, word from term::heapbuf];
 
 // ---- colors -----------------------------------------------------------------------------------------------
 
@@ -202,93 +202,84 @@ func with_link[attr: i64, id: i64] return[i64] {
 const GRAPHEME_MAX: i64   = 65536;
 const GRAPHEME_SLOTS: i64 = 131072;
 
-mut G_gr: i64       = 0; // GRAPHEME_MAX of offset, length, width
-mut G_gr_slots: i64 = 0; // hash slots: id + 1, or 0
-mut G_gr_text: i64  = 0;
-mut G_gr_len: i64   = 0;
-mut G_gr_cap: i64   = 0;
-mut G_ngr: i64      = 0;
+mut G_gr: Block       = none[]; // GRAPHEME_MAX of offset, length, width
+mut G_gr_slots: Block = none[]; // hash slots: id + 1, or 0
+mut G_gr_text: Block  = none[];
+mut G_gr_len: i64     = 0;
+mut G_gr_cap: i64     = 0;
+mut G_ngr: i64        = 0;
 
-private func bytes_hash[a: i64, n: i64] return[i64] {
-    @unsafe {
-        mut h: i64 = 0 - 3750763034362895579;
-        mut i: i64 = 0;
-        limit[i < n][i += 1] {
-            set h = (h ^^ (deref[bitcast[a + i, rawptr], u8] as i64)) *% 1099511628211;
-        };
-        return h;
+private func bytes_hash[t: str] return[i64] {
+    mut h: i64 = 0 - 3750763034362895579;
+    mut i: i64 = 0;
+    limit[i < (t.len as i64)][i += 1] {
+        set h = (h ^^ (t[i] as i64)) *% 1099511628211;
     };
+    return h;
 }
 
-private func bytes_equal[a: i64, b: i64, n: i64] return[bool] {
-    @unsafe {
-        mut i: i64 = 0;
-        limit[i < n][i += 1] {
-            if[deref[bitcast[a + i, rawptr], u8] != deref[bitcast[b + i, rawptr], u8]] {
-                return false;
-            };
+// is t the text at byte `off` of b?
+private func bytes_equal[b: Block, off: i64, t: str] return[bool] {
+    mut i: i64 = 0;
+    limit[i < (t.len as i64)][i += 1] {
+        if[byte_at[b, off + i] != t[i] as i64] {
+            return false;
         };
-        return true;
     };
+    return true;
 }
 
 // the cell char for the cluster s[i until end] (a plain code point when it is one)
 func grapheme[s: str, i: i64, end: i64] return[i64] {
-    @unsafe {
-        if[end - i == text::utf8_len[s[i] as i64]] {
-            return text::code_point_at[s, i];
-        };
-        if[G_gr == 0] {
-            set G_gr       = alloc[GRAPHEME_MAX * 24];
-            set G_gr_slots = alloc[GRAPHEME_SLOTS * 8];
-            mut k: i64     = 0;
-            limit[k < GRAPHEME_SLOTS][k += 1] {
-                put[G_gr_slots, k, 0];
-            };
-            set G_gr_cap  = 1048576;
-            set G_gr_text = alloc[G_gr_cap];
-        };
-        expr at  = bitcast[s.data, i64] + i;
-        expr n   = end - i;
-        mut slot = ((bytes_hash[at, n] >> 7) & (GRAPHEME_SLOTS - 1));
-        limit[word[G_gr_slots, slot] != 0] {
-            expr id = word[G_gr_slots, slot] - 1;
-            if[word[G_gr, id * 3 + 1] == n && bytes_equal[G_gr_text + word[G_gr, id * 3], at, n]] {
-                return GRAPHEME + id;
-            };
-            set slot = (slot + 1) & (GRAPHEME_SLOTS - 1);
-        };
-        if[G_ngr >= GRAPHEME_MAX || G_gr_len + n > G_gr_cap] {
-            // the pool is full: the cluster's first code point stands in
-            return text::code_point_at[s, i];
-        };
-        expr id    = G_ngr;
-        mut k: i64 = 0;
-        limit[k < n][k += 1] {
-            set deref[bitcast[G_gr_text + G_gr_len + k, rawptr], u8] = deref[bitcast[at + k, rawptr], u8];
-        };
-        put[G_gr, id * 3, G_gr_len];
-        put[G_gr, id * 3 + 1, n];
-        put[G_gr, id * 3 + 2, text::cluster_width[s, i, end]];
-        put[G_gr_slots, slot, id + 1];
-        set G_gr_len += n;
-        set G_ngr += 1;
-        return GRAPHEME + id;
+    if[end - i == text::utf8_len[s[i] as i64]] {
+        return text::code_point_at[s, i];
     };
+    if[G_gr.is_null[]] {
+        set G_gr       = alloc[GRAPHEME_MAX * 24];
+        set G_gr_slots = alloc[GRAPHEME_SLOTS * 8];
+        mut k: i64     = 0;
+        limit[k < GRAPHEME_SLOTS][k += 1] {
+            put[G_gr_slots, k, 0];
+        };
+        set G_gr_cap  = 1048576;
+        set G_gr_text = alloc[G_gr_cap];
+    };
+    expr t   = s[(i as u64) until (end as u64)];
+    expr n   = end - i;
+    mut slot = ((bytes_hash[t] >> 7) & (GRAPHEME_SLOTS - 1));
+    limit[word[G_gr_slots, slot] != 0] {
+        expr id = word[G_gr_slots, slot] - 1;
+        if[word[G_gr, id * 3 + 1] == n && bytes_equal[G_gr_text, word[G_gr, id * 3], t]] {
+            return GRAPHEME + id;
+        };
+        set slot = (slot + 1) & (GRAPHEME_SLOTS - 1);
+    };
+    if[G_ngr >= GRAPHEME_MAX || G_gr_len + n > G_gr_cap] {
+        // the pool is full: the cluster's first code point stands in
+        return text::code_point_at[s, i];
+    };
+    expr id    = G_ngr;
+    mut k: i64 = 0;
+    limit[k < n][k += 1] {
+        put_byte[G_gr_text, G_gr_len + k, t[k] as i64];
+    };
+    put[G_gr, id * 3, G_gr_len];
+    put[G_gr, id * 3 + 1, n];
+    put[G_gr, id * 3 + 2, text::cluster_width[s, i, end]];
+    put[G_gr_slots, slot, id + 1];
+    set G_gr_len += n;
+    set G_ngr += 1;
+    return GRAPHEME + id;
 }
 
 // a grapheme char's bytes and width
 func grapheme_bytes[ch: i64] return[str] {
-    @unsafe {
-        expr id = ch - GRAPHEME;
-        return view[bitcast[G_gr_text + word[G_gr, id * 3], ptr[u8]], word[G_gr, id * 3 + 1]] as str;
-    };
+    expr id = ch - GRAPHEME;
+    return text_at[G_gr_text.from[word[G_gr, id * 3]], word[G_gr, id * 3 + 1]];
 }
 
 func grapheme_width[ch: i64] return[i64] {
-    @unsafe {
-        return word[G_gr, (ch - GRAPHEME) * 3 + 2];
-    };
+    return word[G_gr, (ch - GRAPHEME) * 3 + 2];
 }
 
 // ---- hyperlinks -------------------------------------------------------------------------------------------
@@ -296,53 +287,46 @@ func grapheme_width[ch: i64] return[i64] {
 // URLs, interned: the same URL is always the same id (1 and up)
 const LINK_MAX: i64 = 4096;
 
-mut G_links: i64     = 0; // LINK_MAX of offset, length
-mut G_link_text: i64 = 0;
-mut G_link_len: i64  = 0;
-mut G_link_cap: i64  = 0;
-mut G_nlinks: i64    = 0;
+mut G_links: Block     = none[]; // LINK_MAX of offset, length
+mut G_link_text: Block = none[];
+mut G_link_len: i64    = 0;
+mut G_link_cap: i64    = 0;
+mut G_nlinks: i64      = 0;
 
 // the id of url (0 when the table is full); draw with attr | id << LINK_SHIFT
 func link[url: str] return[i64] {
-    @unsafe {
-        if[G_links == 0] {
-            set G_links     = alloc[LINK_MAX * 16];
-            set G_link_cap  = 65536;
-            set G_link_text = alloc[G_link_cap];
-        };
-        expr n     = url.len as i64;
-        mut i: i64 = 0;
-        limit[i < G_nlinks][i += 1] {
-            if[strings::equal[link_url[i + 1], url]] {
-                return i + 1;
-            };
-        };
-        if[G_nlinks >= LINK_MAX || G_link_len + n > G_link_cap] {
-            return 0;
-        };
-        set i = 0;
-        limit[i < n][i += 1] {
-            set deref[bitcast[G_link_text + G_link_len + i, rawptr], u8] = url[i];
-        };
-        put[G_links, G_nlinks * 2, G_link_len];
-        put[G_links, G_nlinks * 2 + 1, n];
-        set G_link_len += n;
-        set G_nlinks += 1;
-        return G_nlinks;
+    if[G_links.is_null[]] {
+        set G_links     = alloc[LINK_MAX * 16];
+        set G_link_cap  = 65536;
+        set G_link_text = alloc[G_link_cap];
     };
+    expr n     = url.len as i64;
+    mut i: i64 = 0;
+    limit[i < G_nlinks][i += 1] {
+        if[strings::equal[link_url[i + 1], url]] {
+            return i + 1;
+        };
+    };
+    if[G_nlinks >= LINK_MAX || G_link_len + n > G_link_cap] {
+        return 0;
+    };
+    set i = 0;
+    limit[i < n][i += 1] {
+        put_byte[G_link_text, G_link_len + i, url[i] as i64];
+    };
+    put[G_links, G_nlinks * 2, G_link_len];
+    put[G_links, G_nlinks * 2 + 1, n];
+    set G_link_len += n;
+    set G_nlinks += 1;
+    return G_nlinks;
 }
 
 // the URL of link id (1 and up)
 func link_url[id: i64] return[str] {
-    @unsafe {
-        if[id < 1 || id > G_nlinks] {
-            return "";
-        };
-        return view[
-            bitcast[G_link_text + word[G_links, (id - 1) * 2], ptr[u8]],
-            word[G_links, (id - 1) * 2 + 1],
-        ] as str;
+    if[id < 1 || id > G_nlinks] {
+        return "";
     };
+    return text_at[G_link_text.from[word[G_links, (id - 1) * 2]], word[G_links, (id - 1) * 2 + 1]];
 }
 
 const SPACE: i64 = 32;
@@ -409,102 +393,76 @@ mut G_image_ids: i64 = 0;
 store image {
     mut width:  i64;
     mut height: i64;
-    mut px:     i64;
+    mut px:     Block;
     mut id:     i64;
 
     op pixel[self: noescape ptr[image], x: i64, y: i64] return[i64] {
-        @unsafe {
-            expr at = self.px + (y * self.width + x) * 4;
-            return (deref[
-                bitcast[
-                    at,
-                    rawptr,
-                ],
-                u8,
-            ] as i64) | ((deref[
-                bitcast[
-                    at + 1,
-                    rawptr,
-                ],
-                u8,
-            ] as i64) << 8) | ((deref[
-                bitcast[at + 2, rawptr],
-                u8,
-            ] as i64) << 16) | ((deref[bitcast[at + 3, rawptr], u8] as i64) << 24);
-        };
+        expr at = (y * self.width + x) * 4;
+        return byte_at[self.px, at] | (byte_at[self.px, at + 1] << 8) | (byte_at[self.px, at + 2] << 16)
+            | (byte_at[self.px, at + 3] << 24);
     }
 
     // set a pixel to a color (rgba[...])
     op set_pixel[self: noescape ptr[image], x: i64, y: i64, c: i64] {
-        @unsafe {
-            if[x < 0 || y < 0 || x >= self.width || y >= self.height] {
-                return;
-            };
-            expr at                                = self.px + (y * self.width + x) * 4;
-            set deref[bitcast[at, rawptr], u8]     = (c & 255) as u8;
-            set deref[bitcast[at + 1, rawptr], u8] = ((c >> 8) & 255) as u8;
-            set deref[bitcast[at + 2, rawptr], u8] = ((c >> 16) & 255) as u8;
-            set deref[bitcast[at + 3, rawptr], u8] = ((c >> 24) & 255) as u8;
+        if[x < 0 || y < 0 || x >= self.width || y >= self.height] {
+            return;
         };
+        expr at = (y * self.width + x) * 4;
+        put_byte[self.px, at, c & 255];
+        put_byte[self.px, at + 1, (c >> 8) & 255];
+        put_byte[self.px, at + 2, (c >> 16) & 255];
+        put_byte[self.px, at + 3, (c >> 24) & 255];
     }
 
     // the pixels changed: a new id, so terminals holding the old ones get these
     op changed[self: noescape ptr[image]] {
-        @unsafe {
-            set G_image_ids += 1;
-            set self.id = G_image_ids;
-        };
+        set G_image_ids += 1;
+        set self.id = G_image_ids;
     }
 }
 
 // a w x h image, all transparent
 func image_new[w: i64, h: i64] return[image] {
-    @unsafe {
-        set G_image_ids += 1;
-        expr px    = alloc[max[w * h * 4, 1]];
-        mut i: i64 = 0;
-        limit[i < w * h * 4][i += 1] {
-            set deref[bitcast[px + i, rawptr], u8] = 0;
-        };
-        return image[width = w, height = h, px = px, id = G_image_ids];
+    set G_image_ids += 1;
+    expr px    = alloc[max[w * h * 4, 1]];
+    mut i: i64 = 0;
+    limit[i < w * h * 4][i += 1] {
+        put_byte[px, i, 0];
     };
+    return image[width = w, height = h, px = px, id = G_image_ids];
 }
 
 store buffer {
     mut width:     i64;
     mut height:    i64;
-    mut cells:     i64; // width * height cells of C_WORDS words
-    mut scissors:  i64; // SCISSOR_MAX rects of x, y, w, h
+    mut cells:     Block; // width * height cells of C_WORDS words
+    mut scissors:  Block; // SCISSOR_MAX rects of x, y, w, h
     mut nscissor:  i64;
-    mut opacities: i64; // OPACITY_MAX levels, 0-255, each the product of those below
+    mut opacities: Block; // OPACITY_MAX levels, 0-255, each the product of those below
     mut nopacity:  i64;
-    mut backdrop:  i64; // what a transparent destination blends with, or -1
-    mut places:    i64; // PLACE_MAX image placements (P_WORDS words each)
+    mut backdrop:  i64;   // what a transparent destination blends with, or -1
+    mut places:    Block; // PLACE_MAX image placements (P_WORDS words each)
     mut nplace:    i64;
 
     // ---- size and contents ----
 
     // every cell a space on bg with the default-white foreground
     op clear[self: noescape ptr[buffer], bg: i64] {
-        @unsafe {
-            set self.nplace = 0;
-            expr n          = self.width * self.height;
-            mut i: i64      = 0;
-            limit[i < n][i += 1] {
-                self.put_raw[i, SPACE, rgb[255, 255, 255], bg, 0];
-            };
+        set self.nplace = 0;
+        expr n          = self.width * self.height;
+        mut i: i64      = 0;
+        limit[i < n][i += 1] {
+            self.put_raw[i, SPACE, rgb[255, 255, 255], bg, 0];
         };
     }
 
     // new size; the contents are cleared to bg
     op resize[self: noescape ptr[buffer], w: i64, h: i64, bg: i64] {
-        @unsafe {
-            release[self.cells];
-            set self.width  = max[w, 0];
-            set self.height = max[h, 0];
-            set self.cells  = alloc[max[w * h, 1] * C_WORDS * 8];
-            self.clear[bg];
-        };
+        release[self.cells];
+        set self.width  = max[w, 0];
+        set self.height = max[h, 0];
+        set self.cells  = alloc[max[w * h, 1] * C_WORDS * 8];
+        self.clear[bg];
     }
 
     op cell_char[self: noescape ptr[buffer], x: i64, y: i64] return[i64] { return self.word_at[x, y, C_CHAR]; }
@@ -513,117 +471,99 @@ store buffer {
     op cell_attr[self: noescape ptr[buffer], x: i64, y: i64] return[i64] { return self.word_at[x, y, C_ATTR]; }
 
     op word_at[self: noescape ptr[buffer], x: i64, y: i64, f: i64] return[i64] {
-        @unsafe {
-            return word[self.cells, (y * self.width + x) * C_WORDS + f];
-        };
+        return word[self.cells, (y * self.width + x) * C_WORDS + f];
     }
 
     // cell i as given, nothing else touched (the renderer's sync)
     op put_raw[self: noescape ptr[buffer], i: i64, ch: i64, fg: i64, bg: i64, attr: i64] {
-        @unsafe {
-            expr a = self.cells + i * C_WORDS * 8;
-            put[a, C_CHAR, ch];
-            put[a, C_FG, fg];
-            put[a, C_BG, bg];
-            put[a, C_ATTR, attr];
-        };
+        expr a = self.cells.from[i * C_WORDS * 8];
+        put[a, C_CHAR, ch];
+        put[a, C_FG, fg];
+        put[a, C_BG, bg];
+        put[a, C_ATTR, attr];
     }
 
     // ---- scissor and opacity ----
 
     // clip drawing to a rectangle, intersected with the current one
     op push_scissor[self: noescape ptr[buffer], x: i64, y: i64, w: i64, h: i64] {
-        @unsafe {
-            if[self.nscissor >= SCISSOR_MAX] {
-                return;
-            };
-            mut rx = x;
-            mut ry = y;
-            mut rw = max[w, 0];
-            mut rh = max[h, 0];
-            if[self.nscissor > 0] {
-                expr s  = self.scissors + (self.nscissor - 1) * 32;
-                expr ix = max[rx, word[s, 0]];
-                expr iy = max[ry, word[s, 1]];
-                expr ex = min[rx + rw, word[s, 0] + word[s, 2]];
-                expr ey = min[ry + rh, word[s, 1] + word[s, 3]];
-                if[ix >= ex || iy >= ey] {
-                    // completely outside: a degenerate rect so nothing renders
-                    set rx = 0;
-                    set ry = 0;
-                    set rw = 0;
-                    set rh = 0;
-                } else {
-                    set rx = ix;
-                    set ry = iy;
-                    set rw = ex - ix;
-                    set rh = ey - iy;
-                };
-            };
-            expr d = self.scissors + self.nscissor * 32;
-            put[d, 0, rx];
-            put[d, 1, ry];
-            put[d, 2, rw];
-            put[d, 3, rh];
-            set self.nscissor += 1;
+        if[self.nscissor >= SCISSOR_MAX] {
+            return;
         };
+        mut rx = x;
+        mut ry = y;
+        mut rw = max[w, 0];
+        mut rh = max[h, 0];
+        if[self.nscissor > 0] {
+            expr s  = self.scissors.from[(self.nscissor - 1) * 32];
+            expr ix = max[rx, word[s, 0]];
+            expr iy = max[ry, word[s, 1]];
+            expr ex = min[rx + rw, word[s, 0] + word[s, 2]];
+            expr ey = min[ry + rh, word[s, 1] + word[s, 3]];
+            if[ix >= ex || iy >= ey] {
+                // completely outside: a degenerate rect so nothing renders
+                set rx = 0;
+                set ry = 0;
+                set rw = 0;
+                set rh = 0;
+            } else {
+                set rx = ix;
+                set ry = iy;
+                set rw = ex - ix;
+                set rh = ey - iy;
+            };
+        };
+        expr d = self.scissors.from[self.nscissor * 32];
+        put[d, 0, rx];
+        put[d, 1, ry];
+        put[d, 2, rw];
+        put[d, 3, rh];
+        set self.nscissor += 1;
     }
 
     op pop_scissor[self: noescape ptr[buffer]] {
-        @unsafe {
-            if[self.nscissor > 0] {
-                set self.nscissor -= 1;
-            };
+        if[self.nscissor > 0] {
+            set self.nscissor -= 1;
         };
     }
 
     // multiply the opacity of what is drawn by o (0-255) until the matching pop
     op push_opacity[self: noescape ptr[buffer], o: i64] {
-        @unsafe {
-            if[self.nopacity >= OPACITY_MAX] {
-                return;
-            };
-            expr eff = mul_div255[self.opacity[], max[0, min[o, 255]]];
-            put[self.opacities, self.nopacity, eff];
-            set self.nopacity += 1;
+        if[self.nopacity >= OPACITY_MAX] {
+            return;
         };
+        expr eff = mul_div255[self.opacity[], max[0, min[o, 255]]];
+        put[self.opacities, self.nopacity, eff];
+        set self.nopacity += 1;
     }
 
     op pop_opacity[self: noescape ptr[buffer]] {
-        @unsafe {
-            if[self.nopacity > 0] {
-                set self.nopacity -= 1;
-            };
+        if[self.nopacity > 0] {
+            set self.nopacity -= 1;
         };
     }
 
     op opacity[self: noescape ptr[buffer]] return[i64] {
-        @unsafe {
-            if[self.nopacity == 0] {
-                return 255;
-            };
-            return word[self.opacities, self.nopacity - 1];
+        if[self.nopacity == 0] {
+            return 255;
         };
+        return word[self.opacities, self.nopacity - 1];
     }
 
     // what a transparent destination blends with: a color, or -1 for none
     op set_backdrop[self: noescape ptr[buffer], c: i64] {
-        @unsafe {
-            set self.backdrop = c;
-        };
+        set self.backdrop = c;
     }
 
     op in_bounds[self: noescape ptr[buffer], x: i64, y: i64] return[bool] {
-        @unsafe {
-            if[x < 0 || y < 0 || x >= self.width || y >= self.height] {
-                return false;
-            };
-            if[self.nscissor == 0] {
-                return true;
-            };
-            expr s = self.scissors + (self.nscissor - 1) * 32;
-            return x >= word[s, 0] && x < word[s, 0] + word[s, 2] && y >= word[s, 1] && y < word[s, 1] + word[s, 3];
+        if[x < 0 || y < 0 || x >= self.width || y >= self.height] {
+            return false;
         };
+        if[self.nscissor == 0] {
+            return true;
+        };
+        expr s = self.scissors.from[(self.nscissor - 1) * 32];
+        return x >= word[s, 0] && x < word[s, 0] + word[s, 2] && y >= word[s, 1] && y < word[s, 1] + word[s, 3];
     }
 
     // ---- cells ----
@@ -635,54 +575,50 @@ store buffer {
      * with spaces in its colors instead.
      */
     op put[self: noescape ptr[buffer], x: i64, y: i64, ch: i64, fg: i64, bg: i64, attr: i64] {
-        @unsafe {
-            if[!self.in_bounds[x, y]] {
-                return;
+        if[!self.in_bounds[x, y]] {
+            return;
+        };
+        expr w    = self.width;
+        expr row  = y * w;
+        expr i    = row + x;
+        expr prev = self.word_at[x, y, C_CHAR];
+        if[prev != ch && (is_continuation[prev] || char_cells[prev] == 2)] {
+            // clear the wide span being overwritten
+            mut start = x;
+            if[is_continuation[prev]] {
+                set start = x - (prev - CONTINUATION);
             };
-            expr w    = self.width;
-            expr row  = y * w;
-            expr i    = row + x;
-            expr prev = self.word_at[x, y, C_CHAR];
-            if[prev != ch && (is_continuation[prev] || char_cells[prev] == 2)] {
-                // clear the wide span being overwritten
-                mut start = x;
-                if[is_continuation[prev]] {
-                    set start = x - (prev - CONTINUATION);
+            self.blank_span[row, max[start, 0], w];
+        };
+        if[char_cells[ch] == 2] {
+            if[x + 2 > w] {
+                mut k = i;
+                limit[k < row + w][k += 1] {
+                    self.put_raw[k, SPACE, fg, bg, attr];
                 };
-                self.blank_span[row, max[start, 0], w];
-            };
-            if[char_cells[ch] == 2] {
-                if[x + 2 > w] {
-                    mut k = i;
-                    limit[k < row + w][k += 1] {
-                        self.put_raw[k, SPACE, fg, bg, attr];
-                    };
-                    return;
-                };
-                self.put_raw[i, ch, fg, bg, attr];
-                // a wide character starting under our continuation loses its own
-                expr nxt = self.word_at[x + 1, y, C_CHAR];
-                if[!is_continuation[nxt] && char_cells[nxt] == 2] {
-                    self.blank_span[row, x + 1, w];
-                };
-                self.put_raw[i + 1, CONTINUATION + 1, fg, bg, attr];
                 return;
             };
             self.put_raw[i, ch, fg, bg, attr];
+            // a wide character starting under our continuation loses its own
+            expr nxt = self.word_at[x + 1, y, C_CHAR];
+            if[!is_continuation[nxt] && char_cells[nxt] == 2] {
+                self.blank_span[row, x + 1, w];
+            };
+            self.put_raw[i + 1, CONTINUATION + 1, fg, bg, attr];
+            return;
         };
+        self.put_raw[i, ch, fg, bg, attr];
     }
 
     // the wide character starting at row + start becomes spaces (colors kept)
     op blank_span[self: noescape ptr[buffer], row: i64, start: i64, w: i64] {
-        @unsafe {
-            mut k: i64 = 0;
-            limit[k < 2 && start + k < w][k += 1] {
-                expr a = self.cells + (row + start + k) * C_WORDS * 8;
-                expr c = word[a, C_CHAR];
-                if[k == 0 || c == CONTINUATION + k] {
-                    put[a, C_CHAR, SPACE];
-                    put[a, C_ATTR, 0];
-                };
+        mut k: i64 = 0;
+        limit[k < 2 && start + k < w][k += 1] {
+            expr a = self.cells.from[(row + start + k) * C_WORDS * 8];
+            expr c = word[a, C_CHAR];
+            if[k == 0 || c == CONTINUATION + k] {
+                put[a, C_CHAR, SPACE];
+                put[a, C_ATTR, 0];
             };
         };
     }
@@ -690,66 +626,62 @@ store buffer {
     // overlay over dest (opentui's blendCells): a transparent space keeps the
     // glyph below, tinted by the overlay's background
     op set_blended[self: noescape ptr[buffer], x: i64, y: i64, ch: i64, fg0: i64, bg0: i64, attr: i64] {
-        @unsafe {
-            if[!self.in_bounds[x, y]] {
-                return;
-            };
-            expr opacity = self.opacity[];
-            if[opacity == 0 || (alpha[fg0] == 0 && alpha[bg0] == 0)] {
-                return;
-            };
-            if[opacity == 255 && alpha[fg0] == 255 && alpha[bg0] == 255] {
-                self.put[x, y, ch, fg0, bg0, attr];
-                return;
-            };
-            expr fg       = apply_opacity[fg0, opacity];
-            expr bg       = apply_opacity[bg0, opacity];
-            expr dch      = self.word_at[x, y, C_CHAR];
-            expr dfg      = self.word_at[x, y, C_FG];
-            expr dbg      = self.word_at[x, y, C_BG];
-            expr dattr    = self.word_at[x, y, C_ATTR];
-            expr bd       = self.backdrop;
-            expr bg_alpha = alpha[bg] < 255;
-            expr fg_alpha = alpha[fg] < 255;
-            if[!bg_alpha && !fg_alpha] {
-                self.put[x, y, ch, fg, bg, attr];
-                return;
-            };
-            mut out_bg = bg;
-            if[bg_alpha] {
-                set out_bg = blend_colors[bg, dbg, bd];
-            };
-            expr keep = ch == SPACE && dch != 0 && dch != SPACE && !is_continuation[dch] && char_cells[dch] == 1;
-            if[keep] {
-                self.put[x, y, dch, blend_colors[bg, dfg, bd], out_bg, with_link[dattr, link_of[attr]]];
-                return;
-            };
-            mut out_fg = fg;
-            if[fg_alpha] {
-                set out_fg = blend_colors[fg, out_bg, bd];
-            };
-            self.put[x, y, ch, out_fg, out_bg, attr];
+        if[!self.in_bounds[x, y]] {
+            return;
         };
+        expr opacity = self.opacity[];
+        if[opacity == 0 || (alpha[fg0] == 0 && alpha[bg0] == 0)] {
+            return;
+        };
+        if[opacity == 255 && alpha[fg0] == 255 && alpha[bg0] == 255] {
+            self.put[x, y, ch, fg0, bg0, attr];
+            return;
+        };
+        expr fg       = apply_opacity[fg0, opacity];
+        expr bg       = apply_opacity[bg0, opacity];
+        expr dch      = self.word_at[x, y, C_CHAR];
+        expr dfg      = self.word_at[x, y, C_FG];
+        expr dbg      = self.word_at[x, y, C_BG];
+        expr dattr    = self.word_at[x, y, C_ATTR];
+        expr bd       = self.backdrop;
+        expr bg_alpha = alpha[bg] < 255;
+        expr fg_alpha = alpha[fg] < 255;
+        if[!bg_alpha && !fg_alpha] {
+            self.put[x, y, ch, fg, bg, attr];
+            return;
+        };
+        mut out_bg = bg;
+        if[bg_alpha] {
+            set out_bg = blend_colors[bg, dbg, bd];
+        };
+        expr keep = ch == SPACE && dch != 0 && dch != SPACE && !is_continuation[dch] && char_cells[dch] == 1;
+        if[keep] {
+            self.put[x, y, dch, blend_colors[bg, dfg, bd], out_bg, with_link[dattr, link_of[attr]]];
+            return;
+        };
+        mut out_fg = fg;
+        if[fg_alpha] {
+            set out_fg = blend_colors[fg, out_bg, bd];
+        };
+        self.put[x, y, ch, out_fg, out_bg, attr];
     }
 
     // ---- drawing ----
 
     // a w x h rectangle of spaces on bg (blended when bg or the opacity is translucent)
     op fill_rect[self: noescape ptr[buffer], x: i64, y: i64, w: i64, h: i64, bg: i64] {
-        @unsafe {
-            if[alpha[bg] == 0 || self.opacity[] == 0] {
-                return;
-            };
-            expr x0 = max[x, 0];
-            expr y0 = max[y, 0];
-            expr x1 = min[x + w, self.width];
-            expr y1 = min[y + h, self.height];
-            mut yy  = y0;
-            limit[yy < y1][yy += 1] {
-                mut xx = x0;
-                limit[xx < x1][xx += 1] {
-                    self.set_blended[xx, yy, SPACE, rgb[255, 255, 255], bg, 0];
-                };
+        if[alpha[bg] == 0 || self.opacity[] == 0] {
+            return;
+        };
+        expr x0 = max[x, 0];
+        expr y0 = max[y, 0];
+        expr x1 = min[x + w, self.width];
+        expr y1 = min[y + h, self.height];
+        mut yy  = y0;
+        limit[yy < y1][yy += 1] {
+            mut xx = x0;
+            limit[xx < x1][xx += 1] {
+                self.set_blended[xx, yy, SPACE, rgb[255, 255, 255], bg, 0];
             };
         };
     }
@@ -761,31 +693,29 @@ store buffer {
      * A transparent bg keeps the background below.
      */
     op draw_text[self: noescape ptr[buffer], x: i64, y: i64, s: str, fg: i64, bg: i64, attr: i64] return[i64] {
-        @unsafe {
-            mut col    = x;
-            mut i: i64 = 0;
-            expr n     = s.len as i64;
-            limit[i < n] {
-                expr end = text::cluster_end[s, i];
-                expr cp  = text::code_point_at[s, i];
-                if[cp == 9] {
-                    self.cell[col, y, SPACE, fg, bg, attr];
-                    self.cell[col + 1, y, SPACE, fg, bg, attr];
-                    set col += 2;
-                    set i = end;
-                    continue;
-                };
-                expr cw = text::cluster_width[s, i, end];
-                if[cw == 0] {
-                    set i = end;
-                    continue;
-                };
-                self.cell[col, y, grapheme[s, i, end], fg, bg, attr];
-                set col += cw;
+        mut col    = x;
+        mut i: i64 = 0;
+        expr n     = s.len as i64;
+        limit[i < n] {
+            expr end = text::cluster_end[s, i];
+            expr cp  = text::code_point_at[s, i];
+            if[cp == 9] {
+                self.cell[col, y, SPACE, fg, bg, attr];
+                self.cell[col + 1, y, SPACE, fg, bg, attr];
+                set col += 2;
                 set i = end;
+                continue;
             };
-            return col - x;
+            expr cw = text::cluster_width[s, i, end];
+            if[cw == 0] {
+                set i = end;
+                continue;
+            };
+            self.cell[col, y, grapheme[s, i, end], fg, bg, attr];
+            set col += cw;
+            set i = end;
         };
+        return col - x;
     }
 
     // one glyph: blended unless both colors are opaque at full opacity
@@ -812,52 +742,50 @@ store buffer {
         fill: bool,
         title: str,
     ] {
-        @unsafe {
-            if[w < 2 || h < 2] {
-                return;
+        if[w < 2 || h < 2] {
+            return;
+        };
+        if[fill] {
+            self.fill_rect[x + 1, y + 1, w - 2, h - 2, bg];
+        };
+        expr g     = border * 6;
+        mut k: i64 = 1;
+        limit[k < w - 1][k += 1] {
+            self.cell[x + k, y, BOX[g + 4], fg, bg, 0];
+            self.cell[x + k, y + h - 1, BOX[g + 4], fg, bg, 0];
+        };
+        set k = 1;
+        limit[k < h - 1][k += 1] {
+            self.cell[x, y + k, BOX[g + 5], fg, bg, 0];
+            self.cell[x + w - 1, y + k, BOX[g + 5], fg, bg, 0];
+        };
+        self.cell[x, y, BOX[g], fg, bg, 0];
+        self.cell[x + w - 1, y, BOX[g + 1], fg, bg, 0];
+        self.cell[x, y + h - 1, BOX[g + 2], fg, bg, 0];
+        self.cell[x + w - 1, y + h - 1, BOX[g + 3], fg, bg, 0];
+        if[title.len > 0 && w > 4] {
+            // the title replaces the border under it, spaces included,
+            // keeping each cell's background
+            self.push_scissor[x + 1, y, w - 2, 1];
+            // a space either side keeps the title off the border
+            if[self.in_bounds[x + 2, y]] {
+                self.put[x + 2, y, SPACE, fg, self.cell_bg[x + 2, y], 0];
             };
-            if[fill] {
-                self.fill_rect[x + 1, y + 1, w - 2, h - 2, bg];
-            };
-            expr g     = border * 6;
-            mut k: i64 = 1;
-            limit[k < w - 1][k += 1] {
-                self.cell[x + k, y, BOX[g + 4], fg, bg, 0];
-                self.cell[x + k, y + h - 1, BOX[g + 4], fg, bg, 0];
-            };
-            set k = 1;
-            limit[k < h - 1][k += 1] {
-                self.cell[x, y + k, BOX[g + 5], fg, bg, 0];
-                self.cell[x + w - 1, y + k, BOX[g + 5], fg, bg, 0];
-            };
-            self.cell[x, y, BOX[g], fg, bg, 0];
-            self.cell[x + w - 1, y, BOX[g + 1], fg, bg, 0];
-            self.cell[x, y + h - 1, BOX[g + 2], fg, bg, 0];
-            self.cell[x + w - 1, y + h - 1, BOX[g + 3], fg, bg, 0];
-            if[title.len > 0 && w > 4] {
-                // the title replaces the border under it, spaces included,
-                // keeping each cell's background
-                self.push_scissor[x + 1, y, w - 2, 1];
-                // a space either side keeps the title off the border
-                if[self.in_bounds[x + 2, y]] {
-                    self.put[x + 2, y, SPACE, fg, self.cell_bg[x + 2, y], 0];
+            mut col    = x + 3;
+            mut i: i64 = 0;
+            limit[i < (title.len as i64)] {
+                expr cp = text::code_point_at[title, i];
+                set i += text::utf8_len[title[i] as i64];
+                expr cw = text::char_width[cp];
+                if[cw > 0 && self.in_bounds[col, y]] {
+                    self.put[col, y, cp, fg, self.cell_bg[col, y], 0];
                 };
-                mut col    = x + 3;
-                mut i: i64 = 0;
-                limit[i < (title.len as i64)] {
-                    expr cp = text::code_point_at[title, i];
-                    set i += text::utf8_len[title[i] as i64];
-                    expr cw = text::char_width[cp];
-                    if[cw > 0 && self.in_bounds[col, y]] {
-                        self.put[col, y, cp, fg, self.cell_bg[col, y], 0];
-                    };
-                    set col += cw;
-                };
-                if[self.in_bounds[col, y]] {
-                    self.put[col, y, SPACE, fg, self.cell_bg[col, y], 0];
-                };
-                self.pop_scissor[];
+                set col += cw;
             };
+            if[self.in_bounds[col, y]] {
+                self.put[col, y, SPACE, fg, self.cell_bg[col, y], 0];
+            };
+            self.pop_scissor[];
         };
     }
 
@@ -904,14 +832,14 @@ store buffer {
             mut x1 = min[x + cols, self.width];
             mut y1 = min[y + rows, self.height];
             if[self.nscissor > 0] {
-                expr sc = self.scissors + (self.nscissor - 1) * 32;
+                expr sc = self.scissors.from[(self.nscissor - 1) * 32];
                 set x0  = max[x0, word[sc, 0]];
                 set y0  = max[y0, word[sc, 1]];
                 set x1  = min[x1, word[sc, 0] + word[sc, 2]];
                 set y1  = min[y1, word[sc, 1] + word[sc, 3]];
             };
             if[self.nplace < PLACE_MAX && x0 < x1 && y0 < y1] {
-                expr p = self.places + self.nplace * P_WORDS * 8;
+                expr p = self.places.from[self.nplace * P_WORDS * 8];
                 put[p, PL_ID, img.id];
                 put[p, PL_IMG, bitcast[img, i64]];
                 put[p, PL_X, x0];
@@ -931,35 +859,29 @@ store buffer {
 
     // placement k's word f (PL_*)
     op placement[self: noescape ptr[buffer], k: i64, f: i64] return[i64] {
-        @unsafe {
-            return word[self.places, k * P_WORDS + f];
-        };
+        return word[self.places, k * P_WORDS + f];
     }
 
     op placements[self: noescape ptr[buffer]] return[i64] {
-        @unsafe {
-            return self.nplace;
-        };
+        return self.nplace;
     }
 
     // src's cells over this buffer at (x, y), blended; continuation cells come with their start
     op draw_buffer[self: noescape ptr[buffer], x: i64, y: i64, src: noescape ptr[buffer]] {
-        @unsafe {
-            mut sy: i64 = 0;
-            limit[sy < src.height][sy += 1] {
-                mut sx: i64 = 0;
-                limit[sx < src.width][sx += 1] {
-                    expr ch = src.cell_char[sx, sy];
-                    if[!is_continuation[ch]] {
-                        self.set_blended[
-                            x + sx,
-                            y + sy,
-                            ch,
-                            src.cell_fg[sx, sy],
-                            src.cell_bg[sx, sy],
-                            src.cell_attr[sx, sy],
-                        ];
-                    };
+        mut sy: i64 = 0;
+        limit[sy < src.height][sy += 1] {
+            mut sx: i64 = 0;
+            limit[sx < src.width][sx += 1] {
+                expr ch = src.cell_char[sx, sy];
+                if[!is_continuation[ch]] {
+                    self.set_blended[
+                        x + sx,
+                        y + sy,
+                        ch,
+                        src.cell_fg[sx, sy],
+                        src.cell_bg[sx, sy],
+                        src.cell_attr[sx, sy],
+                    ];
                 };
             };
         };
@@ -970,7 +892,7 @@ func buffer_new[w: i64, h: i64] return[buffer] {
     mut b = buffer[
         width = 0,
         height = 0,
-        cells = 0,
+        cells = none[],
         scissors = alloc[SCISSOR_MAX * 32],
         nscissor = 0,
         opacities = alloc[OPACITY_MAX * 8],

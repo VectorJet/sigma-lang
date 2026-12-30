@@ -18,7 +18,7 @@
 mode[functional];
 use[max from std::core::order];
 use[term::screen];
-use[alloc, grow, next_cap, put, put_byte, word from term::heapbuf];
+use[Block, alloc, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
 
 const SEV_ERROR: i64   = 1;
 const SEV_WARNING: i64 = 2;
@@ -65,15 +65,15 @@ private func digits[n: i64] return[i64] {
 }
 
 store Gutter {
-    mut decos:      i64; // (line, kind, a, b), sorted by line then kind
+    mut decos:      Block; // (line, kind, a, b), sorted by line then kind
     mut deco_cap:   i64;
     mut n_signs:    i64;
     mut diag_cap:   i64;
     mut msg_cap:    i64;
     mut n_decos:    i64;
-    mut diags:      i64;
+    mut diags:      Block;
     mut n_diags:    i64;
-    mut msgs:       i64;
+    mut msgs:       Block;
     mut n_msgs:     i64;
     mut fore:       i64;
     mut back:       i64;
@@ -136,7 +136,7 @@ store Gutter {
             set self.msgs    = grow[self.msgs, self.n_msgs, mc];
             set self.msg_cap = mc;
         };
-        expr at    = self.diags + self.n_diags * G_WORDS * 8;
+        expr at    = self.diags.from[self.n_diags * G_WORDS * 8];
         mut i: i64 = 0;
         limit[i < n][i += 1] { put_byte[self.msgs, self.n_msgs + i, msg[i] as i64]; };
         put[at, G_LINE, line]; put[at, G_START, start]; put[at, G_END, end];
@@ -151,15 +151,10 @@ store Gutter {
     op diag_end[self: noescape ptr[Gutter], k: i64] return[i64] { return word[self.diags, k * G_WORDS + G_END]; }
     op diag_severity[self: noescape ptr[Gutter], k: i64] return[i64] { return word[self.diags, k * G_WORDS + G_SEV]; }
     op diag_message[self: noescape ptr[Gutter], k: i64] return[str] {
-        @unsafe {
-            return view[
-                bitcast[
-                    self.msgs + word[self.diags, k * G_WORDS + G_MOFF],
-                    ptr[u8],
-                ],
-                word[self.diags, k * G_WORDS + G_MLEN],
-            ] as str;
-        }
+        return text_at[
+            self.msgs.from[word[self.diags, k * G_WORDS + G_MOFF]],
+            word[self.diags, k * G_WORDS + G_MLEN],
+        ];
     }
 
     // the most severe diagnostic on `line` (0: none); the first such index via worst_index

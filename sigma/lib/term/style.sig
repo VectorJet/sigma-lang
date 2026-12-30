@@ -157,99 +157,91 @@ private func write_underline_color[w: writer::writer, c: color::Color] return[i6
 
 // ESC [ <params> m; all attributes and colors share one SGR sequence.
 func write_start[w: writer::writer, s: Style, level: i64] return[i64!errors::CoreError] {
-    @unsafe {
-        if[level <= terminal::COLOR_NONE || s.is_plain[]] { return Ok[0]; };
-        mut n         = w.write_str["\x1b["]?;
-        mut first     = true;
-        mut code: i64 = 1;
-        limit[code <= 9][code += 1] {
-            if[(s.flags & (1 << code)) != 0] {
-                if[!first] { set n += w.write_str[";"]?; };
-                if[code == 4 && s.underline_kind > UL_SINGLE] {
-                    set n += w.write_str["4:"]?;
-                    set n += format::write_i64[w, s.underline_kind]?;
-                } else {
-                    set n += format::write_i64[w, code]?;
-                };
-                set first = false;
-            };
-        };
-        if[s.has_overline] {
+    if[level <= terminal::COLOR_NONE || s.is_plain[]] { return Ok[0]; };
+    mut n         = w.write_str["\x1b["]?;
+    mut first     = true;
+    mut code: i64 = 1;
+    limit[code <= 9][code += 1] {
+        if[(s.flags & (1 << code)) != 0] {
             if[!first] { set n += w.write_str[";"]?; };
-            set n += w.write_str["53"]?;
-            set first = false;
-        };
-        expr fg = color::downsample[s.fore, level];
-        if[!fg.is_default[]] {
-            if[!first] { set n += w.write_str[";"]?; };
-            set n += color::write_params[w, fg, false]?;
-            set first = false;
-        };
-        expr bg = color::downsample[s.back, level];
-        if[!bg.is_default[]] {
-            if[!first] { set n += w.write_str[";"]?; };
-            set n += color::write_params[w, bg, true]?;
-            set first = false;
-        };
-        expr ul = color::downsample[s.underline_fg, level];
-        if[!ul.is_default[]] {
-            if[!first] { set n += w.write_str[";"]?; };
-            if[ul.kind == color::KIND_RGB] {
-                set n += w.write_str["58;2;"]?;
-                set n += format::write_i64[w, (ul.value >> 16) & 255]?;
-                set n += w.write_str[";"]?;
-                set n += format::write_i64[w, (ul.value >> 8) & 255]?;
-                set n += w.write_str[";"]?;
-                set n += format::write_i64[w, ul.value & 255]?;
+            if[code == 4 && s.underline_kind > UL_SINGLE] {
+                set n += w.write_str["4:"]?;
+                set n += format::write_i64[w, s.underline_kind]?;
             } else {
-                set n += write_underline_color[w, ul]?;
+                set n += format::write_i64[w, code]?;
             };
             set first = false;
         };
-        if[first] {
-            set n += w.write_str["0m"]?;
-            return Ok[n];
+    };
+    if[s.has_overline] {
+        if[!first] { set n += w.write_str[";"]?; };
+        set n += w.write_str["53"]?;
+        set first = false;
+    };
+    expr fg = color::downsample[s.fore, level];
+    if[!fg.is_default[]] {
+        if[!first] { set n += w.write_str[";"]?; };
+        set n += color::write_params[w, fg, false]?;
+        set first = false;
+    };
+    expr bg = color::downsample[s.back, level];
+    if[!bg.is_default[]] {
+        if[!first] { set n += w.write_str[";"]?; };
+        set n += color::write_params[w, bg, true]?;
+        set first = false;
+    };
+    expr ul = color::downsample[s.underline_fg, level];
+    if[!ul.is_default[]] {
+        if[!first] { set n += w.write_str[";"]?; };
+        if[ul.kind == color::KIND_RGB] {
+            set n += w.write_str["58;2;"]?;
+            set n += format::write_i64[w, (ul.value >> 16) & 255]?;
+            set n += w.write_str[";"]?;
+            set n += format::write_i64[w, (ul.value >> 8) & 255]?;
+            set n += w.write_str[";"]?;
+            set n += format::write_i64[w, ul.value & 255]?;
+        } else {
+            set n += write_underline_color[w, ul]?;
         };
-        set n += w.write_str["m"]?;
+        set first = false;
+    };
+    if[first] {
+        set n += w.write_str["0m"]?;
         return Ok[n];
     };
+    set n += w.write_str["m"]?;
+    return Ok[n];
 }
 
 func write_end[w: writer::writer, s: Style, level: i64] return[i64!errors::CoreError] {
-    @unsafe {
-        if[level <= terminal::COLOR_NONE || s.is_plain[]] { return Ok[0]; };
-        return w.write_str["\x1b[0m"];
-    };
+    if[level <= terminal::COLOR_NONE || s.is_plain[]] { return Ok[0]; };
+    return w.write_str["\x1b[0m"];
 }
 
 func write[w: writer::writer, s: Style, text: str, level: i64] return[i64!errors::CoreError] {
-    @unsafe {
-        if[s.visibility_only && level <= terminal::COLOR_NONE] { return Ok[0]; };
-        mut n = write_start[w, s, level]?;
-        set n += w.write_str[text]?;
-        set n += write_end[w, s, level]?;
-        return Ok[n];
-    };
+    if[s.visibility_only && level <= terminal::COLOR_NONE] { return Ok[0]; };
+    mut n = write_start[w, s, level]?;
+    set n += w.write_str[text]?;
+    set n += write_end[w, s, level]?;
+    return Ok[n];
 }
 
 const OVERRIDE_AUTO: i64 = 0 - 1;
 mut G_override: i64      = 0 - 1;
 
 func set_override[level: i64] {
-    @unsafe { set G_override = level; };
+    { set G_override = level; };
 }
 
 func level_for[fd: i64] return[i64] {
-    @unsafe {
-        if[G_override >= 0] { return G_override; };
-        return terminal::color_level[fd];
-    };
+    if[G_override >= 0] { return G_override; };
+    return terminal::color_level[fd];
 }
 
 func out[s: Style, text: str] return[i64!errors::CoreError] {
-    @unsafe { return write[writer::stdout[], s, text, level_for[1]]; };
+    { return write[writer::stdout[], s, text, level_for[1]]; };
 }
 
 func err[s: Style, text: str] return[i64!errors::CoreError] {
-    @unsafe { return write[writer::stderr[], s, text, level_for[2]]; };
+    { return write[writer::stderr[], s, text, level_for[2]]; };
 }

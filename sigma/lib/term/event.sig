@@ -10,7 +10,7 @@
 mode[functional];
 
 use[max, min from std::core::order];
-use[alloc, put, word from term::heapbuf];
+use[Block, alloc, put, word from term::heapbuf];
 
 const PHASE_NONE: i64     = 0;
 const PHASE_CAPTURE: i64  = 1;
@@ -55,23 +55,21 @@ store Event {
 }
 
 store Dispatcher {
-    mut nodes:          i64;
+    mut nodes:          Block;
     mut node_count:     i64;
-    mut listeners:      i64;
+    mut listeners:      Block;
     mut listener_count: i64;
-    mut path:           i64;
+    mut path:           Block;
     mut path_count:     i64;
-    mut handlers:       i64;
+    mut handlers:       Block;
     mut dispatch_seq:   i64;
 
     op add_target[self: noescape ptr[Dispatcher], id: i64, parent: i64] return[bool] {
-        @unsafe {
-            if[id == 0 || find_target[self, id] >= 0 || (parent != 0 && find_target[self, parent] < 0) || self.node_count >= TARGET_MAX] { return false; };
-            expr at = self.nodes + self.node_count * NODE_WORDS * 8;
-            put[at, 0, id]; put[at, 1, parent];
-            set self.node_count += 1;
-            return true;
-        }
+        if[id == 0 || find_target[self, id] >= 0 || (parent != 0 && find_target[self, parent] < 0) || self.node_count >= TARGET_MAX] { return false; };
+        expr at = self.nodes.from[self.node_count * NODE_WORDS * 8];
+        put[at, 0, id]; put[at, 1, parent];
+        set self.node_count += 1;
+        return true;
     }
 
     op listen[
@@ -86,7 +84,7 @@ store Dispatcher {
         @unsafe {
             if[find_target[self, target] < 0 || self.listener_count >= LISTENER_MAX] { return false; };
             expr i  = self.listener_count;
-            expr at = self.listeners + i * LISTENER_WORDS * 8;
+            expr at = self.listeners.from[i * LISTENER_WORDS * 8];
             put[at, 0, target]; put[at, 1, kind]; put[at, 2, capture as i64];
             put[at, 3, 1]; put[at, 4, priority]; put[at, 5, context];
             put[self.handlers, i, bitcast[handler, i64]];
@@ -96,74 +94,70 @@ store Dispatcher {
     }
 
     op remove_listener[self: noescape ptr[Dispatcher], target: i64, kind: i64, context: i64] return[i64] {
-        @unsafe {
-            mut removed: i64 = 0;
-            mut i: i64       = 0;
-            limit[i < self.listener_count][i += 1] {
-                expr at = self.listeners + i * LISTENER_WORDS * 8;
-                if[word[at, 0] == target && word[at, 1] == kind && word[at, 5] == context && word[at, 3] != 0] {
-                    put[at, 3, 0];
-                    set removed += 1;
-                };
+        mut removed: i64 = 0;
+        mut i: i64       = 0;
+        limit[i < self.listener_count][i += 1] {
+            expr at = self.listeners.from[i * LISTENER_WORDS * 8];
+            if[word[at, 0] == target && word[at, 1] == kind && word[at, 5] == context && word[at, 3] != 0] {
+                put[at, 3, 0];
+                set removed += 1;
             };
-            return removed;
-        }
+        };
+        return removed;
     }
 
     op dispatch[self: noescape ptr[Dispatcher], ev: noescape ptr[Event]] return[bool] {
-        @unsafe {
-            if[find_target[self, ev.target] < 0] { return false; };
-            set self.dispatch_seq += 1;
-            if[self.dispatch_seq <= 0] { set self.dispatch_seq = 1; };
-            set ev.current_target      = 0;
-            set ev.phase               = PHASE_NONE;
-            set ev.default_prevented   = false;
-            set ev.propagation_stopped = false;
-            set ev.immediate_stopped   = false;
-            set self.path_count        = 0;
-            mut current                = ev.target;
-            limit[current != 0 && self.path_count < PATH_MAX] {
-                put[self.path, self.path_count, current];
-                set self.path_count += 1;
-                expr node   = find_target[self, current];
-                expr at     = self.nodes + node * NODE_WORDS * 8;
-                set current = word[at, 1];
+        if[find_target[self, ev.target] < 0] { return false; };
+        set self.dispatch_seq += 1;
+        if[self.dispatch_seq <= 0] { set self.dispatch_seq = 1; };
+        set ev.current_target      = 0;
+        set ev.phase               = PHASE_NONE;
+        set ev.default_prevented   = false;
+        set ev.propagation_stopped = false;
+        set ev.immediate_stopped   = false;
+        set self.path_count        = 0;
+        mut current                = ev.target;
+        limit[current != 0 && self.path_count < PATH_MAX] {
+            put[self.path, self.path_count, current];
+            set self.path_count += 1;
+            expr node   = find_target[self, current];
+            expr at     = self.nodes.from[node * NODE_WORDS * 8];
+            set current = word[at, 1];
+        };
+        if[current != 0] { return false; };
+        // Capture from the outermost ancestor to the target's parent.
+        mut p = self.path_count - 1;
+        limit[p > 0][p -= 1] {
+            if[ev.propagation_stopped] { break; };
+            set ev.current_target = word[self.path, p];
+            set ev.phase          = PHASE_CAPTURE;
+            dispatch_listeners[self, ev, true];
+        };
+        // An ancestor can stop the event before the target is reached.
+        // At the target, stopPropagation still allows its peer listeners;
+        // stopImmediatePropagation suppresses the remaining peers.
+        if[!ev.propagation_stopped] {
+            set ev.current_target    = ev.target;
+            set ev.phase             = PHASE_TARGET;
+            set ev.immediate_stopped = false;
+            dispatch_listeners[self, ev, true];
+            if[!ev.immediate_stopped] {
+                dispatch_listeners[self, ev, false];
             };
-            if[current != 0] { return false; };
-            // Capture from the outermost ancestor to the target's parent.
-            mut p = self.path_count - 1;
-            limit[p > 0][p -= 1] {
+        };
+        // Bubble toward the root unless the event does not bubble or was stopped.
+        if[ev.bubbles && !ev.propagation_stopped] {
+            mut k: i64 = 1;
+            limit[k < self.path_count][k += 1] {
                 if[ev.propagation_stopped] { break; };
-                set ev.current_target = word[self.path, p];
-                set ev.phase          = PHASE_CAPTURE;
-                dispatch_listeners[self, ev, true];
+                set ev.current_target = word[self.path, k];
+                set ev.phase          = PHASE_BUBBLE;
+                dispatch_listeners[self, ev, false];
             };
-            // An ancestor can stop the event before the target is reached.
-            // At the target, stopPropagation still allows its peer listeners;
-            // stopImmediatePropagation suppresses the remaining peers.
-            if[!ev.propagation_stopped] {
-                set ev.current_target    = ev.target;
-                set ev.phase             = PHASE_TARGET;
-                set ev.immediate_stopped = false;
-                dispatch_listeners[self, ev, true];
-                if[!ev.immediate_stopped] {
-                    dispatch_listeners[self, ev, false];
-                };
-            };
-            // Bubble toward the root unless the event does not bubble or was stopped.
-            if[ev.bubbles && !ev.propagation_stopped] {
-                mut k: i64 = 1;
-                limit[k < self.path_count][k += 1] {
-                    if[ev.propagation_stopped] { break; };
-                    set ev.current_target = word[self.path, k];
-                    set ev.phase          = PHASE_BUBBLE;
-                    dispatch_listeners[self, ev, false];
-                };
-            };
-            set ev.current_target = 0;
-            set ev.phase          = PHASE_NONE;
-            return !ev.default_prevented;
-        }
+        };
+        set ev.current_target = 0;
+        set ev.phase          = PHASE_NONE;
+        return !ev.default_prevented;
     }
 }
 
@@ -176,7 +170,7 @@ private func dispatch_listeners[d: noescape ptr[Dispatcher], ev: noescape ptr[Ev
             mut priority: i64 = 0 - 9223372036854775807;
             mut i: i64        = 0;
             limit[i < d.listener_count][i += 1] {
-                expr at = d.listeners + i * LISTENER_WORDS * 8;
+                expr at = d.listeners.from[i * LISTENER_WORDS * 8];
                 if[word[at, 3] == 0 || word[at, 0] != ev.current_target || word[at, 1] != ev.kind || (word[at, 2] != 0) != capture || word[at, 6] == d.dispatch_seq] { continue; };
                 if[selected < 0 || word[at, 4] > priority] {
                     set selected = i;
@@ -184,7 +178,7 @@ private func dispatch_listeners[d: noescape ptr[Dispatcher], ev: noescape ptr[Ev
                 };
             };
             if[selected < 0] { break; };
-            expr at = d.listeners + selected * LISTENER_WORDS * 8;
+            expr at = d.listeners.from[selected * LISTENER_WORDS * 8];
             put[at, 6, d.dispatch_seq];
             expr handler = bitcast[word[d.handlers, selected], func[i64, i64] return[void]];
             handler[word[at, 5], bitcast[ev, i64]];

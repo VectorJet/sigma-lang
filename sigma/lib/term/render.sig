@@ -29,27 +29,13 @@
 
 mode[functional];
 
+use[Block, alloc, byte_at, grow, none, put, put_byte, release, text_at, word from term::heapbuf];
+
 use[std::alloc::heap];
 use[min from std::core::order];
-use[std::platform::syscall::calls];
 use[std::io::terminal];
 use[term::color];
 use[term::screen];
-
-private func alloc[n: i64] return[i64] {
-    @unsafe {
-        match heap::malloc[n] {
-            Ok[p] => { return bitcast[p, i64]; },
-            Err[e] => { return 0; },
-        };
-    };
-}
-
-private func put[a: i64, i: i64, v: i64] {
-    @unsafe {
-        set deref[bitcast[a + i, rawptr], u8] = (v & 255) as u8;
-    };
-}
 
 // cursor shapes (DECSCUSR)
 const CURSOR_DEFAULT: i64   = 0;
@@ -62,21 +48,21 @@ store renderer {
     mut nxt:     screen::buffer;
     mut width:   i64;
     mut height:  i64;
-    mut level:   i64;  // terminal::COLOR_*
-    mut sync:    bool; // wrap frames in DEC 2026
-    mut links:   bool; // write hyperlinks (OSC 8)
-    mut images:  i64;  // how images go out: IMAGES_NONE (half blocks only), _KITTY, _SIXEL
-    mut cell_w:  i64;  // a cell's size in pixels (sixel scales images to it)
+    mut level:   i64;   // terminal::COLOR_*
+    mut sync:    bool;  // wrap frames in DEC 2026
+    mut links:   bool;  // write hyperlinks (OSC 8)
+    mut images:  i64;   // how images go out: IMAGES_NONE (half blocks only), _KITTY, _SIXEL
+    mut cell_w:  i64;   // a cell's size in pixels (sixel scales images to it)
     mut cell_h:  i64;
-    mut scratch: i64;  // sixel encoding's pixel rows
+    mut scratch: Block; // sixel encoding's pixel rows
     mut scr_cap: i64;
-    mut shown:   i64;  // the placements on the terminal (screen::P_WORDS words each)
+    mut shown:   Block; // the placements on the terminal (screen::P_WORDS words each)
     mut nshown:  i64;
-    mut sent:    i64;  // image ids the terminal holds
+    mut sent:    Block; // image ids the terminal holds
     mut nsent:   i64;
-    mut force:   bool; // repaint every cell next frame
-    mut bg:      i64;  // what `next` starts each frame as
-    mut out:     i64;  // the frame's bytes
+    mut force:   bool;  // repaint every cell next frame
+    mut bg:      i64;   // what `next` starts each frame as
+    mut out:     Block; // the frame's bytes
     mut out_cap: i64;
     mut out_len: i64;
     // the cursor the program asked for, and what the terminal has
@@ -95,103 +81,81 @@ store renderer {
 
     // the buffer to draw this frame into
     op next[self: noescape ptr[renderer]] return[ptr[screen::buffer]] {
-        @unsafe {
-            return addr[self.nxt];
-        };
+        return addr[self.nxt];
     }
 
     op current[self: noescape ptr[renderer]] return[ptr[screen::buffer]] {
-        @unsafe {
-            return addr[self.cur];
-        };
+        return addr[self.cur];
     }
 
     // the color `next` is cleared to after each frame
     op set_background[self: noescape ptr[renderer], bg: i64] {
-        @unsafe {
-            set self.bg = bg;
-            expr np     = addr[self.nxt];
-            np.clear[bg];
-        };
+        set self.bg = bg;
+        expr np     = addr[self.nxt];
+        np.clear[bg];
     }
 
     op set_sync[self: noescape ptr[renderer], on: bool] {
-        @unsafe {
-            set self.sync = on;
-        };
+        set self.sync = on;
     }
 
     // whether images go out with the Kitty graphics protocol (else only their
     // half-block cells show)
     op set_images[self: noescape ptr[renderer], on: bool] {
-        @unsafe {
-            if[on] {
-                set self.images = IMAGES_KITTY;
-            } else {
-                set self.images = IMAGES_NONE;
-            };
-            set self.force = true;
+        if[on] {
+            set self.images = IMAGES_KITTY;
+        } else {
+            set self.images = IMAGES_NONE;
         };
+        set self.force = true;
     }
 
     // images go out as sixels, scaled to cells of cw x ch pixels
     op set_sixel[self: noescape ptr[renderer], cw: i64, ch: i64] {
-        @unsafe {
-            set self.images = IMAGES_SIXEL;
-            if[cw > 0 && ch > 0] {
-                set self.cell_w = cw;
-                set self.cell_h = ch;
-            };
-            set self.force = true;
+        set self.images = IMAGES_SIXEL;
+        if[cw > 0 && ch > 0] {
+            set self.cell_w = cw;
+            set self.cell_h = ch;
         };
+        set self.force = true;
     }
 
     // whether hyperlinks are written (OSC 8); terminals without them show the text
 
     op set_links[self: noescape ptr[renderer], on: bool] {
-        @unsafe {
-            set self.links = on;
-            set self.force = true;
-        };
+        set self.links = on;
+        set self.force = true;
     }
 
     op set_level[self: noescape ptr[renderer], level: i64] {
-        @unsafe {
-            set self.level = level;
-            set self.force = true;
-        };
+        set self.level = level;
+        set self.force = true;
     }
 
     // show the cursor at (x, y) (0-based) with a shape, or hide it
     op set_cursor[self: noescape ptr[renderer], visible: bool, x: i64, y: i64, style: i64, blink: bool] {
-        @unsafe {
-            set self.cur_visible = visible;
-            set self.cur_x       = x;
-            set self.cur_y       = y;
-            set self.cur_style   = style;
-            set self.cur_blink   = blink;
-        };
+        set self.cur_visible = visible;
+        set self.cur_x       = x;
+        set self.cur_y       = y;
+        set self.cur_style   = style;
+        set self.cur_blink   = blink;
     }
 
     // new terminal size: both buffers are reallocated and the next frame repaints everything
     op resize[self: noescape ptr[renderer], w: i64, h: i64] {
-        @unsafe {
-            set self.width  = w;
-            set self.height = h;
-            expr cp         = addr[self.cur];
-            expr np         = addr[self.nxt];
-            cp.resize[w, h, screen::rgb[0, 0, 0]];
-            np.resize[w, h, self.bg];
-            set self.force = true;
-        };
+        set self.width  = w;
+        set self.height = h;
+        expr cp         = addr[self.cur];
+        expr np         = addr[self.nxt];
+        cp.resize[w, h, screen::rgb[0, 0, 0]];
+        np.resize[w, h, self.bg];
+        set self.force = true;
     }
 
     // forget what the terminal shows (after it was cleared or written by someone else)
     op invalidate[self: noescape ptr[renderer]] {
-        @unsafe {
-            set self.force      = true;
-            set self.last_known = false;
-        };
+        set self.force      = true;
+        set self.last_known = false;
     }
 
     // encode a frame into the output buffer; its length (0: nothing changed)
@@ -206,37 +170,18 @@ store renderer {
         return encode_lines[self, rows];
     }
 
-    op output_at[self: noescape ptr[renderer]] return[i64] {
-        @unsafe {
-            return self.out;
-        };
-    }
-
     op output_len[self: noescape ptr[renderer]] return[i64] {
-        @unsafe {
-            return self.out_len;
-        };
+        return self.out_len;
     }
 
     // the frame's bytes as text (valid until the next frame)
     op output[self: noescape ptr[renderer]] return[str] {
-        @unsafe {
-            return view[bitcast[self.out, ptr[u8]], self.out_len] as str;
-        };
+        return text_at[self.out, self.out_len];
     }
 
     // write the frame's bytes to fd
     op write_to[self: noescape ptr[renderer], fd: i64] {
-        @unsafe {
-            mut off: i64 = 0;
-            limit[off < self.out_len] {
-                expr k = calls::sys_write[fd, self.out + off, self.out_len - off];
-                if[k <= 0] {
-                    break;
-                };
-                set off += k;
-            };
-        };
+        terminal::write_str[fd, self.output[]];
     }
 }
 
@@ -252,7 +197,7 @@ func renderer_new[w: i64, h: i64, level: i64] return[renderer] {
         images = IMAGES_NONE,
         cell_w = 10,
         cell_h = 20,
-        scratch = 0,
+        scratch = none[],
         scr_cap = 0,
         shown = alloc[screen::PLACE_MAX * screen::P_WORDS * 8],
         nshown = 0,
@@ -281,31 +226,21 @@ func renderer_new[w: i64, h: i64, level: i64] return[renderer] {
 // ---- output ----------------------------------------------------------------------------------------------
 
 private func ensure[r: noescape ptr[renderer], extra: i64] {
-    @unsafe {
-        if[r.out_len + extra <= r.out_cap] {
-            return;
-        };
-        mut cap = r.out_cap * 2;
-        limit[cap < r.out_len + extra] {
-            set cap = cap * 2;
-        };
-        expr nb    = alloc[cap];
-        mut i: i64 = 0;
-        limit[i < r.out_len][i += 1] {
-            put[nb, i, deref[bitcast[r.out + i, rawptr], u8] as i64];
-        };
-        heap::free[bitcast[r.out, voidptr]];
-        set r.out     = nb;
-        set r.out_cap = cap;
+    if[r.out_len + extra <= r.out_cap] {
+        return;
     };
+    mut cap = r.out_cap * 2;
+    limit[cap < r.out_len + extra] {
+        set cap = cap * 2;
+    };
+    set r.out     = grow[r.out, r.out_len, cap];
+    set r.out_cap = cap;
 }
 
 private func emit_byte[r: noescape ptr[renderer], b: i64] {
-    @unsafe {
-        ensure[r, 1];
-        put[r.out, r.out_len, b];
-        set r.out_len += 1;
-    };
+    ensure[r, 1];
+    put_byte[r.out, r.out_len, b & 255];
+    set r.out_len += 1;
 }
 
 private func emit[r: noescape ptr[renderer], s: str] {
@@ -351,63 +286,61 @@ private func move_to[r: noescape ptr[renderer], x: i64, y: i64] {
 
 // one color as the terminal's level allows (opentui's emitColor)
 private func emit_color[r: noescape ptr[renderer], c: i64, bg: bool] {
-    @unsafe {
-        expr level = r.level;
-        if[level <= terminal::COLOR_NONE] {
-            return;
-        };
-        if[screen::intent[c] == screen::INTENT_DEFAULT || (bg && screen::alpha[c] == 0)] {
-            if[bg] {
-                emit[r, "\x1b[49m"];
-            } else {
-                emit[r, "\x1b[39m"];
-            };
-            return;
-        };
-        mut base: i64 = 38;
+    expr level = r.level;
+    if[level <= terminal::COLOR_NONE] {
+        return;
+    };
+    if[screen::intent[c] == screen::INTENT_DEFAULT || (bg && screen::alpha[c] == 0)] {
         if[bg] {
-            set base = 48;
+            emit[r, "\x1b[49m"];
+        } else {
+            emit[r, "\x1b[39m"];
         };
-        mut idx: i64 = 0 - 1;
-        if[screen::intent[c] == screen::INTENT_INDEXED && level >= terminal::COLOR_256] {
-            set idx = screen::slot[c];
-        } elif[level == terminal::COLOR_256] {
-            set idx = color::rgb_to_xterm[(screen::red[c] << 16) | (screen::green[c] << 8) | screen::blue[c]];
-        };
-        if[idx >= 0] {
-            emit[r, "\x1b["];
-            emit_int[r, base];
-            emit[r, ";5;"];
-            emit_int[r, idx];
-            emit_byte[r, 109];
-            return;
-        };
-        if[level == terminal::COLOR_BASIC] {
-            mut k = 0;
-            if[screen::intent[c] == screen::INTENT_INDEXED] {
-                set k = color::xterm_to_basic[screen::slot[c]];
-            } else {
-                set k = color::xterm_to_basic[color::rgb_to_xterm[(screen::red[c] << 16) | (screen::green[c] << 8) | screen::blue[c]]];
-            };
-            emit[r, "\x1b["];
-            if[k < 8] {
-                emit_int[r, base - 8 + k];
-            } else {
-                emit_int[r, base - 8 + 60 + k - 8];
-            };
-            emit_byte[r, 109];
-            return;
-        };
+        return;
+    };
+    mut base: i64 = 38;
+    if[bg] {
+        set base = 48;
+    };
+    mut idx: i64 = 0 - 1;
+    if[screen::intent[c] == screen::INTENT_INDEXED && level >= terminal::COLOR_256] {
+        set idx = screen::slot[c];
+    } elif[level == terminal::COLOR_256] {
+        set idx = color::rgb_to_xterm[(screen::red[c] << 16) | (screen::green[c] << 8) | screen::blue[c]];
+    };
+    if[idx >= 0] {
         emit[r, "\x1b["];
         emit_int[r, base];
-        emit[r, ";2;"];
-        emit_int[r, screen::red[c]];
-        emit_byte[r, 59];
-        emit_int[r, screen::green[c]];
-        emit_byte[r, 59];
-        emit_int[r, screen::blue[c]];
+        emit[r, ";5;"];
+        emit_int[r, idx];
         emit_byte[r, 109];
+        return;
     };
+    if[level == terminal::COLOR_BASIC] {
+        mut k = 0;
+        if[screen::intent[c] == screen::INTENT_INDEXED] {
+            set k = color::xterm_to_basic[screen::slot[c]];
+        } else {
+            set k = color::xterm_to_basic[color::rgb_to_xterm[(screen::red[c] << 16) | (screen::green[c] << 8) | screen::blue[c]]];
+        };
+        emit[r, "\x1b["];
+        if[k < 8] {
+            emit_int[r, base - 8 + k];
+        } else {
+            emit_int[r, base - 8 + 60 + k - 8];
+        };
+        emit_byte[r, 109];
+        return;
+    };
+    emit[r, "\x1b["];
+    emit_int[r, base];
+    emit[r, ";2;"];
+    emit_int[r, screen::red[c]];
+    emit_byte[r, 59];
+    emit_int[r, screen::green[c]];
+    emit_byte[r, 59];
+    emit_int[r, screen::blue[c]];
+    emit_byte[r, 109];
 }
 
 private func emit_attrs[r: noescape ptr[renderer], a: i64] {
@@ -423,226 +356,220 @@ private func emit_attrs[r: noescape ptr[renderer], a: i64] {
 
 // the frame starts lazily, so a frame with no change writes nothing
 private func begin_frame[r: noescape ptr[renderer], started: bool] return[bool] {
-    @unsafe {
-        if[started] {
-            return true;
-        };
-        if[r.sync] {
-            emit[r, "\x1b[?2026h"];
-        };
-        emit[r, "\x1b[?25l"];
+    if[started] {
         return true;
     };
+    if[r.sync] {
+        emit[r, "\x1b[?2026h"];
+    };
+    emit[r, "\x1b[?25l"];
+    return true;
 }
 
 // ---- the frame -------------------------------------------------------------------------------------------
 
 func encode_frame[r: noescape ptr[renderer]] return[i64] {
-    @unsafe {
-        set r.out_len       = 0;
-        set r.cells_updated = 0;
-        expr cp             = addr[r.cur];
-        expr np             = addr[r.nxt];
-        expr w              = r.width;
-        expr h              = r.height;
-        // sixels sit in the cells: when they move, everything repaints under the new ones
-        mut force  = r.force;
-        expr sixel = r.images == IMAGES_SIXEL;
-        if[sixel && !same_rects[r, np]] {
-            set force = true;
+    set r.out_len       = 0;
+    set r.cells_updated = 0;
+    expr cp             = addr[r.cur];
+    expr np             = addr[r.nxt];
+    expr w              = r.width;
+    expr h              = r.height;
+    // sixels sit in the cells: when they move, everything repaints under the new ones
+    mut force  = r.force;
+    expr sixel = r.images == IMAGES_SIXEL;
+    if[sixel && !same_rects[r, np]] {
+        set force = true;
+    };
+    mut started       = false;
+    mut have          = false; // a current style
+    mut cfg: i64      = 0;
+    mut cbg: i64      = 0;
+    mut cat: i64      = 0;
+    mut cur_link: i64 = 0; // the hyperlink open on the terminal
+    mut use_rows      = !force;
+    mut y: i64        = 0;
+    limit[y < h][y += 1] {
+        if[use_rows && rows_equal[cp, np, y, w]] {
+            continue;
         };
-        mut started       = false;
-        mut have          = false; // a current style
+        mut run: i64 = 0;
+        expr before  = r.cells_updated;
+        mut x: i64   = 0;
+        limit[x < w][x += 1] {
+            expr ch  = np.cell_char[x, y];
+            expr fg  = np.cell_fg[x, y];
+            expr bg  = np.cell_bg[x, y];
+            expr at  = np.cell_attr[x, y];
+            expr idx = y * w + x;
+            if[sixel && !force && under_image[np, x, y]] {
+                // a sixel covers it: writing the cell would erase the image
+                cp.put_raw[idx, ch, fg, bg, at];
+                continue;
+            };
+            if[!force && ch == cp.cell_char[x, y] && at == cp.cell_attr[x, y] && fg == cp.cell_fg[x, y] && bg == cp.cell_bg[x, y]] {
+                if[run > 0] {
+                    emit[r, "\x1b[0m"];
+                    set run = 0;
+                };
+                continue;
+            };
+            if[screen::is_continuation[ch]] {
+                // nothing to write: starting a run here would land inside the wide character
+                cp.put_raw[idx, ch, fg, bg, at];
+                set r.cells_updated += 1;
+                continue;
+            };
+            set started = begin_frame[r, started];
+            if[r.links] {
+                expr lk = screen::link_of[at];
+                if[lk != cur_link] {
+                    if[cur_link != 0] {
+                        emit[r, "\x1b]8;;\x1b\\"];
+                    };
+                    set cur_link = lk;
+                    if[lk != 0] {
+                        emit[r, "\x1b]8;id="];
+                        emit_int[r, lk];
+                        emit_byte[r, 59];
+                        emit[r, screen::link_url[lk]];
+                        emit[r, "\x1b\\"];
+                    };
+                };
+            };
+            expr same = have && fg == cfg && bg == cbg && at == cat;
+            if[!same || run == 0] {
+                if[run > 0] {
+                    emit[r, "\x1b[0m"];
+                };
+                set run  = 0;
+                set have = true;
+                set cfg  = fg;
+                set cbg  = bg;
+                set cat  = at;
+                move_to[r, x + 1, y + 1];
+                emit_color[r, fg, false];
+                emit_color[r, bg, true];
+                emit_attrs[r, at];
+            };
+            if[ch >= 32 && ch <= 126] {
+                emit_byte[r, ch];
+            } elif[screen::is_grapheme[ch]] {
+                emit[r, screen::grapheme_bytes[ch]];
+            } else {
+                emit_cp[r, ch];
+            };
+            set run += 1;
+            cp.put_raw[idx, ch, fg, bg, at];
+            set r.cells_updated += 1;
+        };
+        // a new run sets colors but only turns attributes on, so close an attributed run
+        if[run > 0 && (cat & 255) != 0] {
+            emit[r, "\x1b[0m"];
+        };
+        if[r.cells_updated - before == w] {
+            set use_rows = false;
+        };
+    };
+    if[cur_link != 0] {
+        emit[r, "\x1b]8;;\x1b\\"];
+    };
+    if[r.images == IMAGES_KITTY] {
+        set started = encode_kitty[r, np, force, started];
+    } elif[sixel] {
+        set started = encode_sixel[r, np, force, started];
+    };
+    if[started] {
+        emit[r, "\x1b[0m"];
+    };
+    set started = encode_cursor[r, started];
+    // only close sync if it was opened: a no-op frame stays empty
+    if[started && r.sync] {
+        emit[r, "\x1b[?2026l"];
+    };
+    set r.force = false;
+    np.clear[r.bg];
+    return r.out_len;
+}
+
+func encode_lines[r: noescape ptr[renderer], rows: i64] return[i64] {
+    set r.out_len = 0;
+    expr np       = addr[r.nxt];
+    expr w        = r.width;
+    expr h        = min[rows, r.height];
+    mut y: i64    = 0;
+    limit[y < h][y += 1] {
+        // the last cell that shows something
+        mut end: i64 = w;
+        limit[end > 0] {
+            expr ch = np.cell_char[end - 1, y];
+            expr bg = np.cell_bg[end - 1, y];
+            expr blank = (ch == 32 || ch == 0) && (screen::alpha[bg] == 0 || screen::intent[bg] == screen::INTENT_DEFAULT) && (np.cell_attr[
+                end - 1,
+                y,
+            ] & 255) == 0;
+            if[!blank] {
+                break;
+            };
+            set end -= 1;
+        };
+        mut have          = false;
         mut cfg: i64      = 0;
         mut cbg: i64      = 0;
         mut cat: i64      = 0;
-        mut cur_link: i64 = 0; // the hyperlink open on the terminal
-        mut use_rows      = !force;
-        mut y: i64        = 0;
-        limit[y < h][y += 1] {
-            if[use_rows && rows_equal[cp, np, y, w]] {
+        mut cur_link: i64 = 0;
+        mut x: i64        = 0;
+        limit[x < end][x += 1] {
+            expr ch = np.cell_char[x, y];
+            if[screen::is_continuation[ch]] {
                 continue;
             };
-            mut run: i64 = 0;
-            expr before  = r.cells_updated;
-            mut x: i64   = 0;
-            limit[x < w][x += 1] {
-                expr ch  = np.cell_char[x, y];
-                expr fg  = np.cell_fg[x, y];
-                expr bg  = np.cell_bg[x, y];
-                expr at  = np.cell_attr[x, y];
-                expr idx = y * w + x;
-                if[sixel && !force && under_image[np, x, y]] {
-                    // a sixel covers it: writing the cell would erase the image
-                    cp.put_raw[idx, ch, fg, bg, at];
-                    continue;
-                };
-                if[!force && ch == cp.cell_char[x, y] && at == cp.cell_attr[x, y] && fg == cp.cell_fg[x, y] && bg == cp.cell_bg[x, y]] {
-                    if[run > 0] {
-                        emit[r, "\x1b[0m"];
-                        set run = 0;
+            expr fg = np.cell_fg[x, y];
+            expr bg = np.cell_bg[x, y];
+            expr at = np.cell_attr[x, y];
+            if[r.links] {
+                expr lk = screen::link_of[at];
+                if[lk != cur_link] {
+                    if[cur_link != 0] {
+                        emit[r, "\x1b]8;;\x1b\\"];
                     };
-                    continue;
-                };
-                if[screen::is_continuation[ch]] {
-                    // nothing to write: starting a run here would land inside the wide character
-                    cp.put_raw[idx, ch, fg, bg, at];
-                    set r.cells_updated += 1;
-                    continue;
-                };
-                set started = begin_frame[r, started];
-                if[r.links] {
-                    expr lk = screen::link_of[at];
-                    if[lk != cur_link] {
-                        if[cur_link != 0] {
-                            emit[r, "\x1b]8;;\x1b\\"];
-                        };
-                        set cur_link = lk;
-                        if[lk != 0] {
-                            emit[r, "\x1b]8;id="];
-                            emit_int[r, lk];
-                            emit_byte[r, 59];
-                            emit[r, screen::link_url[lk]];
-                            emit[r, "\x1b\\"];
-                        };
+                    set cur_link = lk;
+                    if[lk != 0] {
+                        emit[r, "\x1b]8;;"];
+                        emit[r, screen::link_url[lk]];
+                        emit[r, "\x1b\\"];
                     };
                 };
-                expr same = have && fg == cfg && bg == cbg && at == cat;
-                if[!same || run == 0] {
-                    if[run > 0] {
-                        emit[r, "\x1b[0m"];
-                    };
-                    set run  = 0;
-                    set have = true;
-                    set cfg  = fg;
-                    set cbg  = bg;
-                    set cat  = at;
-                    move_to[r, x + 1, y + 1];
-                    emit_color[r, fg, false];
-                    emit_color[r, bg, true];
-                    emit_attrs[r, at];
-                };
-                if[ch >= 32 && ch <= 126] {
-                    emit_byte[r, ch];
-                } elif[screen::is_grapheme[ch]] {
-                    emit[r, screen::grapheme_bytes[ch]];
-                } else {
-                    emit_cp[r, ch];
-                };
-                set run += 1;
-                cp.put_raw[idx, ch, fg, bg, at];
-                set r.cells_updated += 1;
             };
-            // a new run sets colors but only turns attributes on, so close an attributed run
-            if[run > 0 && (cat & 255) != 0] {
-                emit[r, "\x1b[0m"];
+            if[!have || fg != cfg || bg != cbg || at != cat] {
+                if[have && (cat & 255) != 0] {
+                    emit[r, "\x1b[0m"];
+                };
+                set have = true;
+                set cfg  = fg;
+                set cbg  = bg;
+                set cat  = at;
+                emit_color[r, fg, false];
+                emit_color[r, bg, true];
+                emit_attrs[r, at];
             };
-            if[r.cells_updated - before == w] {
-                set use_rows = false;
+            if[ch == 0] {
+                emit_byte[r, 32];
+            } elif[ch >= 32 && ch <= 126] {
+                emit_byte[r, ch];
+            } elif[screen::is_grapheme[ch]] {
+                emit[r, screen::grapheme_bytes[ch]];
+            } else {
+                emit_cp[r, ch];
             };
         };
         if[cur_link != 0] {
             emit[r, "\x1b]8;;\x1b\\"];
         };
-        if[r.images == IMAGES_KITTY] {
-            set started = encode_kitty[r, np, force, started];
-        } elif[sixel] {
-            set started = encode_sixel[r, np, force, started];
-        };
-        if[started] {
-            emit[r, "\x1b[0m"];
-        };
-        set started = encode_cursor[r, started];
-        // only close sync if it was opened: a no-op frame stays empty
-        if[started && r.sync] {
-            emit[r, "\x1b[?2026l"];
-        };
-        set r.force = false;
-        np.clear[r.bg];
-        return r.out_len;
+        emit[r, "\x1b[0m\n"];
     };
-}
-
-func encode_lines[r: noescape ptr[renderer], rows: i64] return[i64] {
-    @unsafe {
-        set r.out_len = 0;
-        expr np       = addr[r.nxt];
-        expr w        = r.width;
-        expr h        = min[rows, r.height];
-        mut y: i64    = 0;
-        limit[y < h][y += 1] {
-            // the last cell that shows something
-            mut end: i64 = w;
-            limit[end > 0] {
-                expr ch = np.cell_char[end - 1, y];
-                expr bg = np.cell_bg[end - 1, y];
-                expr blank = (ch == 32 || ch == 0) && (screen::alpha[bg] == 0 || screen::intent[bg] == screen::INTENT_DEFAULT) && (np.cell_attr[
-                    end - 1,
-                    y,
-                ] & 255) == 0;
-                if[!blank] {
-                    break;
-                };
-                set end -= 1;
-            };
-            mut have          = false;
-            mut cfg: i64      = 0;
-            mut cbg: i64      = 0;
-            mut cat: i64      = 0;
-            mut cur_link: i64 = 0;
-            mut x: i64        = 0;
-            limit[x < end][x += 1] {
-                expr ch = np.cell_char[x, y];
-                if[screen::is_continuation[ch]] {
-                    continue;
-                };
-                expr fg = np.cell_fg[x, y];
-                expr bg = np.cell_bg[x, y];
-                expr at = np.cell_attr[x, y];
-                if[r.links] {
-                    expr lk = screen::link_of[at];
-                    if[lk != cur_link] {
-                        if[cur_link != 0] {
-                            emit[r, "\x1b]8;;\x1b\\"];
-                        };
-                        set cur_link = lk;
-                        if[lk != 0] {
-                            emit[r, "\x1b]8;;"];
-                            emit[r, screen::link_url[lk]];
-                            emit[r, "\x1b\\"];
-                        };
-                    };
-                };
-                if[!have || fg != cfg || bg != cbg || at != cat] {
-                    if[have && (cat & 255) != 0] {
-                        emit[r, "\x1b[0m"];
-                    };
-                    set have = true;
-                    set cfg  = fg;
-                    set cbg  = bg;
-                    set cat  = at;
-                    emit_color[r, fg, false];
-                    emit_color[r, bg, true];
-                    emit_attrs[r, at];
-                };
-                if[ch == 0] {
-                    emit_byte[r, 32];
-                } elif[ch >= 32 && ch <= 126] {
-                    emit_byte[r, ch];
-                } elif[screen::is_grapheme[ch]] {
-                    emit[r, screen::grapheme_bytes[ch]];
-                } else {
-                    emit_cp[r, ch];
-                };
-            };
-            if[cur_link != 0] {
-                emit[r, "\x1b]8;;\x1b\\"];
-            };
-            emit[r, "\x1b[0m\n"];
-        };
-        np.clear[r.bg];
-        return r.out_len;
-    };
+    np.clear[r.bg];
+    return r.out_len;
 }
 
 private func rows_equal[
@@ -663,36 +590,34 @@ private func rows_equal[
 // restore the cursor when the frame wrote anything or the cursor changed;
 // whether the frame has started now
 private func encode_cursor[r: noescape ptr[renderer], started0: bool] return[bool] {
-    @unsafe {
-        mut started = started0;
-        if[r.cur_visible] {
-            expr known         = r.last_known;
-            expr style_changed = !known || r.last_style != r.cur_style || r.last_blink != r.cur_blink;
-            expr pos_changed   = !known || r.last_x != r.cur_x || r.last_y != r.cur_y;
-            expr vis_changed   = !known || !r.last_visible;
-            if[started || style_changed || pos_changed || vis_changed] {
-                set started = begin_frame[r, started];
-                if[style_changed] {
-                    emit_cursor_style[r, r.cur_style, r.cur_blink];
-                };
-                move_to[r, r.cur_x + 1, r.cur_y + 1];
-                emit[r, "\x1b[?25h"];
+    mut started = started0;
+    if[r.cur_visible] {
+        expr known         = r.last_known;
+        expr style_changed = !known || r.last_style != r.cur_style || r.last_blink != r.cur_blink;
+        expr pos_changed   = !known || r.last_x != r.cur_x || r.last_y != r.cur_y;
+        expr vis_changed   = !known || !r.last_visible;
+        if[started || style_changed || pos_changed || vis_changed] {
+            set started = begin_frame[r, started];
+            if[style_changed] {
+                emit_cursor_style[r, r.cur_style, r.cur_blink];
             };
-            set r.last_known   = true;
-            set r.last_visible = true;
-            set r.last_x       = r.cur_x;
-            set r.last_y       = r.cur_y;
-            set r.last_style   = r.cur_style;
-            set r.last_blink   = r.cur_blink;
-        } else {
-            if[!started && (!r.last_known || r.last_visible)] {
-                set started = begin_frame[r, started];
-            };
-            set r.last_known   = true;
-            set r.last_visible = false;
+            move_to[r, r.cur_x + 1, r.cur_y + 1];
+            emit[r, "\x1b[?25h"];
         };
-        return started;
+        set r.last_known   = true;
+        set r.last_visible = true;
+        set r.last_x       = r.cur_x;
+        set r.last_y       = r.cur_y;
+        set r.last_style   = r.cur_style;
+        set r.last_blink   = r.cur_blink;
+    } else {
+        if[!started && (!r.last_known || r.last_visible)] {
+            set started = begin_frame[r, started];
+        };
+        set r.last_known   = true;
+        set r.last_visible = false;
     };
+    return started;
 }
 
 private func emit_cursor_style[r: noescape ptr[renderer], style: i64, blink: bool] {
@@ -729,23 +654,19 @@ const SENT_MAX: i64     = 256;
 expr B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 private func shown_word[r: noescape ptr[renderer], k: i64, f: i64] return[i64] {
-    @unsafe {
-        return deref[bitcast[r.shown + (k * screen::P_WORDS + f) * 8, rawptr], i64];
-    };
+    return word[r.shown, (k * screen::P_WORDS + f)];
 }
 
 // this frame's placements, as on the terminal from now on
 private func remember[r: noescape ptr[renderer], np: noescape ptr[screen::buffer]] {
-    @unsafe {
-        mut k: i64 = 0;
-        limit[k < np.placements[]][k += 1] {
-            mut f: i64 = 0;
-            limit[f < screen::P_WORDS][f += 1] {
-                set deref[bitcast[r.shown + (k * screen::P_WORDS + f) * 8, rawptr], i64] = np.placement[k, f];
-            };
+    mut k: i64 = 0;
+    limit[k < np.placements[]][k += 1] {
+        mut f: i64 = 0;
+        limit[f < screen::P_WORDS][f += 1] {
+            put[r.shown, (k * screen::P_WORDS + f), np.placement[k, f]];
         };
-        set r.nshown = np.placements[];
     };
+    set r.nshown = np.placements[];
 }
 
 // whether this frame's placements are the ones on the terminal (ids and crops too)
@@ -797,80 +718,74 @@ private func under_image[np: noescape ptr[screen::buffer], x: i64, y: i64] retur
 // ---- the Kitty graphics protocol ----
 
 // base64 of n bytes at a
-private func emit_b64[r: noescape ptr[renderer], a: i64, n: i64] {
-    @unsafe {
-        mut i: i64 = 0;
-        limit[i < n][i += 3] {
-            expr b0     = deref[bitcast[a + i, rawptr], u8] as i64;
-            mut b1: i64 = 0;
-            mut b2: i64 = 0;
-            if[i + 1 < n] {
-                set b1 = deref[bitcast[a + i + 1, rawptr], u8] as i64;
-            };
-            if[i + 2 < n] {
-                set b2 = deref[bitcast[a + i + 2, rawptr], u8] as i64;
-            };
-            expr v = (b0 << 16) | (b1 << 8) | b2;
-            emit_byte[r, B64[(v >> 18) & 63] as i64];
-            emit_byte[r, B64[(v >> 12) & 63] as i64];
-            if[i + 1 < n] {
-                emit_byte[r, B64[(v >> 6) & 63] as i64];
-            } else {
-                emit_byte[r, 61];
-            };
-            if[i + 2 < n] {
-                emit_byte[r, B64[v & 63] as i64];
-            } else {
-                emit_byte[r, 61];
-            };
+private func emit_b64[r: noescape ptr[renderer], a: Block, n: i64] {
+    mut i: i64 = 0;
+    limit[i < n][i += 3] {
+        expr b0     = byte_at[a, i];
+        mut b1: i64 = 0;
+        mut b2: i64 = 0;
+        if[i + 1 < n] {
+            set b1 = byte_at[a, i + 1];
+        };
+        if[i + 2 < n] {
+            set b2 = byte_at[a, i + 2];
+        };
+        expr v = (b0 << 16) | (b1 << 8) | b2;
+        emit_byte[r, B64[(v >> 18) & 63] as i64];
+        emit_byte[r, B64[(v >> 12) & 63] as i64];
+        if[i + 1 < n] {
+            emit_byte[r, B64[(v >> 6) & 63] as i64];
+        } else {
+            emit_byte[r, 61];
+        };
+        if[i + 2 < n] {
+            emit_byte[r, B64[v & 63] as i64];
+        } else {
+            emit_byte[r, 61];
         };
     };
 }
 
 private func sent_at[r: noescape ptr[renderer], id: i64] return[i64] {
-    @unsafe {
-        mut k: i64 = 0;
-        limit[k < r.nsent][k += 1] {
-            if[deref[bitcast[r.sent + k * 8, rawptr], i64] == id] {
-                return k;
-            };
+    mut k: i64 = 0;
+    limit[k < r.nsent][k += 1] {
+        if[word[r.sent, k] == id] {
+            return k;
         };
-        return 0 - 1;
     };
+    return 0 - 1;
 }
 
 // the image's pixels to the terminal, as id (3072-byte chunks, 4096 in base64)
 private func transmit[r: noescape ptr[renderer], id: i64, img: noescape ptr[screen::image]] {
-    @unsafe {
-        expr total  = img.width * img.height * 4;
-        mut at: i64 = 0;
-        mut first   = true;
-        limit[first || at < total] {
-            expr chunk = min[3072, total - at];
-            emit[r, "\x1b_G"];
-            if[first] {
-                emit[r, "a=t,f=32,q=2,s="];
-                emit_int[r, img.width];
-                emit[r, ",v="];
-                emit_int[r, img.height];
-                emit[r, ",i="];
-                emit_int[r, id];
-                emit_byte[r, 44];
-            };
-            if[at + chunk < total] {
-                emit[r, "m=1;"];
-            } else {
-                emit[r, "m=0;"];
-            };
-            emit_b64[r, img.px + at, chunk];
-            emit[r, "\x1b\\"];
-            set at += chunk;
-            set first = false;
+    expr total  = img.width * img.height * 4;
+    mut at: i64 = 0;
+    mut first   = true;
+    limit[first || at < total] {
+        expr chunk = min[3072, total - at];
+        emit[r, "\x1b_G"];
+        if[first] {
+            emit[r, "a=t,f=32,q=2,s="];
+            emit_int[r, img.width];
+            emit[r, ",v="];
+            emit_int[r, img.height];
+            emit[r, ",i="];
+            emit_int[r, id];
+            emit_byte[r, 44];
         };
-        if[r.nsent < SENT_MAX] {
-            set deref[bitcast[r.sent + r.nsent * 8, rawptr], i64] = id;
-            set r.nsent += 1;
+        if[at + chunk < total] {
+            emit[r, "m=1;"];
+        } else {
+            emit[r, "m=0;"];
         };
+        emit_b64[r, img.px.from[at], chunk];
+        emit[r, "\x1b\\"];
+        set at += chunk;
+        set first = false;
+    };
+    if[r.nsent < SENT_MAX] {
+        put[r.sent, r.nsent, id];
+        set r.nsent += 1;
     };
 }
 
@@ -905,19 +820,13 @@ func encode_kitty[
         // images not shown any more: their data goes too (d=I)
         mut k = r.nsent - 1;
         limit[k >= 0][k -= 1] {
-            expr id = deref[bitcast[r.sent + k * 8, rawptr], i64];
+            expr id = word[r.sent, k];
             if[!placed[np, id]] {
                 emit[r, "\x1b_Ga=d,d=I,q=2,i="];
                 emit_int[r, id];
                 emit[r, "\x1b\\"];
                 set r.nsent -= 1;
-                set deref[
-                    bitcast[
-                        r.sent + k * 8,
-                        rawptr,
-                    ],
-                    i64,
-                ] = deref[bitcast[r.sent + r.nsent * 8, rawptr], i64];
+                put[r.sent, k, word[r.sent, r.nsent]];
             };
         };
         set k = 0;
@@ -990,9 +899,7 @@ private func emit_sixel[r: noescape ptr[renderer], np: noescape ptr[screen::buff
         expr ph  = np.placement[k, screen::PL_ROWS] * r.cell_h;
         // room for six rows of cube indexes
         if[r.scr_cap < pw * 6 * 8] {
-            if[r.scratch != 0] {
-                heap::free[bitcast[r.scratch, voidptr]];
-            };
+            release[r.scratch];
             set r.scr_cap = pw * 6 * 8;
             set r.scratch = alloc[r.scr_cap];
         };
@@ -1025,7 +932,7 @@ private func emit_sixel[r: noescape ptr[renderer], np: noescape ptr[screen::buff
                     if[y0 + dy < ph] {
                         set ci = cube_of[img.pixel[sx + x * sw / pw, sy + (y0 + dy) * sh / ph]];
                     };
-                    set deref[bitcast[band + (dy * pw + x) * 8, rawptr], i64] = ci;
+                    put[band, dy * pw + x, ci];
                     if[ci >= 0] {
                         set used[ci / 64] = used[ci / 64] | (1 << (ci % 64));
                     };
@@ -1046,7 +953,7 @@ private func emit_sixel[r: noescape ptr[renderer], np: noescape ptr[screen::buff
                     mut bits: i64 = 0;
                     set dy        = 0;
                     limit[dy < 6][dy += 1] {
-                        if[deref[bitcast[band + (dy * pw + x) * 8, rawptr], i64] == c] {
+                        if[word[band, dy * pw + x] == c] {
                             set bits = bits | (1 << dy);
                         };
                     };

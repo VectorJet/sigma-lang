@@ -2,25 +2,27 @@
 // restriction ones too). Each `expect:` line is a code and the line it is
 // reported at.
 // nit-args: --nit-level all=warn --nit-level magic-number=allow
-// expect: N013 26
-// expect: N002 28
-// expect: N001 29
-// expect: N003 32
-// expect: N004 35
-// expect: N005 37
-// expect: N006 39
-// expect: N009 41
-// expect: N007 41
-// expect: N008 46
-// expect: N014 48
-// expect: N011 53
-// expect: N013 53
-// expect: N010 55
-// expect: N012 60
-// expect: N015 65
-// expect: N015 70
-// expect: N016 70
-// expect: N013 70
+// expect: N013 28
+// expect: N002 30
+// expect: N001 31
+// expect: N003 34
+// expect: N004 37
+// expect: N005 39
+// expect: N006 41
+// expect: N009 43
+// expect: N007 43
+// expect: N008 48
+// expect: N014 50
+// expect: N011 55
+// expect: N013 55
+// expect: N010 57
+// expect: N012 62
+// expect: N015 67
+// expect: N015 72
+// expect: N016 72
+// expect: N013 72
+// expect: N035 134
+// expect: N035 141
 use[std::io];
 
 func cmp[a: i64, b: u64] return[bool] {
@@ -83,21 +85,21 @@ private func guarded[ready: bool] {
         return;
     };
 }
-// expect: N034 80
+// expect: N034 82
 
 private func needless[a: i64] return[i64] {
     @unsafe {
         return a;
     };
 }
-// expect: N035 89
+// expect: N035 91
 
 private func read_len[p: i64] return[i64] {
     @unsafe {
         return deref[bitcast[p +% 8, rawptr], i64];
     };
 }
-// expect: N036 97
+// expect: N036 99
 
 private func nested[a: i64] {
     if[a > 0] {
@@ -125,4 +127,19 @@ private func nested[a: i64] {
         };
     };
 }
-// expect: N037 117
+// expect: N037 119
+
+// unsafe: p is readable (the function is already unsafe)
+private @unsafe func covered[p: i64] return[i64] {
+    @unsafe {
+        return deref[bitcast[p, rawptr], i64];
+    };
+}
+
+// the effect[...] clause already allows the print and the call
+effect[io] func said[x: i64] {
+    @unsafe {
+        io::print[x, "\n"];
+        spin[];
+    };
+}

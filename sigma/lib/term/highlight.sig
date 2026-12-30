@@ -18,7 +18,7 @@
 mode[functional];
 use[max, min from std::core::order];
 use[term::screen];
-use[alloc, grow, next_cap, put, word from term::heapbuf];
+use[Block, alloc, grow, next_cap, put, word from term::heapbuf];
 
 // groups
 const G_NONE: i64      = 0;
@@ -53,7 +53,7 @@ const G_COUNT: i64     = 23;
  * Gaps are unstyled text. A cursor makes in-order lookups O(1).
  */
 store Spans {
-    mut data:  i64; // (start, end, group) triples
+    mut data:  Block; // (start, end, group) triples
     mut count: i64;
     mut cap:   i64;
     mut hint:  i64;
@@ -121,9 +121,9 @@ func spans_new[cap: i64] return[Spans] {
 // ---- theme ---------------------------------------------------------------------------------------------
 
 store Theme {
-    mut fgs:   i64;
-    mut attrs: i64;
-    mut bgs:   i64;
+    mut fgs:   Block;
+    mut attrs: Block;
+    mut bgs:   Block;
 
     op fg_of[self: Theme, g: i64] return[i64] {
         if[g < 0 || g >= G_COUNT] { return word[self.fgs, 0]; };

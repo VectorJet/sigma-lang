@@ -23,7 +23,7 @@ use[term::text];
 use[term::highlight];
 use[term::gutter];
 use[term::code];
-use[alloc, grow, next_cap, put, put_byte, release, word from term::heapbuf];
+use[Block, alloc, grow, next_cap, put, put_byte, release, text_at, word from term::heapbuf];
 
 const VIEW_UNIFIED: i64 = 0;
 const VIEW_SPLIT: i64   = 1;
@@ -84,10 +84,10 @@ func colors_default[] return[Colors] {
 }
 
 store DiffView {
-    mut src:        i64;
+    mut src:        Block;
     mut src_len:    i64;
     mut src_cap:    i64;
-    mut rowv:       i64;
+    mut rowv:       Block;
     mut n_rows:     i64;
     mut n_added:    i64;
     mut n_removed:  i64;
@@ -104,8 +104,8 @@ store DiffView {
     mut built:      bool;
     mut top:        i64;
     mut row_cap:    i64;
-    mut words:      bool; // mark changed words in paired lines
-    mut tok:        i64;  // scratch: token (start, end, changed) triples for both lines, then the LCS table
+    mut words:      bool;  // mark changed words in paired lines
+    mut tok:        Block; // scratch: token (start, end, changed) triples for both lines, then the LCS table
     mut tok_cap:    i64;
 
     // Parse a unified diff (git diff / diff -u output); the text is copied.
@@ -140,15 +140,7 @@ store DiffView {
     op row_old[self: noescape ptr[DiffView], r: i64] return[i64] { return word[self.rowv, r * W_WORDS + W_OLD]; }
     op row_new[self: noescape ptr[DiffView], r: i64] return[i64] { return word[self.rowv, r * W_WORDS + W_NEW]; }
     op row_text[self: noescape ptr[DiffView], r: i64] return[str] {
-        @unsafe {
-            return view[
-                bitcast[
-                    self.src + word[self.rowv, r * W_WORDS + W_OFF],
-                    ptr[u8],
-                ],
-                word[self.rowv, r * W_WORDS + W_LEN],
-            ] as str;
-        }
+        return text_at[self.src.from[word[self.rowv, r * W_WORDS + W_OFF]], word[self.rowv, r * W_WORDS + W_LEN]];
     }
     op added[self: noescape ptr[DiffView]] return[i64] { return self.n_added; }
     op removed[self: noescape ptr[DiffView]] return[i64] { return self.n_removed; }
@@ -262,56 +254,54 @@ private func add_row[d: noescape ptr[DiffView], kind: i64, old: i64, new_no: i64
 }
 
 private func parse[d: noescape ptr[DiffView]] {
-    @unsafe {
-        expr s          = view[bitcast[d.src, ptr[u8]], d.src_len] as str;
-        set d.n_rows    = 0; set d.n_added = 0; set d.n_removed = 0; set d.n_hunks = 0; set d.n_files = 0;
-        mut old_no: i64 = 0;
-        mut new_no: i64 = 0;
-        mut in_hunk     = false;
-        mut p: i64      = 0;
-        limit[p < d.src_len] {
-            mut e     = text::line_end[s, p];
-            expr next = e + 1;
-            if[e > p && s[e - 1] == 13] { set e -= 1; };
-            expr len = e - p;
-            if[starts[s, p, "@@"]] {
-                // @@ -a[,b] +c[,d] @@
-                mut q = p + 2;
-                limit[q < e && s[q] != 45] { set q += 1; };
-                mut end_at: i64 = 0;
-                set old_no      = number_at[s, q + 1, addr[end_at]];
-                set q           = end_at;
-                limit[q < e && s[q] != 43] { set q += 1; };
-                set new_no  = number_at[s, q + 1, addr[end_at]];
-                set in_hunk = true;
-                set d.n_hunks += 1;
-                add_row[d, R_HUNK, 0, 0, p, len];
-            } elif[starts[s, p, "diff "] || (!in_hunk && (starts[s, p, "--- "] || starts[s, p, "+++ "] || starts[s, p, "index "]))] {
-                if[starts[s, p, "diff "] || (starts[s, p, "--- "] && (d.n_rows == 0 || word[d.rowv, (d.n_rows - 1) * W_WORDS + W_KIND] != R_FILE))] {
-                    set d.n_files += 1;
-                };
-                set in_hunk = false;
-                add_row[d, R_FILE, 0, 0, p, len];
-            } elif[in_hunk && len > 0 && s[p] == 43] {
-                add_row[d, R_ADDED, 0, new_no, p + 1, len - 1];
-                set new_no += 1; set d.n_added += 1;
-            } elif[in_hunk && len > 0 && s[p] == 45] {
-                add_row[d, R_REMOVED, old_no, 0, p + 1, len - 1];
-                set old_no += 1; set d.n_removed += 1;
-            } elif[in_hunk && len > 0 && s[p] == 92] {
-                add_row[d, R_NOTE, 0, 0, p, len];
-            } elif[in_hunk && (len == 0 || s[p] == 32)] {
-                expr skip = min[len, 1];
-                add_row[d, R_CONTEXT, old_no, new_no, p + skip, len - skip];
-                set old_no += 1; set new_no += 1;
-            } else {
-                // text outside the diff proper (commit message, stat lines)
-                set in_hunk = false;
-                add_row[d, R_FILE, 0, 0, p, len];
+    expr s          = text_at[d.src, d.src_len];
+    set d.n_rows    = 0; set d.n_added = 0; set d.n_removed = 0; set d.n_hunks = 0; set d.n_files = 0;
+    mut old_no: i64 = 0;
+    mut new_no: i64 = 0;
+    mut in_hunk     = false;
+    mut p: i64      = 0;
+    limit[p < d.src_len] {
+        mut e     = text::line_end[s, p];
+        expr next = e + 1;
+        if[e > p && s[e - 1] == 13] { set e -= 1; };
+        expr len = e - p;
+        if[starts[s, p, "@@"]] {
+            // @@ -a[,b] +c[,d] @@
+            mut q = p + 2;
+            limit[q < e && s[q] != 45] { set q += 1; };
+            mut end_at: i64 = 0;
+            set old_no      = number_at[s, q + 1, addr[end_at]];
+            set q           = end_at;
+            limit[q < e && s[q] != 43] { set q += 1; };
+            set new_no  = number_at[s, q + 1, addr[end_at]];
+            set in_hunk = true;
+            set d.n_hunks += 1;
+            add_row[d, R_HUNK, 0, 0, p, len];
+        } elif[starts[s, p, "diff "] || (!in_hunk && (starts[s, p, "--- "] || starts[s, p, "+++ "] || starts[s, p, "index "]))] {
+            if[starts[s, p, "diff "] || (starts[s, p, "--- "] && (d.n_rows == 0 || word[d.rowv, (d.n_rows - 1) * W_WORDS + W_KIND] != R_FILE))] {
+                set d.n_files += 1;
             };
-            set p = next;
+            set in_hunk = false;
+            add_row[d, R_FILE, 0, 0, p, len];
+        } elif[in_hunk && len > 0 && s[p] == 43] {
+            add_row[d, R_ADDED, 0, new_no, p + 1, len - 1];
+            set new_no += 1; set d.n_added += 1;
+        } elif[in_hunk && len > 0 && s[p] == 45] {
+            add_row[d, R_REMOVED, old_no, 0, p + 1, len - 1];
+            set old_no += 1; set d.n_removed += 1;
+        } elif[in_hunk && len > 0 && s[p] == 92] {
+            add_row[d, R_NOTE, 0, 0, p, len];
+        } elif[in_hunk && (len == 0 || s[p] == 32)] {
+            expr skip = min[len, 1];
+            add_row[d, R_CONTEXT, old_no, new_no, p + skip, len - skip];
+            set old_no += 1; set new_no += 1;
+        } else {
+            // text outside the diff proper (commit message, stat lines)
+            set in_hunk = false;
+            add_row[d, R_FILE, 0, 0, p, len];
         };
-    }
+        set p = next;
+    };
 }
 
 private func setup_view[d: noescape ptr[DiffView], v: noescape ptr[code::CodeView]] {
@@ -496,7 +486,7 @@ private func diff_words[
     set deref[na_out] = na;
     set deref[nb_out] = nb;
     if[na > TOKEN_MAX || nb > TOKEN_MAX || na == 0 || nb == 0] { return false; };
-    expr tbl   = d.tok + (na + nb) * 24;
+    expr tbl   = d.tok.from[(na + nb) * 24];
     expr w     = nb + 1;
     mut i: i64 = na;
     limit[i >= 0][i -= 1] {

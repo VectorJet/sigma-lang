@@ -150,105 +150,103 @@ internal @unsafe func write_value_at[
     address: i64,
     options: spec::FormatSpec,
 ] return[i64!error::FormatError] {
-    @unsafe {
-        expr id                                = type_id;
-        expr p                                 = bitcast[address, rawptr];
-        expr si8: i8                           = 0;
-        expr si16: i16                         = 0;
-        expr si32: i32                         = 0;
-        expr si64: i64                         = 0;
-        expr si128: i128                       = 0;
-        expr ui8: u8                           = 0;
-        expr ui16: u16                         = 0;
-        expr ui32: u32                         = 0;
-        expr ui64: u64                         = 0;
-        expr ui128: u128                       = 0;
-        expr fl: f64                           = 0.0;
-        expr fl32: f32                         = 0.0;
-        expr bl: bool                          = false;
-        expr ch: char                          = 'a';
-        expr str_value: str                    = "";
-        expr cstr_value: cstr                  = "";
-        expr custom_value: custom::CustomValue = custom::custom_probe[];
-        expr pointer_value: pointer::Pointer   = pointer::Pointer[address = 0];
+    expr id                                = type_id;
+    expr p                                 = bitcast[address, rawptr];
+    expr si8: i8                           = 0;
+    expr si16: i16                         = 0;
+    expr si32: i32                         = 0;
+    expr si64: i64                         = 0;
+    expr si128: i128                       = 0;
+    expr ui8: u8                           = 0;
+    expr ui16: u16                         = 0;
+    expr ui32: u32                         = 0;
+    expr ui64: u64                         = 0;
+    expr ui128: u128                       = 0;
+    expr fl: f64                           = 0.0;
+    expr fl32: f32                         = 0.0;
+    expr bl: bool                          = false;
+    expr ch: char                          = 'a';
+    expr str_value: str                    = "";
+    expr cstr_value: cstr                  = "";
+    expr custom_value: custom::CustomValue = custom::custom_probe[];
+    expr pointer_value: pointer::Pointer   = pointer::Pointer[address = 0];
 
-        // the common two first
-        if[id == any_id[str_value]] {
-            return text::write_text[w, options, deref[p, str]];
+    // the common two first
+    if[id == any_id[str_value]] {
+        return text::write_text[w, options, deref[p, str]];
+    };
+    if[id == any_id[si64]] {
+        return integer::write_signed[w, deref[p, i64], options];
+    };
+    if[id == any_id[si8]] {
+        return integer::write_signed[w, deref[p, i8] as i64, options];
+    };
+    if[id == any_id[si16]] {
+        return integer::write_signed[w, deref[p, i16] as i64, options];
+    };
+    if[id == any_id[si32]] {
+        return integer::write_signed[w, deref[p, i32] as i64, options];
+    };
+    if[id == any_id[si128]] {
+        return integer::write_signed128[w, deref[p, i128], options];
+    };
+    if[id == any_id[ui8]] {
+        return integer::write_unsigned[w, deref[p, u8] as u64, options];
+    };
+    if[id == any_id[ui16]] {
+        return integer::write_unsigned[w, deref[p, u16] as u64, options];
+    };
+    if[id == any_id[ui32]] {
+        return integer::write_unsigned[w, deref[p, u32] as u64, options];
+    };
+    if[id == any_id[ui64]] {
+        return integer::write_unsigned[w, deref[p, u64], options];
+    };
+    if[id == any_id[ui128]] {
+        return integer::write_unsigned128[w, deref[p, u128], options];
+    };
+    if[id == any_id[fl]] {
+        return write_float[w, deref[p, f64], options];
+    };
+    if[id == any_id[fl32]] {
+        return write_float[w, deref[p, f32] as f64, options];
+    };
+    if[id == any_id[bl]] {
+        if[options.verb[] != 0 && options.verb[] != 118 && options.verb[] != 63 && options.verb[] != 116] {
+            return Err[error::FormatError.InvalidSpecifier];
         };
-        if[id == any_id[si64]] {
-            return integer::write_signed[w, deref[p, i64], options];
-        };
-        if[id == any_id[si8]] {
-            return integer::write_signed[w, deref[p, i8] as i64, options];
-        };
-        if[id == any_id[si16]] {
-            return integer::write_signed[w, deref[p, i16] as i64, options];
-        };
-        if[id == any_id[si32]] {
-            return integer::write_signed[w, deref[p, i32] as i64, options];
-        };
-        if[id == any_id[si128]] {
-            return integer::write_signed128[w, deref[p, i128], options];
-        };
-        if[id == any_id[ui8]] {
-            return integer::write_unsigned[w, deref[p, u8] as u64, options];
-        };
-        if[id == any_id[ui16]] {
-            return integer::write_unsigned[w, deref[p, u16] as u64, options];
-        };
-        if[id == any_id[ui32]] {
+        return text::write_bool[w, options, deref[p, bool]];
+    };
+    if[id == any_id[ch]] {
+        if[options.verb[] == 100 || options.verb[] == 120 || options.verb[] == 88 ||
+            options.verb[] == 111 || options.verb[] == 98 || options.verb[] == 85] {
             return integer::write_unsigned[w, deref[p, u32] as u64, options];
         };
-        if[id == any_id[ui64]] {
-            return integer::write_unsigned[w, deref[p, u64], options];
-        };
-        if[id == any_id[ui128]] {
-            return integer::write_unsigned128[w, deref[p, u128], options];
-        };
-        if[id == any_id[fl]] {
-            return write_float[w, deref[p, f64], options];
-        };
-        if[id == any_id[fl32]] {
-            return write_float[w, deref[p, f32] as f64, options];
-        };
-        if[id == any_id[bl]] {
-            if[options.verb[] != 0 && options.verb[] != 118 && options.verb[] != 63 && options.verb[] != 116] {
-                return Err[error::FormatError.InvalidSpecifier];
-            };
-            return text::write_bool[w, options, deref[p, bool]];
-        };
-        if[id == any_id[ch]] {
-            if[options.verb[] == 100 || options.verb[] == 120 || options.verb[] == 88 ||
-                options.verb[] == 111 || options.verb[] == 98 || options.verb[] == 85] {
-                return integer::write_unsigned[w, deref[p, u32] as u64, options];
-            };
-            return text::write_char[w, options, deref[p, u32] as u32];
-        };
-        if[id == any_id[cstr_value]] {
-            if[options.verb[] == 112] {
-                mut pointer_options = options;
-                pointer_options.set_verb[120];
-                pointer_options.set_alternate[!options.alternate[]];
-                return integer::write_unsigned[w, bitcast[deref[p, rawptr], i64] as[truncate, u64], pointer_options];
-            };
-            return write_cstr[w, deref[p, rawptr], options];
-        };
-        if[id == any_id[custom_value]] {
-            return deref[p, custom::CustomValue].write[w, options];
-        };
-        if[id == any_id[pointer_value]] {
+        return text::write_char[w, options, deref[p, u32] as u32];
+    };
+    if[id == any_id[cstr_value]] {
+        if[options.verb[] == 112] {
             mut pointer_options = options;
             pointer_options.set_verb[120];
             pointer_options.set_alternate[!options.alternate[]];
-            return integer::write_unsigned[
-                w,
-                deref[p, pointer::Pointer].raw_address[] as[truncate, u64],
-                pointer_options,
-            ];
+            return integer::write_unsigned[w, bitcast[deref[p, rawptr], i64] as[truncate, u64], pointer_options];
         };
-        return Err[error::FormatError.UnsupportedType];
+        return write_cstr[w, deref[p, rawptr], options];
     };
+    if[id == any_id[custom_value]] {
+        return deref[p, custom::CustomValue].write[w, options];
+    };
+    if[id == any_id[pointer_value]] {
+        mut pointer_options = options;
+        pointer_options.set_verb[120];
+        pointer_options.set_alternate[!options.alternate[]];
+        return integer::write_unsigned[
+            w,
+            deref[p, pointer::Pointer].raw_address[] as[truncate, u64],
+            pointer_options,
+        ];
+    };
+    return Err[error::FormatError.UnsupportedType];
 }
 
 // A value as a bare `{}` writes it. The common types go straight to their

@@ -28,7 +28,7 @@
 mode[functional];
 use[max from std::core::order];
 use[std::core::math];
-use[alloc, fput, fword, grow, next_cap, put, release, word from term::heapbuf];
+use[Block, alloc, fput, fword, grow, next_cap, put, release, word from term::heapbuf];
 
 // easing curves (opentui's set)
 const LINEAR: i64       = 0;
@@ -189,13 +189,13 @@ func cell_of[v: f64] return[i64] {
 }
 
 store Engine {
-    mut items:    i64;
+    mut items:    Block;
     mut n_items:  i64;
-    mut tls:      i64;
+    mut tls:      Block;
     mut n_tls:    i64;
-    mut chans:    i64;
+    mut chans:    Block;
     mut n_chans:  i64;
-    mut evs:      i64;
+    mut evs:      Block;
     mut ev_head:  i64;
     mut ev_count: i64;
     mut dropped:  i64;
@@ -241,7 +241,7 @@ store Engine {
         };
         expr t = self.n_tls;
         set self.n_tls += 1;
-        expr at = self.tls + t * T_WORDS * 8;
+        expr at = self.tls.from[t * T_WORDS * 8];
         fput[at, T_TIME, 0.0];
         fput[at, T_DUR, duration];
         put[at, T_LOOP, looping as i64];
@@ -260,7 +260,7 @@ store Engine {
     op tween[self: noescape ptr[Engine], tl: i64, ch: i64, to: f64, start: f64, dur: f64, curve: i64] return[i64] {
         expr i = new_item[self, tl, K_TWEEN, start];
         if[i < 0] { return i; };
-        expr at = self.items + i * I_WORDS * 8;
+        expr at = self.items.from[i * I_WORDS * 8];
         put[at, I_CH, ch];
         fput[at, I_TO, to];
         fput[at, I_DUR, max_f[dur, 0.0]];
@@ -271,25 +271,25 @@ store Engine {
     // A tween that starts now on `tl` and is dropped when it finishes.
     op once[self: noescape ptr[Engine], tl: i64, ch: i64, to: f64, dur: f64, curve: i64] return[i64] {
         expr i = self.tween[tl, ch, to, self.time[tl], dur, curve];
-        if[i >= 0] { put[self.items + i * I_WORDS * 8, I_ONCE, 1]; };
+        if[i >= 0] { put[self.items.from[i * I_WORDS * 8], I_ONCE, 1]; };
         return i;
     }
 
     // An EV_CALL event with `tag` when `tl` reaches `start`.
     op call[self: noescape ptr[Engine], tl: i64, tag: i64, start: f64] return[i64] {
         expr i = new_item[self, tl, K_CALL, start];
-        if[i >= 0] { put[self.items + i * I_WORDS * 8, I_TAG, tag]; };
+        if[i >= 0] { put[self.items.from[i * I_WORDS * 8], I_TAG, tag]; };
         return i;
     }
 
     // Drive `child` from `tl`, starting it at `start` ms. A timeline syncs to one parent.
     op sync[self: noescape ptr[Engine], tl: i64, child: i64, start: f64] return[i64] {
         if[!valid_tl[self, child] || child == tl] { return 0 - 1; };
-        expr ct = self.tls + child * T_WORDS * 8;
+        expr ct = self.tls.from[child * T_WORDS * 8];
         if[word[ct, T_SYNCED] >= 0] { return 0 - 1; };
         expr i = new_item[self, tl, K_SYNC, start];
         if[i < 0] { return i; };
-        put[self.items + i * I_WORDS * 8, I_CH, child];
+        put[self.items.from[i * I_WORDS * 8], I_CH, child];
         put[ct, T_SYNCED, tl];
         put[ct, T_PLAYING, 0];
         return i;
@@ -298,7 +298,7 @@ store Engine {
     // Play `n` loops (0: forever) with `delay` ms between them.
     op loop[self: noescape ptr[Engine], item: i64, n: i64, delay: f64] {
         if[valid_item[self, item]] {
-            expr at = self.items + item * I_WORDS * 8;
+            expr at = self.items.from[item * I_WORDS * 8];
             put[at, I_LOOPS, max[n, 0]];
             fput[at, I_DELAY, max_f[delay, 0.0]];
         };
@@ -306,26 +306,26 @@ store Engine {
 
     // Every other loop runs backwards.
     op alternate[self: noescape ptr[Engine], item: i64] {
-        if[valid_item[self, item]] { put[self.items + item * I_WORDS * 8, I_ALT, 1]; };
+        if[valid_item[self, item]] { put[self.items.from[item * I_WORDS * 8], I_ALT, 1]; };
     }
 
     // The tag reported with this item's events.
     op tag[self: noescape ptr[Engine], item: i64, tag: i64] {
-        if[valid_item[self, item]] { put[self.items + item * I_WORDS * 8, I_TAG, tag]; };
+        if[valid_item[self, item]] { put[self.items.from[item * I_WORDS * 8], I_TAG, tag]; };
     }
 
     // Remove an item (its channel keeps its current value).
     op remove[self: noescape ptr[Engine], item: i64] {
-        if[valid_item[self, item]] { put[self.items + item * I_WORDS * 8, I_ALIVE, 0]; };
+        if[valid_item[self, item]] { put[self.items.from[item * I_WORDS * 8], I_ALIVE, 0]; };
     }
 
     op play[self: noescape ptr[Engine], tl: i64] {
         if[!valid_tl[self, tl]] { return; };
-        expr at = self.tls + tl * T_WORDS * 8;
+        expr at = self.tls.from[tl * T_WORDS * 8];
         if[word[at, T_COMPLETE] != 0] { self.restart[tl]; return; };
         mut i: i64 = 0;
         limit[i < self.n_items][i += 1] {
-            expr it = self.items + i * I_WORDS * 8;
+            expr it = self.items.from[i * I_WORDS * 8];
             if[word[it, I_ALIVE] != 0 && word[it, I_TL] == tl && word[it, I_KIND] == K_SYNC && word[it, I_STARTED] != 0] {
                 self.play[word[it, I_CH]];
             };
@@ -337,19 +337,19 @@ store Engine {
         if[!valid_tl[self, tl]] { return; };
         mut i: i64 = 0;
         limit[i < self.n_items][i += 1] {
-            expr it = self.items + i * I_WORDS * 8;
+            expr it = self.items.from[i * I_WORDS * 8];
             if[word[it, I_ALIVE] != 0 && word[it, I_TL] == tl && word[it, I_KIND] == K_SYNC] {
                 self.pause[word[it, I_CH]];
             };
         };
-        put[self.tls + tl * T_WORDS * 8, T_PLAYING, 0];
+        put[self.tls.from[tl * T_WORDS * 8], T_PLAYING, 0];
         push_event[self, EV_PAUSE, tl, 0 - 1, 0];
     }
 
     // Back to time 0 and playing; items start over (channels keep their values).
     op restart[self: noescape ptr[Engine], tl: i64] {
         if[!valid_tl[self, tl]] { return; };
-        expr at = self.tls + tl * T_WORDS * 8;
+        expr at = self.tls.from[tl * T_WORDS * 8];
         put[at, T_COMPLETE, 0];
         fput[at, T_TIME, 0.0];
         put[at, T_PLAYING, 1];
@@ -358,24 +358,24 @@ store Engine {
 
     op time[self: noescape ptr[Engine], tl: i64] return[f64] {
         if[!valid_tl[self, tl]] { return 0.0; };
-        return fword[self.tls + tl * T_WORDS * 8, T_TIME];
+        return fword[self.tls.from[tl * T_WORDS * 8], T_TIME];
     }
 
     op playing[self: noescape ptr[Engine], tl: i64] return[bool] {
         if[!valid_tl[self, tl]] { return false; };
-        return word[self.tls + tl * T_WORDS * 8, T_PLAYING] != 0;
+        return word[self.tls.from[tl * T_WORDS * 8], T_PLAYING] != 0;
     }
 
     op complete[self: noescape ptr[Engine], tl: i64] return[bool] {
         if[!valid_tl[self, tl]] { return false; };
-        return word[self.tls + tl * T_WORDS * 8, T_COMPLETE] != 0;
+        return word[self.tls.from[tl * T_WORDS * 8], T_COMPLETE] != 0;
     }
 
     // True while any top-level timeline plays: the app should keep drawing frames.
     op busy[self: noescape ptr[Engine]] return[bool] {
         mut t: i64 = 0;
         limit[t < self.n_tls][t += 1] {
-            expr at = self.tls + t * T_WORDS * 8;
+            expr at = self.tls.from[t * T_WORDS * 8];
             if[word[at, T_ALIVE] != 0 && word[at, T_SYNCED] < 0 && word[at, T_PLAYING] != 0] { return true; };
         };
         return false;
@@ -385,7 +385,7 @@ store Engine {
     op update[self: noescape ptr[Engine], dt: f64] {
         mut t: i64 = 0;
         limit[t < self.n_tls][t += 1] {
-            expr at = self.tls + t * T_WORDS * 8;
+            expr at = self.tls.from[t * T_WORDS * 8];
             if[word[at, T_ALIVE] != 0 && word[at, T_SYNCED] < 0] { update_tl[self, t, dt]; };
         };
     }
@@ -450,7 +450,7 @@ private func new_item[e: noescape ptr[Engine], tl: i64, kind: i64, start: f64] r
     // reuse a dropped slot first
     mut i: i64 = 0;
     limit[i < e.n_items][i += 1] {
-        if[word[e.items + i * I_WORDS * 8, I_ALIVE] == 0] { break; };
+        if[word[e.items.from[i * I_WORDS * 8], I_ALIVE] == 0] { break; };
     };
     if[i == e.n_items] {
         if[e.n_items >= e.item_cap] {
@@ -460,7 +460,7 @@ private func new_item[e: noescape ptr[Engine], tl: i64, kind: i64, start: f64] r
         };
         set e.n_items += 1;
     };
-    expr at    = e.items + i * I_WORDS * 8;
+    expr at    = e.items.from[i * I_WORDS * 8];
     mut k: i64 = 0;
     limit[k < I_WORDS][k += 1] { put[at, k, 0]; };
     put[at, I_KIND, kind];
@@ -503,7 +503,7 @@ private func push_event[e: noescape ptr[Engine], kind: i64, tl: i64, item: i64, 
 private func reset_items[e: noescape ptr[Engine], tl: i64] {
     mut i: i64 = 0;
     limit[i < e.n_items][i += 1] {
-        expr at = e.items + i * I_WORDS * 8;
+        expr at = e.items.from[i * I_WORDS * 8];
         if[word[at, I_ALIVE] == 0 || word[at, I_TL] != tl] { continue; };
         put[at, I_STARTED, 0];
         put[at, I_DONE, 0];
@@ -511,25 +511,25 @@ private func reset_items[e: noescape ptr[Engine], tl: i64] {
         if[word[at, I_KIND] == K_SYNC] {
             expr child = word[at, I_CH];
             e.restart[child];
-            put[e.tls + child * T_WORDS * 8, T_PLAYING, 0];
+            put[e.tls.from[child * T_WORDS * 8], T_PLAYING, 0];
         };
     };
 }
 
-private func apply_at[e: noescape ptr[Engine], at: i64, progress: f64, reversed: bool] {
+private func apply_at[e: noescape ptr[Engine], at: Block, progress: f64, reversed: bool] {
     mut p = ease[word[at, I_EASE], clamp01[progress]];
     if[reversed] { set p = 1.0 - p; };
     e.set_value[word[at, I_CH], lerp[fword[at, I_FROM], fword[at, I_TO], p]];
 }
 
-private func finish_tween[e: noescape ptr[Engine], at: i64, i: i64, reversed: bool] {
+private func finish_tween[e: noescape ptr[Engine], at: Block, i: i64, reversed: bool] {
     apply_at[e, at, 1.0, reversed];
     put[at, I_DONE, 1];
     push_event[e, EV_COMPLETE, word[at, I_TL], i, word[at, I_TAG]];
 }
 
 private func eval_tween[e: noescape ptr[Engine], i: i64, now: f64] {
-    expr at    = e.items + i * I_WORDS * 8;
+    expr at    = e.items.from[i * I_WORDS * 8];
     expr start = fword[at, I_START];
     if[now < start || word[at, I_DONE] != 0] { return; };
     if[word[at, I_STARTED] == 0] {
@@ -561,12 +561,12 @@ private func eval_tween[e: noescape ptr[Engine], i: i64, now: f64] {
 }
 
 private func update_tl[e: noescape ptr[Engine], tl: i64, dt: f64] {
-    expr at = e.tls + tl * T_WORDS * 8;
+    expr at = e.tls.from[tl * T_WORDS * 8];
     // synced children advance with the parent's clock, even while it is paused
     expr ahead = fword[at, T_TIME] + dt;
     mut i: i64 = 0;
     limit[i < e.n_items][i += 1] {
-        expr it = e.items + i * I_WORDS * 8;
+        expr it = e.items.from[i * I_WORDS * 8];
         if[word[it, I_ALIVE] == 0 || word[it, I_TL] != tl || word[it, I_KIND] != K_SYNC] { continue; };
         expr start = fword[it, I_START];
         if[ahead < start] { continue; };
@@ -584,7 +584,7 @@ private func update_tl[e: noescape ptr[Engine], tl: i64, dt: f64] {
     fput[at, T_TIME, now];
     set i = 0;
     limit[i < e.n_items][i += 1] {
-        expr it = e.items + i * I_WORDS * 8;
+        expr it = e.items.from[i * I_WORDS * 8];
         if[word[it, I_ALIVE] == 0 || word[it, I_TL] != tl] { continue; };
         expr kind = word[it, I_KIND];
         if[kind == K_TWEEN] {

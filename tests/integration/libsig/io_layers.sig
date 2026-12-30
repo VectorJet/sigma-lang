@@ -186,6 +186,24 @@ func val[r: i64!errors::CoreError] return[i64] {
     terminal::hide_cursor[w];
     terminal::cursor_up[w, 2];
     check[strings::equal[skp.text[], "\x1b[2J\x1b[H\x1b[3;14H\x1b[31m\x1b[1m\x1b[0m\x1b[?25l\x1b[2A"], "ansi"];
+    skp.clear[];
+    terminal::sync_begin[w];
+    terminal::sync_end[w];
+    check[strings::equal[skp.text[], "\x1b[?2026h\x1b[?2026l"], "synchronized output markers"];
+    // the scoped guard refuses a non-terminal and leave is idempotent
+    mut g = terminal::guard_new[];
+    expr gp = addr[g];
+    match gp.enter[0, 1, true] { Ok[n] => { check[false, "guard entered on a pipe"]; }, Err[e] => {}, };
+    check[val[gp.leave[]] == 0, "guard leave without enter"];
+    // extra key sequences: page up/down, insert, SS3 F1, CSI F5
+    expr seq = "\x1b[5~\x1b[6~\x1b[2~\x1bOP\x1b[15~";
+    mut ksrc = reader::source_new[bitcast[seq.data, i64], seq.len as i64];
+    mut kr = reader::source_reader[bitcast[addr[ksrc], i64]];
+    check[terminal::read_key[kr] == terminal::KEY_PAGE_UP, "key page up"];
+    check[terminal::read_key[kr] == terminal::KEY_PAGE_DN, "key page down"];
+    check[terminal::read_key[kr] == terminal::KEY_INSERT, "key insert"];
+    check[terminal::read_key[kr] == terminal::KEY_F1, "key SS3 F1"];
+    check[terminal::read_key[kr] == terminal::KEY_F1 + 4, "key CSI F5"];
     check[terminal::color_level_of[true, "1", "", false, "xterm-256color", ""] == terminal::COLOR_NONE, "NO_COLOR"];
     check[terminal::color_level_of[false, "", "3", true, "", ""] == terminal::COLOR_TRUE, "FORCE_COLOR=3"];
     check[terminal::color_level_of[false, "", "", true, "", ""] == terminal::COLOR_BASIC, "FORCE_COLOR empty"];
