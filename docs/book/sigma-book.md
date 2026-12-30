@@ -2332,9 +2332,10 @@ Chapter 12.
 
 ## 5.8 Pointer provenance tracking
 
-Sigma guarantees memory safety without runtime overhead, without garbage
-collection, and without lifetime annotations. Instead, the semantic pass
-tags every *pointer-bearing* r-value with its **provenance**. A value is
+Sigma catches common memory errors at compile time, without runtime
+overhead and without garbage collection. This is best-effort checking, not
+a guarantee of memory safety: the rules have not been proven sound. The
+semantic pass tags every *pointer-bearing* r-value with its **provenance**. A value is
 pointer-bearing if it contains an address: `ptr`, `voidptr`, `slice`, a
 `str` that views non-literal storage, `any` (Section 5.3), and a closure
 with `borrow` captures.
@@ -2398,7 +2399,7 @@ A scoped pointer must not outlive its root. Four invariants enforce this:
    parameter. Passing one to any other parameter is S015,
    whether the call is a statement or part of an expression. In return, a callee may treat the non-owning
    pointers embedded in its other parameters as `PROVENANCE_STATIC`,
-   because the caller has proven they are. This avoids interprocedural
+   because the caller has checked that they are. This avoids interprocedural
    analysis and keeps compile times deterministic and fast.
 
 ### 5.9.1 Parameters that accept scoped pointers
@@ -2584,8 +2585,8 @@ func drop_list[head: own ptr[node] | null] {
 ```
 
 The runtime checks R005 (use-after-free) and R006 (double free) remain
-for debug `malloc` builds. In safe code they are unreachable. They catch
-only `@unsafe` and foreign code.
+for debug `malloc` builds. They are meant for `@unsafe` and foreign code,
+which the compiler cannot check.
 
 ## 5.11 Exclusivity and invalidation
 
@@ -2637,8 +2638,8 @@ v.append_from[v.at[0]];  // S019 if `append_from` takes self inout:
                             // the second argument shares the root `v`
 ```
 
-**Why this is sound.** Every pointer in safe code has a root (Section
-5.8). Memory reachable from a root is released or relocated only by an
+**Why this works.** This is the reasoning behind the rules, not a proof.
+Every pointer in safe code has a root (Section 5.8). Memory reachable from a root is released or relocated only by an
 invalidation event. `noescape` callees cannot cause one, and `inout`
 callees cannot hold any other pointer to the same root (S019). So between
 invalidation events, every live scoped pointer refers to live memory of
@@ -2686,8 +2687,8 @@ at the signature level, that nothing releases memory except through
 
 ## 5.13 Threads and data races
 
-Two rules make data races impossible in safe code without a runtime
-cost:
+Two rules reject data races in safe code at compile time, without a
+runtime cost:
 
 - **Spawned code is `isolated`.** `thread::spawn` takes an `isolated`
   closure (Section 25.5.8). `isolated` is an effect level (Section
@@ -2734,8 +2735,8 @@ aggregate that contains one.
   If it has none, it takes `0` if its type is zero-valid, and is S023
   otherwise.
 
-No safe program can observe uninitialized memory or a forged null in a
-non-null type.
+These rules are there to keep uninitialized memory, and forged nulls in
+non-null types, out of safe code.
 
 ## 5.15 The unsafe boundary
 
@@ -2762,8 +2763,10 @@ The build flags `-C unsafe-pointers`, `-C unsafe-union-cast`, and
 `-C bounds-check=off` turn checks off for a whole build. They are visible
 in the build configuration, never a silent default.
 
-**The guarantee.** A program that uses none of the capabilities above
-and none of those flags cannot do any of the following:
+**What the checks aim for.** In a program that uses none of the
+capabilities above and none of those flags, the checks are there to stop
+the program from doing any of the following. This is a design goal, not a
+proven guarantee:
 
 - dereference a `T | null` union value directly (S006); the pointer is
   extracted with `as` or with a `match` binding first, and a plain `ptr[T]`
@@ -2784,12 +2787,11 @@ It is a failure, not undefined behavior.
 
 The checks above need no lifetime parameters and no interprocedural
 inference. The only annotations are the keywords `own`, `noescape`,
-`inout`, and `isolated`, and every check is linear in the size of one
-function. The cost is reduced expressiveness:
+`inout`, and `isolated`, plus the `from` list on a borrowed result. Every
+check is linear in the size of one function. The cost is reduced expressiveness:
 
-- A function cannot return a pointer derived from two different
-  arguments (Section 5.9.1). Return an index or a value, or take a
-  `noescape` callback.
+- A function whose result may point into more than one argument must name
+  them, as in `return[str from a, b]` (Section 5.9.1).
 - Non-owning pointers cannot be stored in heap structures except within a
   region (Section 5.12). Use owned trees, regions, or index handles.
 - Lending a root `inout` ends every other pointer into it (Section 5.11),
@@ -2798,9 +2800,10 @@ function. The cost is reduced expressiveness:
 - Shared mutable state across threads needs `@unsafe` for now (Section
   5.13).
 
-These rules reject, at compile time, returning a pointer to a stack
-buffer, use after free, double free, iterator invalidation, union type
-confusion, and data races.
+These rules are there to reject, at compile time, returning a pointer to a
+stack buffer, use after free, double free, iterator invalidation, union
+type confusion, and data races. They do not prove that a program is free of
+them.
 
 # Part II — Expressions and Statements
 
@@ -5193,7 +5196,7 @@ Restrictions:
   desugarings of this chapter is notation, not surface syntax. `addr[u]`
   is allowed and yields `ptr[union[...]]`, whose payload is again reachable
   only through `match`. Reinterpreting payload bytes needs `bitcast`,
-  `rawptr`, or `@asm`, all of which are outside the safety guarantee
+  `rawptr`, or `@asm`, all of which are outside the safety checks
   (Section 5.15).
 - Nested matches are allowed.
 
@@ -7011,7 +7014,7 @@ The levels are not ceremony; each restriction unlocks something concrete:
   (Section 28.3) and of per-node build caching (Section 24.5).
 - `isolated`: may run on another thread. It never touches mutable
   globals, and calls only `pure` and `isolated` functions, so
-  `thread::spawn` can run it without a data race (Section 5.13).
+  `thread::spawn` accepts it (Section 5.13).
 - `@unsafe`: the marker that switches on raw-pointer capabilities and puts
   the boundary obligations of Section 17.13 on the author. The full list
   of those capabilities is the unsafe boundary of Section 5.15.
@@ -12930,8 +12933,8 @@ store[region] arena {
 
 There is no garbage collector: allocation is explicit (`malloc`, `free`) or
 arena-based, and memory leaks are the programmer's responsibility. Owned
-pointers (Section 5.10) make use-after-free and double free compile-time
-errors. Every allocating library call returns an owned value (`own ptr`,
+pointers (Section 5.10) let the compiler catch use-after-free and double
+free in safe code. Every allocating library call returns an owned value (`own ptr`,
 `own str`, `own slice[T]`) with `!AllocError`. This includes
 `string::concat`, `string::join`, and the whole-file helpers of `std/fs`.
 `AllocError` is a subset of `IOError` and of any errset with
@@ -14012,8 +14015,8 @@ func dot[a: slice[f64], b: slice[f64], n: i64] return[f64] {
 
 ### 27.5.2 Heap errors
 
-In safe code, double free and use-after-free are compile-time errors (S017,
-S018). For `@unsafe` code, `@asm` and foreign libraries, run the program
+In safe code, the compiler rejects the double frees and use-after-frees it
+finds (S017, S018). For `@unsafe` code, `@asm` and foreign libraries, run the program
 under Valgrind or a similar tool:
 
 ```bash
@@ -14942,7 +14945,7 @@ Speed:
 Safety:
 
 - full type checking (S004-S008, S011, S037-S038);
-- escape analysis (S012-S015) prevents dangling pointers;
+- escape analysis (S012-S015) catches dangling pointers;
 - mutability enforcement (S009);
 - exhaustiveness checking for `match` (S041);
 - generics monomorphization with bounds checking;
@@ -17781,8 +17784,8 @@ implementation.
 | R002 | Null pointer dereference |
 | R003 | Union tag mismatch (an `as` cast on a union) |
 | R004 | Segmentation fault / memory access violation (reserved: a planned crash handler, Appendix D.2) |
-| R005 | Use-after-free (reserved: planned debug malloc, Appendix D.2; unreachable from safe code, Section 5.10) |
-| R006 | Double free (reserved: planned debug malloc, Appendix D.2; unreachable from safe code, Section 5.10) |
+| R005 | Use-after-free (reserved: planned debug malloc, Appendix D.2; for `@unsafe` and foreign code, Section 5.10) |
+| R006 | Double free (reserved: planned debug malloc, Appendix D.2; for `@unsafe` and foreign code, Section 5.10) |
 | R007 | Buffer overflow (reserved: planned debug malloc, Appendix D.2) |
 | R008 | Alignment check failure |
 | R009 | Division by zero: integer `/` or `%` with a zero divisor (the signed `MIN / -1` is R010) |
@@ -18570,8 +18573,8 @@ The heap allocator can be compiled with canaries and fence posts:
 sigc main.sig -C debug-malloc
 ```
 
-In safe code, double free and use-after-free are compile-time errors
-(S017, S018). `-C debug-malloc` exists for the code the compiler cannot
+In safe code, the compiler rejects the double frees and use-after-frees it
+finds (S017, S018). `-C debug-malloc` exists for the code the compiler cannot
 check: `@unsafe` functions, `@asm`, and foreign libraries. It detects:
 
 - double free;

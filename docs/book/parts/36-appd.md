@@ -370,8 +370,8 @@ The heap allocator can be compiled with canaries and fence posts:
 sigc main.sig -C debug-malloc
 ```
 
-In safe code, double free and use-after-free are compile-time errors
-(S017, S018). `-C debug-malloc` exists for the code the compiler cannot
+In safe code, the compiler rejects the double frees and use-after-frees it
+finds (S017, S018). `-C debug-malloc` exists for the code the compiler cannot
 check: `@unsafe` functions, `@asm`, and foreign libraries. It detects:
 
 - double free;

@@ -307,8 +307,8 @@ implementation.
 | R002 | Null pointer dereference |
 | R003 | Union tag mismatch (an `as` cast on a union) |
 | R004 | Segmentation fault / memory access violation (reserved: a planned crash handler, Appendix D.2) |
-| R005 | Use-after-free (reserved: planned debug malloc, Appendix D.2; unreachable from safe code, Section 5.10) |
-| R006 | Double free (reserved: planned debug malloc, Appendix D.2; unreachable from safe code, Section 5.10) |
+| R005 | Use-after-free (reserved: planned debug malloc, Appendix D.2; for `@unsafe` and foreign code, Section 5.10) |
+| R006 | Double free (reserved: planned debug malloc, Appendix D.2; for `@unsafe` and foreign code, Section 5.10) |
 | R007 | Buffer overflow (reserved: planned debug malloc, Appendix D.2) |
 | R008 | Alignment check failure |
 | R009 | Division by zero: integer `/` or `%` with a zero divisor (the signed `MIN / -1` is R010) |

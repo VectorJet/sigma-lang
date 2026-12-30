@@ -139,7 +139,7 @@ alias provenance roots
 alias provenance roots and tracking
 book 5.8
 title Pointer provenance tracking
-text Sigma guarantees memory safety without runtime overhead, without garbage collection, and without lifetime annotations. Instead, the semantic pass tags every pointer-bearing r-value with its provenance. A value is pointer-bearing if it contains an address: `ptr`, `voidptr`, `slice`, a `str` that views non-literal storage, `any` (Section 5.3), and a closure with `borrow` captures.
+text Sigma catches common memory errors at compile time, without runtime overhead and without garbage collection. This is best-effort checking, not a guarantee of memory safety: the rules have not been proven sound. The semantic pass tags every pointer-bearing r-value with its provenance. A value is pointer-bearing if it contains an address: `ptr`, `voidptr`, `slice`, a `str` that views non-literal storage, `any` (Section 5.3), and a closure with `borrow` captures.
 row Provenance | Produced by | Root
 row `PROVENANCE_STACK` | `addr[local]`, slicing a local array, `any` of a local | the local
 row `PROVENANCE_STATIC` | `addr[global]`, `const`, a top-level `expr`, a string literal | none
@@ -254,7 +254,7 @@ alias data race
 alias thread
 book 5.13
 title Threads and data races
-text Two rules make data races impossible in safe code without a runtime cost:
+text Two rules reject data races in safe code at compile time, without a runtime cost:
 text - Spawned code is `isolated`. `thread::spawn` takes an `isolated` closure (Section 25.5.8). `isolated` is an effect level (Section 17.9.1): the function may read and write memory reachable from its parameters and captures, and may perform I/O, but it may not touch mutable globals or call non-`isolated`, non-`pure` functions. Mutable globals are therefore accessed only by the thread that never runs `isolated` code: the main thread. `const` and immutable globals are shared freely.
 see isolated
 end

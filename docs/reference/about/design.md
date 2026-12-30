@@ -17,7 +17,7 @@ The language follows a small set of principles:
   `match`. Because the language has no unwinding, there is no cleanup frame
   to reason about.
 - Pointer provenance is a compile-time property. A pointer is one word, and
-  the compiler derives its safety guarantees from the storage the pointer
+  the compiler derives its safety checks from the storage the pointer
   came from rather than from metadata carried at run time.
 - The reference is executable. Every runnable block is compiled and run by
   `tools/tasks/reference.sigs`, so a rule that cannot be demonstrated by an

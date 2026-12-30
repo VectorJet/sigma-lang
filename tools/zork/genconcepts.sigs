@@ -13,7 +13,7 @@
  *   alias provenance root
  *   book 5.8
  *   title Pointer provenance tracking
- *   text Sigma guarantees memory safety without runtime overhead, ...
+ *   text Sigma catches common memory errors at compile time, ...
  *   row Provenance | Produced by | Root
  *   code expr p = addr[x];
  *   sub 5.9.1 Parameters that accept scoped pointers
