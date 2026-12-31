@@ -1,0 +1,6 @@
+ready before a write: false
+ready after a write: true
+message 7 posted
+working 1
+result 42 from a worker
+working 0

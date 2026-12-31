@@ -482,6 +482,14 @@ func lint[av: vector[str]] return[i64] {
         Ok[x] => {},
         Err[e] => { set bad = true; },
     };
+    if[ps.signaled[] > 0] {
+        // a crash says nothing by itself: without this only the ✗ shows
+        io::eprint[[
+            "sigc nit: the linter crashed (",
+            num_s[ps.signaled[]],
+            " worker(s) killed by a signal); SIGMA_NIT_BATCH=1 lints one file a worker to find which\n",
+        ]];
+    };
     if[!fix] {
         ok_record[memo, okdir, todo, keys, depfs];
     };

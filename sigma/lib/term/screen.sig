@@ -763,30 +763,36 @@ store buffer {
         self.cell[x + w - 1, y, BOX[g + 1], fg, bg, 0];
         self.cell[x, y + h - 1, BOX[g + 2], fg, bg, 0];
         self.cell[x + w - 1, y + h - 1, BOX[g + 3], fg, bg, 0];
-        if[title.len > 0 && w > 4] {
-            // the title replaces the border under it, spaces included,
-            // keeping each cell's background
-            self.push_scissor[x + 1, y, w - 2, 1];
-            // a space either side keeps the title off the border
-            if[self.in_bounds[x + 2, y]] {
-                self.put[x + 2, y, SPACE, fg, self.cell_bg[x + 2, y], 0];
-            };
-            mut col    = x + 3;
-            mut i: i64 = 0;
-            limit[i < (title.len as i64)] {
-                expr cp = text::code_point_at[title, i];
-                set i += text::utf8_len[title[i] as i64];
-                expr cw = text::char_width[cp];
-                if[cw > 0 && self.in_bounds[col, y]] {
-                    self.put[col, y, cp, fg, self.cell_bg[col, y], 0];
-                };
-                set col += cw;
-            };
-            if[self.in_bounds[col, y]] {
-                self.put[col, y, SPACE, fg, self.cell_bg[col, y], 0];
-            };
-            self.pop_scissor[];
+        self.draw_title[x, y, w, title, fg];
+    }
+
+    // a title on the top border of a box w cells wide at (x, y)
+    op draw_title[self: noescape ptr[buffer], x: i64, y: i64, w: i64, title: str, fg: i64] {
+        if[title.len == 0 || w <= 4] {
+            return;
         };
+        // the title replaces the border under it, spaces included, keeping
+        // each cell's background
+        self.push_scissor[x + 1, y, w - 2, 1];
+        // a space either side keeps the title off the border
+        if[self.in_bounds[x + 2, y]] {
+            self.put[x + 2, y, SPACE, fg, self.cell_bg[x + 2, y], 0];
+        };
+        mut col    = x + 3;
+        mut i: i64 = 0;
+        limit[i < (title.len as i64)] {
+            expr cp = text::code_point_at[title, i];
+            set i += text::utf8_len[title[i] as i64];
+            expr cw = text::char_width[cp];
+            if[cw > 0 && self.in_bounds[col, y]] {
+                self.put[col, y, cp, fg, self.cell_bg[col, y], 0];
+            };
+            set col += cw;
+        };
+        if[self.in_bounds[col, y]] {
+            self.put[col, y, SPACE, fg, self.cell_bg[col, y], 0];
+        };
+        self.pop_scissor[];
     }
 
     /*
@@ -946,3 +952,13 @@ expr BOX: array[i64, 30] = [
     45,
     124, // + + + + - |
 ];
+
+// character k of a border style, in the order above; BORDER_SINGLE's for a
+// style there is none of
+func box_char[border: i64, k: i64] return[i64] {
+    mut g = border;
+    if[g < 0 || g > BORDER_ASCII] {
+        set g = BORDER_SINGLE;
+    };
+    return BOX[g * 6 + k];
+}

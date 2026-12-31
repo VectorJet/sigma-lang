@@ -1088,9 +1088,35 @@ private func read_server_auth[
     return Ok[0];
 }
 
+// Ask the proxy on the other end of s to tunnel: send its CONNECT request and
+// read the reply's head, one byte at a time so nothing of the tunnel is taken.
+private func open_tunnel[
+    rt: noescape concurrency::runtime,
+    s: mut tcp::TcpStream,
+    request: slice[u8],
+    deadline_ns: i64,
+] return[i64!TlsError] {
+    write_all_on[rt, s, request, deadline_ns]?;
+    mut head: array[u8, 4096];
+    mut n = 0;
+    limit[n < 4096] {
+        read_exact_on[rt, s, head[n until n + 1], deadline_ns]?;
+        set n += 1;
+        if[n >= 4 && head[n - 4] == 13 && head[n - 3] == 10 && head[n - 2] == 13 && head[n - 1] == 10] {
+            break;
+        };
+    };
+    // "HTTP/1.x 2.."
+    if[n < 13 || head[0] != 72 || head[8] != 32 || head[9] != 50] {
+        return Err[TlsError.ConnectFailed];
+    };
+    return Ok[n];
+}
+
 private func tls_connect_inner[
     rt: noescape concurrency::runtime,
     tcp_in: own tcp::TcpStream,
+    tunnel: slice[u8],
     hostname: str,
     deadline_ns: i64,
     roots_pem: str,
@@ -1108,6 +1134,11 @@ private func tls_connect_inner[
         Err[e] => { tcp_stream.close[]; return Err[e]; },
     };
     expr host_ascii = ascii[0 until (ascii_len as u64)] as str;
+    if[tunnel.len > 0] {
+        match open_tunnel[rt, tcp_stream, tunnel, deadline_ns] {
+            Ok[n] => {}, Err[e] => { tcp_stream.close[]; return Err[e]; },
+        };
+    };
     mut client_wire: array[u8, 1024];
     mut hello = match tls13::build_client_hello[host_ascii, client_wire[..]] {
         Ok[h] => h,
@@ -1221,7 +1252,14 @@ private func tls_connect_alloc[
     timeout_ms: i64,
     deadline_ns: i64,
     roots_pem: str,
+    via: Via,
 ] return[own TlsStream!TlsError] {
+    mut dial_host = hostname;
+    mut dial_port = port;
+    if[via.host.len > 0] {
+        set dial_host = via.host;
+        set dial_port = via.port;
+    };
     mut a = heap::default_allocator[];
     match alloc_slice[u8][a, TRANSCRIPT_CAP] {
         Ok[transcript] => {
@@ -1244,14 +1282,15 @@ private func tls_connect_alloc[
                                     expr result = match tls_dial[
                                         rt,
                                         connect_on_rt,
-                                        hostname,
-                                        port,
+                                        dial_host,
+                                        dial_port,
                                         timeout_ms,
                                         deadline_ns,
                                     ] {
                                         Ok[tcp_stream] => tls_connect_inner[
                                             rt,
                                             tcp_stream,
+                                            via.request,
                                             hostname,
                                             deadline_ns,
                                             roots_pem,
@@ -1297,6 +1336,70 @@ private func tls_connect_alloc[
     };
 }
 
+// A CONNECT proxy to reach the server through: where it listens, and the
+// request (ending in a blank line) that asks it for the tunnel.
+store Via {
+    host:    str;
+    port:    str;
+    request: slice[u8];
+}
+
+private func no_via[] return[Via] {
+    return Via[host = "", port = "", request = ""];
+}
+
+// tls_connect_with_roots (roots_pem "" for the system's) through a proxy
+func tls_connect_via[
+    via: Via,
+    hostname: str,
+    port: str,
+    timeout_ms: i64,
+    roots_pem: str,
+] return[own TlsStream!TlsError] {
+    if[timeout_ms < 0] { return Err[TlsError.InvalidHost]; };
+    expr deadline = match async::deadline_after_ms[timeout_ms] {
+        Ok[d] => d,
+        Err[e] => { return Err[TlsError.InvalidHost]; },
+    };
+    mut blocking                  = threaded::threaded_new[];
+    expr rt: concurrency::runtime = addr[blocking];
+    if[roots_pem.len > 0] {
+        return tls_connect_alloc[rt, false, hostname, port, timeout_ms, deadline, roots_pem, via];
+    };
+    match x509::load_system_ca_bundle[] {
+        Ok[pem] => {
+            expr result = tls_connect_alloc[rt, false, hostname, port, timeout_ms, deadline, pem, via];
+            text::free[pem];
+            return result;
+        },
+        Err[e] => { return Err[TlsError.Certificate]; },
+    };
+}
+
+// the same on a runtime, under one deadline
+func tls_connect_via_on[
+    rt: noescape concurrency::runtime,
+    via: Via,
+    hostname: str,
+    port: str,
+    deadline_ns: i64,
+    roots_pem: str,
+] return[own TlsStream!TlsError] {
+    if[deadline_ns < 0] { return Err[TlsError.InvalidHost]; };
+    if[rt.cancel_requested[]] { return Err[TlsError.Canceled]; };
+    if[roots_pem.len > 0] {
+        return tls_connect_alloc[rt, true, hostname, port, 0, deadline_ns, roots_pem, via];
+    };
+    match x509::load_system_ca_bundle[] {
+        Ok[pem] => {
+            expr result = tls_connect_alloc[rt, true, hostname, port, 0, deadline_ns, pem, via];
+            text::free[pem];
+            return result;
+        },
+        Err[e] => { return Err[TlsError.Certificate]; },
+    };
+}
+
 // Blocking connect + handshake. timeout_ms bounds the TCP connect, each
 // later stream read/write, and (as one overall deadline) the handshake.
 func tls_connect_with_roots[
@@ -1314,7 +1417,7 @@ func tls_connect_with_roots[
     // the blocking API shares the deadline-aware handshake below.
     mut blocking                  = threaded::threaded_new[];
     expr rt: concurrency::runtime = addr[blocking];
-    return tls_connect_alloc[rt, false, hostname, port, timeout_ms, deadline, roots_pem];
+    return tls_connect_alloc[rt, false, hostname, port, timeout_ms, deadline, roots_pem, no_via[]];
 }
 
 /*
@@ -1333,7 +1436,7 @@ func tls_connect_with_roots_on[
 ] return[own TlsStream!TlsError] {
     if[deadline_ns < 0] { return Err[TlsError.InvalidHost]; };
     if[rt.cancel_requested[]] { return Err[TlsError.Canceled]; };
-    return tls_connect_alloc[rt, true, hostname, port, 0, deadline_ns, roots_pem];
+    return tls_connect_alloc[rt, true, hostname, port, 0, deadline_ns, roots_pem, no_via[]];
 }
 
 func tls_connect_on[

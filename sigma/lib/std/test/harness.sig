@@ -88,6 +88,22 @@ mut G_tmo: i64    = 0;
 func begin[] {
     test::begin[];
     cmd::set_echo[false];
+    /*
+     * -j N on the command line is also the most CPUs the run takes: each
+     * suite, its compilers and its programs would otherwise use them all.
+     * A runner that a capped run started keeps that run's CPUs: pinning
+     * again would put every such runner on the same first ones
+     */
+    expr ji = args::find["-j", 1];
+    if[ji > 0 && env::get["SIGMA_TEST_CPUS"].len == 0] {
+        match strings::parse_i64[args::get[ji + 1]] {
+            Ok[n] => {
+                proc::limit_cpus[n];
+                set G_cli_jobs = n;
+            },
+            Err[e] => {},
+        };
+    };
     set G_bless = args::has["--bless"] || strings::equal[env::get["SIGMA_BLESS"], "1"];
     expr ci     = args::find["--config", 1];
     if[ci > 0] {
@@ -273,8 +289,27 @@ func conf_keys[key: str] return[vector[str]] {
 
 // ---- suites ----------------------------------------------------------------------
 
+mut G_cli_jobs: i64 = 0;  // -j N from the command line: the run's CPUs
+mut G_pool: str     = ""; // the job pool of N slots the whole run draws from
+
+// the environment of a suite's steps: under -j, the pool, one job a compile
+// and the mark that the CPUs are limited already
+func suite_env[] return[str] {
+    if[G_cli_jobs < 1] {
+        return progress::child_env[];
+    };
+    mut e = cat[[progress::child_env[], "SIGMA_TEST_CPUS=1\nSIGMA_JOBS=1\n"]];
+    if[G_pool.len > 0] {
+        set e = cat[[e, "SIGMA_JOBSERVER=", G_pool, "\n"]];
+    };
+    return e;
+}
+
 // the -j a suite's own runner gets
 func suite_jobs[] return[str] {
+    if[G_cli_jobs > 0] {
+        return itoa[G_cli_jobs];
+    };
     mut j = conf_int["run.suite_jobs", 0];
     if[j <= 0] {
         set j = proc::nprocs[];
@@ -333,7 +368,7 @@ func run_suite[name: str] {
     if[h.len > 0] {
         expr exe = cat[[".sigma-cache/test/", name, ".harness"]];
         mkdirs[".sigma-cache/test"];
-        mut c = cmd::new_with[progress::child_env[]];
+        mut c = cmd::new_with[suite_env[]];
         c.arg[sc]; c.arg[h]; c.arg["-o"]; c.arg[exe];
         suite_step[c, cat[["compiling ", h]]];
         if[test::failures[] == 0] {
@@ -345,7 +380,7 @@ func run_suite[name: str] {
     };
     expr cl = conf_list[cat[[base, ".cmd"]]];
     if[cl.count[] > 0 && test::failures[] == 0] {
-        mut c = cmd::new_with[progress::child_env[]];
+        mut c = cmd::new_with[suite_env[]];
         over[i = 0 until cl.count[]] {
             c.arg[cl.get[i]];
         };
@@ -358,7 +393,7 @@ func run_suite[name: str] {
     expr ncs = d.len[cs];
     mut k    = d.first[cs];
     limit[k != document::NONE && test::failures[] == 0] {
-        mut c          = cmd::new_with[progress::child_env[]];
+        mut c          = cmd::new_with[suite_env[]];
         mut w          = d.first[k];
         mut shown: str = "";
         limit[w != document::NONE] {
@@ -385,6 +420,9 @@ func run_suite[name: str] {
 // every [suite.NAME] of TESTS.toml as a case, in file order
 func suites[] {
     expr names = conf_keys["suite"];
+    if[G_cli_jobs > 0] {
+        set G_pool = test::open_pool[G_cli_jobs];
+    };
     over[i = 0 until names.count[]] {
         expr nm   = names.get[i];
         expr base = cat[["suite.", nm]];
@@ -927,7 +965,7 @@ func run[c: cmd::Cmd] return[own Run] {
 // a Cmd that runs with these extra environment variables ("NAME=value"
 // each): it starts as `env NAME=value ...`; add the program and its arguments
 func env_cmd[vars: noescape slice[str]] return[cmd::Cmd] {
-    mut c = cmd::new_with[progress::child_env[]];
+    mut c = cmd::new_with[suite_env[]];
     c.arg["env"];
     over[i = 0 until vars.len] {
         c.arg[cat[[vars[i]]]];

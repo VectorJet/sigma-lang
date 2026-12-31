@@ -171,6 +171,18 @@ use[
     from sigma::compiler::core::hooks
 ];
 use[count_args, gget_G_fn, gset_G_fn from sigma::compiler::core::hooks];
+use[gen_checking from sigma::compiler::core::hooks];
+use[AK_GENCALL, AK_INSERT from defs];
+use[node_f, node_span0, node_span1, node_spant, node_src from node];
+use[TOK_SIZE, T_IDENT from defs];
+use[N_USE from syntax];
+use[as_tok, tok_txt from records];
+use[use_alias, use_item_alias, use_items, use_path from sigma::compiler::features::use::ast];
+use[assignable from sigma::compiler::infrastructure::types::database];
+use[msg_types, sem_types from sigma::compiler::infrastructure::sema::report];
+use[resolve_type from sigma::compiler::features::types::check];
+use[gen_is_code_type, gen_is_type_param from sigma::compiler::features::comptime::generate];
+use[ty_code from sigma::compiler::infrastructure::types::database];
 use[sem_collect, sem_resolve from sigma::compiler::core::hooks];
 use[cte_defer, cte_eval_now, cte_value_big from sigma::compiler::core::hooks];
 use[fe_note_input, module_root_dir from sigma::compiler::driver::toml];
@@ -279,7 +291,7 @@ export func comptime_consts[n: i64, which: i64] {
                         sem_resolve[st];
                     };
                 };
-            } elif[which == 4 && (k == N_RETURN || k == N_EXPRSTMT) && node_a[st] != 0 && node_kind[node_a[st]] == N_APPLY && gen_callee_is_foreign[node_a[st]] == 1] {
+            } elif[which == 4 && (k == N_RETURN || k == N_EXPRSTMT) && node_a[st] != 0 && node_kind[node_a[st]] == N_APPLY && gen_waits_for_imports[node_a[st]] == 1] {
                 // an imported generator (pass 4): what it makes is
                 // collected, laid out and resolved here; pass 5 checks it
                 expr fitems = generator_items[node_a[st]];
@@ -304,7 +316,7 @@ export func comptime_consts[n: i64, which: i64] {
                     };
                 } elif[k == N_BIND] {
                     // expr x = @ast { ... }: used by a later return
-                } elif[(k == N_RETURN || k == N_EXPRSTMT) && node_a[st] != 0 && node_kind[node_a[st]] == N_APPLY && gen_callee_is_foreign[node_a[st]] == 1] {
+                } elif[(k == N_RETURN || k == N_EXPRSTMT) && node_a[st] != 0 && node_kind[node_a[st]] == N_APPLY && gen_waits_for_imports[node_a[st]] == 1] {
                     // an imported generator: its declaration is known once
                     // imports are, so it runs at pass 4 (below)
                 } elif[(k == N_RETURN || k == N_EXPRSTMT) && node_a[st] != 0] {
@@ -406,21 +418,109 @@ export func generator_items[call: i64] return[i64] {
     return made;
 }
 
+/*
+ * does store st name something a use declaration of its module brings in?
+ * Such a type is known only once imports are bound (pass 2), so a
+ * generator reflecting on st waits, as an imported generator does
+ */
+func store_names_import[st: i64] return[i64] {
+    if[st == 0 || node_kind[st] != N_STORE || node_spant[st] == 0] {
+        return 0;
+    };
+    expr toks  = node_spant[st];
+    mut k: i64 = node_span0[st];
+    limit[k < node_span1[st]][k +%= 1] {
+        expr t = toks +% k *% TOK_SIZE;
+        if[as_tok[t].kind == T_IDENT && is_import_name[tok_txt[t], as_tok[t].len] == 1] {
+            return 1;
+        };
+    };
+    return 0;
+}
+
+// is (p, n) a name a use declaration of the current module binds?
+func is_import_name[p: i64, n: i64] return[i64] {
+    mut it: i64 = node_a[sema_module_prog[cur_module[]]];
+    limit[it != 0] {
+        if[node_kind[it] == N_USE && use_items[it] == 0] {
+            mut nm: i64 = use_path[it];
+            limit[node_next[nm] != 0] {
+                set nm = node_next[nm];
+            };
+            if[use_alias[it] != 0] {
+                set nm = use_alias[it];
+            };
+            if[mem_eq[node_a[nm], node_b[nm], cstr_at[p], n] == 1] {
+                return 1;
+            };
+        } elif[node_kind[it] == N_USE] {
+            mut x: i64 = use_items[it];
+            limit[x != 0] {
+                mut nm2: i64 = x;
+                if[use_item_alias[x] != 0] {
+                    set nm2 = use_item_alias[x];
+                };
+                if[mem_eq[node_a[nm2], node_b[nm2], cstr_at[p], n] == 1] {
+                    return 1;
+                };
+                set x = node_next[x];
+            };
+        };
+        set it = node_next[it];
+    };
+    return 0;
+}
+
+// is a or any argument after it a store of this module that names imports?
+func args_name_import[a: i64] return[i64] {
+    mut x: i64 = a;
+    limit[x != 0] {
+        if[node_kind[x] == N_IDENT && store_names_import[module_decl[node_a[x], node_b[x]]] == 1] {
+            return 1;
+        };
+        set x = node_next[x];
+    };
+    return 0;
+}
+
+// must the generator call of a comptime block wait for pass 4?
+func gen_waits_for_imports[call: i64] return[i64] {
+    if[gen_callee_is_foreign[call] == 1] {
+        return 1;
+    };
+    if[node_kind[apply_callee[call]] == N_APPLY && args_name_import[apply_args[apply_callee[call]]] == 1] {
+        return 1;
+    };
+    return args_name_import[apply_args[call]];
+}
+
+// must the derive[...] of store st wait for pass 4?
+export func derives_wait[st: i64] return[i64] {
+    mut gi: i64 = node_con[st];
+    limit[gi != 0] {
+        if[node_kind[gi] != N_IDENT || gen_is_generator[module_decl[node_a[gi], node_b[gi]]] == 0] {
+            return 1;
+        };
+        set gi = node_next[gi];
+    };
+    return store_names_import[st];
+}
+
 // derive[G, ...] on a store: each generator called with the store
-export func run_derives[st: i64] {
+export func run_derives[st: i64, late: i64] {
     @unsafe {
         mut tail: i64 = st;
         mut gi: i64   = node_con[st];
         limit[gi != 0] {
-            expr g = module_decl[node_a[gi], node_b[gi]];
-            if[gen_is_generator[g] == 0] {
+            expr g = gen_resolve[gi];
+            if[g == 0] {
                 sem_err[
                     "S062",
                     gi,
                     msg_name[
                         "derive: '",
-                        node_a[gi],
-                        node_b[gi],
+                        gen_callee_text[gi],
+                        gen_callee_len[gi],
                         "' is not a generator returning @ast { declarations }",
                     ],
                 ];
@@ -443,17 +543,25 @@ export func run_derives[st: i64] {
                         gi,
                         msg_name[
                             "derive: '",
-                            node_a[gi],
-                            node_b[gi],
+                            gen_callee_text[gi],
+                            gen_callee_len[gi],
                             "' made an expression where declarations go",
                         ],
                     ];
                 } elif[items != 0] {
+                    expr count = count_args[items];
                     set tail = ctx_inject_after[
                         tail,
                         items,
-                        ctx_provenance[msg_name["derive '", node_a[gi], node_b[gi], "'"], gi, PH_SEMANTIC],
+                        ctx_provenance[
+                            msg_name["derive '", gen_callee_text[gi], gen_callee_len[gi], "'"],
+                            gi,
+                            PH_SEMANTIC,
+                        ],
                     ];
+                    if[late == 1] {
+                        gen_catch_up[items, count];
+                    };
                 };
             };
             set gi = node_next[gi];
@@ -1014,7 +1122,10 @@ export func check_embed[n: i64, args: i64, want: i64] return[i64] {
         ];
         return set_ty[n, ty_error[]];
     };
-    expr full        = buf_new[256];
+    // the file's own project first: a module of another one (the toolchain's,
+    // in a project's nit.sig) embeds its own files
+    mut full         = buf_new[256];
+    expr own_root    = module_root_dir[zork_source_path[node_src[args]]];
     expr proot: cstr = cstr_at[module_root_dir[zork_source_path[0]]];
     if[byte_at[node_a[args], 1] != '/' as i64 && proot != null] {
         buf_cstr[full, proot];
@@ -1032,8 +1143,22 @@ export func check_embed[n: i64, args: i64, want: i64] return[i64] {
         };
     };
     buf_mem[full, buf_data[rel], buf_len[rel]];
-    expr fpath = buf_cstr_copy[full];
-    expr fb    = read_file[fpath];
+    mut fpath = buf_cstr_copy[full];
+    mut fb    = 0;
+    if[own_root != 0 && byte_at[node_a[args], 1] != '/' as i64] {
+        expr mine = buf_new[256];
+        buf_cstr[mine, cstr_at[own_root]];
+        buf_mem[mine, buf_data[rel], buf_len[rel]];
+        expr opath = buf_cstr_copy[mine];
+        set fb     = read_file[opath];
+        if[fb != 0] {
+            set full  = mine;
+            set fpath = opath;
+        };
+    };
+    if[fb == 0] {
+        set fb = read_file[fpath];
+    };
     if[fb != 0] {
         fe_note_input[fpath];
     };
@@ -1053,6 +1178,12 @@ export func check_embed[n: i64, args: i64, want: i64] return[i64] {
 // the argument expressions, takes the call's place and is checked there
 // (book 22.4, 22.9); S062 when the generator returns no @ast expression
 export func splice_call[n: i64, fn: i64, want: i64] return[i64] {
+    // inside a generator the call's arguments are that generator's own
+    // values: it runs when the generator does and gives its code
+    expr outer = gget_G_fn[];
+    if[gen_checking[] == 1 && node_f[n] != AK_INSERT && outer != 0 && gen_is_generator[outer] == 1] {
+        return check_gen_value[n, fn];
+    };
     expr made = gen_call_code[fn, n, 0, apply_args[n]];
     if[made == 0] {
         return set_ty[n, ty_error[]];
@@ -1078,6 +1209,49 @@ export func splice_call[n: i64, fn: i64, want: i64] return[i64] {
     expr r = check_expr[n, want];
     gen_nest[0 -% 1];
     return r;
+}
+
+// a generator called for its code inside a generator (book 22.15.4):
+// checked like a call, run by the evaluator (cte_gen_call)
+func check_gen_value[n: i64, fn: i64] return[i64] {
+    mut p: i64 = node_c[fn];
+    if[p == 0] {
+        set p = node_f[fn];
+    };
+    expr np = count_args[p];
+    expr na = count_args[apply_args[n]];
+    if[na != np] {
+        expr m = buf_new[64];
+        buf_cstr[m, "Expected "];
+        buf_int[m, np];
+        buf_cstr[m, " arguments, found "];
+        buf_int[m, na];
+        sem_err["S008", n, cstr_at[buf_cstr_copy[m]]];
+        return set_ty[n, ty_error[]];
+    };
+    mut a: i64 = apply_args[n];
+    limit[a != 0] {
+        expr tn = node_c[p];
+        if[node_c[fn] != 0 && node_f[fn] == 0 && gen_is_type_param[p] == 0 && gen_is_code_type[tn] == 0] {
+            expr pt = resolve_type[tn];
+            expr at = check_value[a, pt];
+            if[pt != 0 && assignable[at, pt] == 0] {
+                sem_types[pt, at];
+                sem_err[
+                    "S007",
+                    a,
+                    msg_types["Argument of type ", at, " does not match parameter type ", pt, ""],
+                ];
+            };
+        } else {
+            check_expr[a, 0];
+        };
+        set a = node_next[a];
+        set p = node_next[p];
+    };
+    node_set_f[n, AK_GENCALL];
+    node_set_e[n, fn];
+    return set_ty[n, ty_code[]];
 }
 
 // a substitution (comptime/quote) giving each parameter its argument's

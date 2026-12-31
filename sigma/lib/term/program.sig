@@ -47,53 +47,59 @@ store Message {
     text: str;
 }
 
-func message[kind: i64, a: i64, b: i64, c: i64, d: i64, text: str] return[Message] {
+pure func message[kind: i64, a: i64, b: i64, c: i64, d: i64, text: str] return[Message] {
     return Message[kind = kind, a = a, b = b, c = c, d = d, text = text];
 }
 
-func key[code: i64, modifiers: i64] return[Message] {
+pure func key[code: i64, modifiers: i64] return[Message] {
     return message[MSG_KEY, code, modifiers, 1, 0, ""];
 }
 
-func key_event[code: i64, modifiers: i64, action: i64, base_code: i64] return[Message] {
+pure func key_event[code: i64, modifiers: i64, action: i64, base_code: i64] return[Message] {
     return message[MSG_KEY, code, modifiers, action, base_code, ""];
 }
 
-func mouse[kind: i64, x: i64, y: i64] return[Message] {
+pure func mouse[kind: i64, x: i64, y: i64] return[Message] {
     return message[MSG_MOUSE, kind, x, y, 0, ""];
 }
 
-func mouse_event[kind: i64, x: i64, y: i64, modifiers: i64] return[Message] {
+pure func mouse_event[kind: i64, x: i64, y: i64, modifiers: i64] return[Message] {
     return message[MSG_MOUSE, kind, x, y, modifiers, ""];
 }
 
-func resize[width: i64, height: i64] return[Message] {
+pure func resize[width: i64, height: i64] return[Message] {
     return message[MSG_RESIZE, width, height, 0, 0, ""];
 }
 
-func tick[elapsed_ms: i64] return[Message] {
+pure func tick[elapsed_ms: i64] return[Message] {
     return message[MSG_TICK, elapsed_ms, 0, 0, 0, ""];
 }
 
-func paste[text: str] return[Message] {
+pure func paste[text: str] return[Message] {
     return message[MSG_PASTE, 0, 0, 0, 0, text];
 }
 
-func focus[] return[Message] { return message[MSG_FOCUS, 1, 0, 0, 0, ""]; }
-func blur[] return[Message] { return message[MSG_BLUR, 0, 0, 0, 0, ""]; }
-func focus_event[gained: bool, text: str] return[Message] {
+pure func focus[] return[Message] { return message[MSG_FOCUS, 1, 0, 0, 0, ""]; }
+pure func blur[] return[Message] { return message[MSG_BLUR, 0, 0, 0, 0, ""]; }
+pure func focus_event[gained: bool, text: str] return[Message] {
     return message[MSG_FOCUS, gained as i64, 0, 0, 0, text];
 }
 
-func quit[] return[Message] { return message[MSG_QUIT, 0, 0, 0, 0, ""]; }
+pure func quit[] return[Message] { return message[MSG_QUIT, 0, 0, 0, 0, ""]; }
 
 store Command {
-    enabled: bool;
-    context: i64;
-    run_fn:  func[i64] return[Message];
+    enabled:       bool;
+    context:       i64;
+    run_fn:        func[i64] return[Message];
+    in_background: bool;
+    background_fn: isolated func[i64] return[Message];
 
     op run[self: Command] return[Message] {
         if[!self.enabled] { return message[MSG_NONE, 0, 0, 0, 0, ""]; };
+        if[self.in_background] {
+            expr f = self.background_fn;
+            return f[self.context];
+        };
         return self.run_fn[self.context];
     }
 }
@@ -102,12 +108,44 @@ private func empty_effect[context: i64] return[Message] {
     return message[MSG_NONE, 0, 0, 0, 0, ""];
 }
 
+private isolated func empty_background[context: i64] return[Message] {
+    return Message[kind = MSG_NONE, a = 0, b = 0, c = 0, d = 0, text = ""];
+}
+
 func none_command[] return[Command] {
-    return Command[enabled = false, context = 0, run_fn = empty_effect];
+    return Command[
+        enabled = false,
+        context = 0,
+        run_fn = empty_effect,
+        in_background = false,
+        background_fn = empty_background,
+    ];
 }
 
 func command[context: i64, run_fn: func[i64] return[Message]] return[Command] {
-    return Command[enabled = true, context = context, run_fn = run_fn];
+    return Command[
+        enabled = true,
+        context = context,
+        run_fn = run_fn,
+        in_background = false,
+        background_fn = empty_background,
+    ];
+}
+
+/*
+ * A command for slow work: a host with threads (term::ui) runs run_fn on one
+ * of its own and sends the result back, so the screen stays live. run_fn must
+ * be isolated, context must be safe to share with that thread, and a result's
+ * text must outlive its delivery. Elsewhere run[] just calls it.
+ */
+func background[context: i64, run_fn: isolated func[i64] return[Message]] return[Command] {
+    return Command[
+        enabled = true,
+        context = context,
+        run_fn = empty_effect,
+        in_background = true,
+        background_fn = run_fn,
+    ];
 }
 
 store Program {

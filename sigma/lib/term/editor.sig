@@ -24,7 +24,7 @@ mode[functional];
 use[std::alloc::heap];
 use[max, min from std::core::order];
 use[term::screen];
-use[Block, alloc, byte_at, copy, put, put_byte, text_at, word from term::heapbuf];
+use[Block, alloc, byte_at, copy, grow, next_cap, put, put_byte, release, text_at, word from term::heapbuf];
 use[term::text];
 
 const SNAP_META: i64 = 32;
@@ -114,6 +114,7 @@ store EditBuffer {
     mut snapshot_size: i64;
     mut kill_data:     Block; // the kill buffer (capacity bytes)
     mut kill_len:      i64;
+    mut growable:      bool;  // grow past capacity instead of cutting input off
 
     op text[self: noescape ptr[EditBuffer]] return[str] {
         return text_at[self.data, self.length];
@@ -171,7 +172,10 @@ store EditBuffer {
             set finish         = boundary_ceil[s, requested_end];
         };
         expr gone = max[finish - start, 0];
-        mut add   = min[value.len as i64, self.capacity - (self.length - gone)];
+        if[self.growable && self.length - gone + (value.len as i64) > self.capacity] {
+            grow_buffer[self, self.length - gone + (value.len as i64)];
+        };
+        mut add = min[value.len as i64, self.capacity - (self.length - gone)];
         if[add < 0] { return 0; };
         if[add < value.len as i64] { set add = boundary_floor[value, add]; };
         if[gone == 0 && add == 0] { return 0; };
@@ -531,7 +535,40 @@ func buffer_new[capacity: i64, history_depth: i64] return[EditBuffer] {
         snapshot_size = snap,
         kill_data = alloc[cap],
         kill_len = 0,
+        growable = false,
     ];
+}
+
+// a buffer that starts small and grows with its text
+func buffer_growable[history_depth: i64] return[EditBuffer] {
+    mut b          = buffer_new[1024, history_depth];
+    set b.growable = true;
+    return b;
+}
+
+// room for `need` bytes: the text, the kill buffer and every snapshot move
+private func grow_buffer[b: noescape ptr[EditBuffer], need: i64] {
+    expr cap        = next_cap[b.capacity, need];
+    expr snap       = SNAP_META + cap;
+    set b.data      = grow[b.data, b.length, cap];
+    set b.kill_data = grow[b.kill_data, b.kill_len, cap];
+    mut undo        = alloc[b.history_depth * snap];
+    mut redo        = alloc[b.history_depth * snap];
+    mut k: i64      = 0;
+    limit[k < b.history_depth][k += 1] {
+        if[k < b.undo_count] {
+            copy[undo.from[k * snap], b.undo_data.from[k * b.snapshot_size], b.snapshot_size];
+        };
+        if[k < b.redo_count] {
+            copy[redo.from[k * snap], b.redo_data.from[k * b.snapshot_size], b.snapshot_size];
+        };
+    };
+    release[b.undo_data];
+    release[b.redo_data];
+    set b.undo_data     = undo;
+    set b.redo_data     = redo;
+    set b.snapshot_size = snap;
+    set b.capacity      = cap;
 }
 
 store EditorView {

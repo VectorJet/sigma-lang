@@ -1,0 +1,106 @@
+--- two items
+item 0 alpha
+item 1 alpha
+item 1 beta
+--- thirty: at the end
+item 26 beta       │
+item 26 gamma      │
+item 27 alpha      │
+item 28 alpha      │
+item 28 beta       │
+item 29 alpha      │
+item 29 beta       │
+item 29 gamma      ┃
+--- one more arrives
+item 26 gamma      │
+item 27 alpha      │
+item 28 alpha      │
+item 28 beta       │
+item 29 alpha      │
+item 29 beta       │
+item 29 gamma      │
+item 30 alpha      ┃
+--- wheeled up
+item 25 beta       │
+item 26 alpha      │
+item 26 beta       │
+item 26 gamma      │
+item 27 alpha      │
+item 28 alpha      │
+item 28 beta       ┃
+item 29 alpha      │
+--- more arrive while scrolled up
+item 25 beta       │
+item 26 alpha      │
+item 26 beta       │
+item 26 gamma      ┃
+item 27 alpha      │
+item 28 alpha      │
+item 28 beta       │
+item 29 alpha      │
+--- up further
+item 20 gamma      │
+item 21 alpha      │
+item 22 alpha      ┃
+item 22 beta       │
+item 23 alpha      │
+item 23 beta       │
+item 23 gamma      │
+item 24 alpha      │
+--- down one step
+item 22 beta       │
+item 23 alpha      │
+item 23 beta       ┃
+item 23 gamma      │
+item 24 alpha      │
+item 25 alpha      │
+item 25 beta       │
+item 26 alpha      │
+--- jumped to the start
+item 0 alpha       ┃
+item 1 alpha       │
+item 1 beta        │
+item 2 alpha       │
+item 2 beta        │
+item 2 gamma       │
+item 3 alpha       │
+item 4 alpha       │
+--- end
+item 56 beta       │
+item 56 gamma      │
+item 57 alpha      │
+item 58 alpha      │
+item 58 beta       │
+item 59 alpha      │
+item 59 beta       │
+item 59 gamma      ┃
+--- down to the bottom follows again
+item 56 gamma      │
+item 57 alpha      │
+item 58 alpha      │
+item 58 beta       │
+item 59 alpha      │
+item 59 beta       │
+item 59 gamma      │
+item 60 alpha      ┃
+following true
+--- a hundred thousand
+item 99995 gamma   │
+item 99996 alpha   │
+item 99997 alpha   │
+item 99997 beta    │
+item 99998 alpha   │
+item 99998 beta    │
+item 99998 gamma   │
+item 99999 alpha   ┃
+declared fewer than 20: true
+--- jumped to the middle
+item 50000 alpha   │
+item 50000 beta    │
+item 50000 gamma   │
+item 50001 alpha   │
+item 50002 alpha   ┃
+item 50002 beta    │
+item 50003 alpha   │
+item 50003 beta    │
+declared fewer than 20: true

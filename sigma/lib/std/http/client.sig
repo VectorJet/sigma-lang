@@ -11,7 +11,7 @@
  *   r.status, r.headers.get["Content-Type"], r.body
  *
  * Each request uses a fresh connection with "Connection: close" (no
- * pooling). HTTPS uses the blocking TLS 1.3 client; client_new_with_roots
+ * pooling). HTTPS_PROXY, HTTP_PROXY and NO_PROXY are honoured (std::http::proxy). HTTPS uses the blocking TLS 1.3 client; client_new_with_roots
  * selects a caller-supplied PEM trust bundle instead of system roots.
  * Redirects (301, 302, 303, 307, 308) are followed up to max_redirects,
  * with Go's method rewriting; Authorization and Cookie headers are dropped
@@ -35,6 +35,7 @@ use[std::fs::error];
 use[std::io::reader];
 use[std::platform::syscall::errno];
 use[std::http::codec];
+use[std::http::proxy];
 
 // A reader plus any bytes read past the HTTP header terminator. Streaming
 // responses keep those bytes instead of losing the first body fragment.
@@ -704,6 +705,18 @@ private func hooked_connect_tls[
     deadline_ns: i64,
     roots_pem: str,
 ] return[own tls::TlsStream!codec::HttpError] {
+    expr p = proxy::for_host[true, hostname, port];
+    if[p.bad] { return Err[codec::HttpError.InvalidUrl]; };
+    if[p.host.len > 0] {
+        mut hp: array[u8, 300];
+        mut request: array[u8, 1024];
+        expr k   = tunnel_request[p, hostname, port, hp[..], request[..]]?;
+        expr via = tls::Via[host = p.host, port = p.port, request = request[0 until k] as str];
+        match tls::tls_connect_via_on[rt, via, hostname, port, deadline_ns, roots_pem] {
+            Ok[stream] => { return Ok[stream]; },
+            Err[e] => { return Err[tls_http_error[e]]; },
+        };
+    };
     if[roots_pem.len == 0] {
         match tls::tls_connect_on[rt, hostname, port, deadline_ns] {
             Ok[stream] => { return Ok[stream]; },
@@ -974,7 +987,27 @@ private func stream_core[
     if[use_tls] {
         return stream_tls[rt, client, u.hostname[], port, req, wbuf, rbuf, call];
     };
-    return stream_tcp[rt, hostport_buf[0 until (hostport_len as u64)] as str, req, wbuf, rbuf, call];
+    expr hostport = hostport_buf[0 until (hostport_len as u64)] as str;
+    expr p        = proxy::for_host[false, u.hostname[], port];
+    if[p.bad] { return Err[codec::HttpError.InvalidUrl]; };
+    if[p.host.len == 0] {
+        return stream_tcp[rt, hostport, req, wbuf, rbuf, call];
+    };
+    mut proxy_buf: array[u8, 300];
+    mut absolute: array[u8, 2400];
+    mut auth: array[u8, 512];
+    mut sent        = req;
+    expr n          = absolute_target[hostport, req.target, absolute[..]]?;
+    set sent.target = absolute[0 until n] as str;
+    if[p.login.len > 0] {
+        expr k = proxy::authorization[p.login, auth[..]];
+        if[k < 0] { return Err[codec::HttpError.BufferTooSmall]; };
+        sent.headers.replace["Proxy-Authorization", auth[0 until k] as str];
+    };
+    match ipnet::join_host_port[p.host, p.port, proxy_buf[..]] {
+        Ok[n] => { return stream_tcp[rt, proxy_buf[0 until n] as str, sent, wbuf, rbuf, call]; },
+        Err[e] => { return Err[codec::HttpError.InvalidUrl]; },
+    };
 }
 
 // the wait hook gave up: that, whatever error the read reported
@@ -1100,7 +1133,26 @@ private func send_once[
             Err[e] => { secure.close[]; return Err[e]; },
         };
     };
-    mut stream = connect[hostport, left]?;
+    expr p = proxy::for_host[false, u.hostname[], port];
+    if[p.bad] { return Err[codec::HttpError.InvalidUrl]; };
+    mut proxy_buf: array[u8, 300];
+    mut absolute: array[u8, 2400];
+    mut auth: array[u8, 512];
+    mut dial_to = hostport;
+    if[p.host.len > 0] {
+        match ipnet::join_host_port[p.host, p.port, proxy_buf[..]] {
+            Ok[n] => { set dial_to = proxy_buf[0 until n] as str; },
+            Err[e] => { return Err[codec::HttpError.InvalidUrl]; },
+        };
+        expr n         = absolute_target[hostport, req.target, absolute[..]]?;
+        set req.target = absolute[0 until n] as str;
+        if[p.login.len > 0] {
+            expr k = proxy::authorization[p.login, auth[..]];
+            if[k < 0] { return Err[codec::HttpError.BufferTooSmall]; };
+            req.headers.replace["Proxy-Authorization", auth[0 until k] as str];
+        };
+    };
+    mut stream = connect[dial_to, left]?;
     if[deadline != 0] {
         expr left2 = remaining_ms[deadline];
         if[left2 < 0] {
@@ -1155,12 +1207,59 @@ private func tls_http_error[e: tls::TlsError] return[codec::HttpError] {
     };
 }
 
+// the CONNECT request for hostname:port into out; its length
+private func tunnel_request[
+    p: proxy::Proxy,
+    hostname: str,
+    port: str,
+    hp: mut slice[u8],
+    out: mut slice[u8],
+] return[i64!codec::HttpError] {
+    match ipnet::join_host_port[hostname, port, hp] {
+        Ok[n] => {
+            expr k = proxy::connect_request[p, hp[0 until n] as str, out];
+            if[k < 0] { return Err[codec::HttpError.BufferTooSmall]; };
+            return Ok[k];
+        },
+        Err[e] => { return Err[codec::HttpError.InvalidUrl]; },
+    };
+}
+
+// A plain-http request through a proxy names the whole URL: write
+// "http://" hostport path into out; its length.
+private func absolute_target[
+    hostport: str,
+    path: str,
+    out: mut slice[u8],
+] return[i64!codec::HttpError] {
+    expr scheme = "http://";
+    expr total  = (scheme.len + hostport.len + path.len) as i64;
+    if[total > (out.len as i64)] { return Err[codec::HttpError.BufferTooSmall]; };
+    mut n = 0;
+    over[i = 0 until scheme.len] { set out[n] = scheme[i]; set n += 1; };
+    over[i = 0 until hostport.len] { set out[n] = hostport[i]; set n += 1; };
+    over[i = 0 until path.len] { set out[n] = path[i]; set n += 1; };
+    return Ok[n];
+}
+
 private func connect_tls[
     hostname: str,
     port: str,
     timeout_ms: i64,
     roots_pem: str,
 ] return[own tls::TlsStream!codec::HttpError] {
+    expr p = proxy::for_host[true, hostname, port];
+    if[p.bad] { return Err[codec::HttpError.InvalidUrl]; };
+    if[p.host.len > 0] {
+        mut hp: array[u8, 300];
+        mut request: array[u8, 1024];
+        expr k   = tunnel_request[p, hostname, port, hp[..], request[..]]?;
+        expr via = tls::Via[host = p.host, port = p.port, request = request[0 until k] as str];
+        match tls::tls_connect_via[via, hostname, port, timeout_ms, roots_pem] {
+            Ok[stream] => { return Ok[stream]; },
+            Err[e] => { return Err[tls_http_error[e]]; },
+        };
+    };
     if[roots_pem.len == 0] {
         match tls::tls_connect[hostname, port, timeout_ms] {
             Ok[stream] => { return Ok[stream]; },

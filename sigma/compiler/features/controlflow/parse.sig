@@ -122,7 +122,10 @@ func parse_if_in[] return[i64] {
     expr n = node_at[N_IF, t];
     if[accept[T_LBRACK] == 1] {
         if_set_cond[n, parse_expr[0]];
-        expect[T_RBRACK, "']' after the condition"];
+        // `if[c) {`: take the ')' for the ']' so the body still parses
+        if[expect[T_RBRACK, "']' after the condition"] == 0 && cur_kind[] == T_RPAREN] {
+            advance[];
+        };
     } else {
         // if cond { ... }: accepted, the bracketed form is canonical
         if_set_cond[n, parse_expr_nobrace[]];
@@ -146,7 +149,9 @@ export func parse_guard[] return[i64] {
     expr n = node_at[N_GUARD, t];
     if[expect[T_LBRACK, "'[' after guard"] != 0] {
         guard_set_condition[n, parse_expr[0]];
-        expect[T_RBRACK, "']' after the guard condition"];
+        if[expect[T_RBRACK, "']' after the guard condition"] == 0 && cur_kind[] == T_RPAREN] {
+            advance[];
+        };
     };
     expect[KW_ELSE, "'else' after the guard condition"];
     guard_set_failure[n, parse_block[]];

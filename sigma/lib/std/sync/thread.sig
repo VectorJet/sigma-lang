@@ -37,6 +37,11 @@ store thread {
     private block: i64;
 }
 
+// a handle naming no thread, for slots not in use: join ignores it
+isolated func idle[] return[thread] {
+    return thread[block = 0];
+}
+
 // whether this target runs native threads at all: when false, try_spawn
 // always fails with Unsupported (use io::tasks for concurrency there)
 isolated func available[] return[bool] {

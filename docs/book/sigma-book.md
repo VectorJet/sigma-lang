@@ -9165,7 +9165,9 @@ func main[] {
 Rules:
 
 - The file path is relative to the project root, the `SIGMA.toml`
-  directory.
+  directory. That is the project of the file using `@embedFile`: a module
+  of another project embeds its own project's files. When the file is not
+  there, the root module's project is tried.
 - The path stays inside the project: an absolute path or a `..` segment
   is error S006. Building a package never copies files from elsewhere on
   the machine into the program.
@@ -9556,6 +9558,8 @@ store User {
 
 is shorthand for calling `Serialize[User]` at comptime after the store is
 analyzed — typically producing `serialize[self: User]` and companions.
+`G` is named as at any call: a generator of this module, one imported
+with `use[G from m]`, or `m::G`.
 Name collisions between generated and handwritten entities are the
 ordinary duplicate-definition errors.
 
@@ -9825,6 +9829,38 @@ uses without declaring them resolve where it lands, and code that came
 from an argument keeps the caller's names. Declarations returned among
 statements are S109.
 
+The same rule means that two `@ast` blocks of one generator share no
+locals: a name one declares is fresh there, so the other does not see it
+(C020). Put both uses in one block, or pass the name through a hole.
+
+Inside a generator body, a generator called for its value (not as a
+statement, and not through `@insert`) does not splice anything yet. It
+runs when the outer generator does, on the outer generator's values, and
+gives its code, so generators can share helpers that build code. Type
+values, such as a field's `type` held in a local, bind the helper's type
+parameters, and a helper may call itself:
+
+```sigma
+@comptime func word[t: type] return[expr] {
+    expr n = t.name;
+    return @ast { io::print[n, " "]; };
+}
+
+@comptime func words[T] return[expr] {
+    expr fs    = @fields[T];
+    mut out    = @ast { };
+    mut i: i64 = 0;
+    limit[i < fs.len][i += 1] {
+        expr ft  = fs[i].type;
+        expr one = word[ft];      // runs here, gives code
+        set out  = out ++ one;
+    };
+    return @ast { func show_words[] { out; } };
+}
+```
+
+`@typeName[t]` of such a type value is its name.
+
 ### 22.15.5 Reflection as code
 
 Inside a generator, reflection returns code values rather than strings, so
@@ -9879,6 +9915,8 @@ Inside a generator, an expression that names a type is a value of type
 | `t.name`, `t.kind`, `t.family` | `str` |
 | `t.size`, `t.align`, `t.bits` | `i64` |
 | `t.signed` | `bool` |
+| `t.elem` | `type`: of an array, slice or pointer, `T` of `?T`, or a generic store's first argument |
+| `t.len` | `i64`: an array's length |
 | `t` in an `@ast` hole | the type, where a type goes |
 
 A type constructor is resolved when the generator runs, with the
@@ -14319,7 +14357,10 @@ a tool of the project's own can say the same.
 
 ### 27.11.8 The project's test program (`tests.sig`, `TESTS.toml`)
 
-`sigc test` runs the project's test program, `tests.sig` in the current
+`sigc test file.sig [args...]` builds that one file as a test build
+(27.11.1) and runs it, passing the arguments of 27.11.5.
+
+`sigc test` otherwise runs the project's test program, `tests.sig` in the current
 directory (or `test.sig`), the way `sigc --build` runs `build.sig`
 (Section 24.3). It is compiled for the host to `.sigma-cache/test/tests.runner`,
 and compiled again only when it, a module it imports, or `sigc` changed. It is
@@ -14369,7 +14410,11 @@ skip = "needs a terminal"                 # reported as SKIP, not run
 ```
 
 A suite runs `harness`, then `cmd` and `cmds`; a failing step stops the ones after it. A failing suite shows the last 40 lines of its output. `sigc test --filter
-unit`, `--list` and `-j 3` work as for any harness. A `tests.sig` may do
+unit`, `--list` and `-j 3` work as for any harness. A `-j N` given on the
+command line is also a CPU limit: the run, and every compiler and program it
+starts, stays on `N` CPUs. The suites and their tests draw from one pool of
+`N` slots (`SIGMA_JOBSERVER`, or the pool already set there), so about `N`
+tests run at once in all, and a long suite takes the slots others free. A `tests.sig` may do
 more than `suites[]`, such as adding cases of its own, and may read
 configuration tables of its own with `harness::conf_str`, `conf_int`,
 `conf_bool`, `conf_list` and `conf_keys` (dotted keys, as in

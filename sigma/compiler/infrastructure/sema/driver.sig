@@ -33,7 +33,7 @@ use[sem_err from sigma::compiler::infrastructure::sema::report];
 use[drop_other_arch from sigma::compiler::features::asm::check];
 use[foreign_pass from sigma::compiler::features::interop::check];
 use[check_entry_graph, check_top_stmt, is_top_stmt from sigma::compiler::features::timeline::check];
-use[comptime_consts, run_derives from sigma::compiler::features::comptime::check];
+use[comptime_consts, derives_wait, run_derives from sigma::compiler::features::comptime::check];
 use[ext_check_decl from sigma::compiler::features::comptime::generate];
 use[
     ev_check_listener,
@@ -102,8 +102,14 @@ export func sema_pass_item[it: i64, which: i64, module: i64] {
     guard[!(which == 1 && node_kind[it] == N_STORE && node_con[it] != 0)] else {
         // derive[G]: collect the store, then splice generated declarations
         sem_collect[it];
-        run_derives[it];
+        if[derives_wait[it] == 0] {
+            run_derives[it, 0];
+        };
         return;
+    };
+    if[which == 4 && node_kind[it] == N_STORE && node_con[it] != 0 && derives_wait[it] == 1] {
+        // an imported generator, or imported field types: imports are bound
+        run_derives[it, 1];
     };
     guard[!((which == 1 || which == 4) && node_kind[it] == N_COMPTIME)] else {
         comptime_consts[it, which];

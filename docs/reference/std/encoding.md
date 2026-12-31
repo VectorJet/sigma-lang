@@ -191,3 +191,53 @@ reason and the byte offset, and each later `next[]` returns the same error.
 
 Base64 and hexadecimal encodings are provided by `std::crypto::base64` and
 `std::crypto::hex`.
+
+## Typed JSON
+
+`std::encoding::typed` writes a store's JSON encoder, decoder and JSON Schema
+at compile time from its fields.
+
+```sigma run title="A store to JSON and back"
+use[std::io];
+use[std::encoding::typed];
+
+store City { mut name: str; mut people: i64; mut note: ?str; }
+
+@comptime {
+    typed::Codec[City];
+};
+
+func main[] {
+    mut enc = typed::encoder_new[];
+    mut dec = typed::decoder_new[];
+    mut city = City[name = "Oslo", people = 709000, note = null];
+    to_json_City[addr[city], enc];
+    io::print[enc.text[], "\n"];
+
+    if[dec.parse["{\"name\":\"Bergen\",\"people\":\"many\"}"]] {
+        if[!from_json_City[dec, dec.root, addr[city]]] {
+            io::print[dec.reason[], ": ", dec.where[], "\n"];
+        };
+    };
+    enc.deinit[];
+    dec.deinit[];
+}
+```
+
+```text expect=0
+{"name":"Oslo","people":709000}
+wrong type: people
+```
+
+- Fields may be integers, `bool`, `f32`, `f64`, `str`, a store with a `Codec`
+  of its own, `array[T, N]` or `slice[T]` of those, and `?T` of the non-store
+  ones. Every field is `mut`.
+- A null optional is left out of the JSON and out of the schema's `required`.
+  Unknown keys are ignored when decoding.
+- Decoded `str` and slice fields live as long as the decoder, until its next
+  `parse`.
+- `enc.describe[name, text]` gives the schema a property description, and
+  `schema_City[enc]` writes it.
+
+`std::encoding::jsonschema::validate` checks a parsed value against a parsed
+JSON Schema and reports where and why it fails.

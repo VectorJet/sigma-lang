@@ -29,6 +29,7 @@ use[
     AK_CODE,
     AK_CONSTREF,
     AK_FIELD,
+    AK_GENCALL,
     AK_IN,
     AK_INDEX,
     AK_INSTANCE,
@@ -75,9 +76,13 @@ use[
     TY_F32,
     TY_F64,
     TY_INT,
+    TY_NULL,
+    TY_PTR,
+    TY_SLICE,
     TY_STORE,
     TY_TUPLE,
     TY_TYPE,
+    TY_UNION,
     T_AMP,
     T_ANDAND,
     T_ASSIGN_OFS,
@@ -218,6 +223,7 @@ use[
     from node
 ];
 use[as_subst, as_sym, as_tok, as_ty, as_variant, subst_at, subst_new, sym_h, symbol, tok_txt, ty_h from records];
+use[inst_store_arg from sigma::compiler::features::generics::check];
 use[zork_ref from sigma::zork::context];
 use[zork_error_count, zork_report from sigma::zork::zork];
 use[hex_val from sigma::compiler::infrastructure::lexer::scanner];
@@ -264,7 +270,7 @@ use[msg_name, msg_types, sem_actual, sem_err, sem_warn from sigma::compiler::inf
 use[ctx_stamp from sigma::compiler::infrastructure::context::inject];
 use[mk_node from sigma::compiler::features::contracts::check];
 use[attribute_flag, module_decl from sigma::compiler::features::comptime::check];
-use[gen_target_module from sigma::compiler::features::comptime::generate];
+use[gen_target_module, gen_value_instance from sigma::compiler::features::comptime::generate];
 use[ev_decl_counts from sigma::compiler::features::comptime::events];
 use[type_kind_name from sigma::compiler::meta::ladder::reflect];
 use[type_matches from sigma::compiler::meta::ladder::compare];
@@ -1324,6 +1330,9 @@ export func cte_expr[n: i64] return[i64] {
         if[ak == AK_CALL] {
             return cte_call_node[n];
         };
+        if[ak == AK_GENCALL] {
+            return cte_gen_call[n];
+        };
         if[ak == AK_OUT || ak == AK_PRINT || ak == AK_IN || ak == AK_SCAN] {
             return cte_fail["S054", n, "I/O cannot run at compile time"];
         };
@@ -1447,6 +1456,87 @@ export func cte_call_node[n: i64] return[i64] {
         set G_cte_n    = save_n;
         set G_cte_base = save_base;
         set G_cte_mut  = save_mut;
+        return ok;
+    };
+}
+
+// a generator called inside a running generator (book 22.15.4): an
+// instance for the values it is given, run in its own frame. 1 and
+// G_cte_v = its code
+func cte_gen_call[n: i64] return[i64] {
+    @unsafe {
+        if[cte_tick[n] == 0] {
+            return 0;
+        };
+        expr cnt   = count_args[apply_args[n]];
+        expr vals  = fe_alloc[(cnt +% 1) *% 8];
+        expr tys   = fe_alloc[(cnt +% 1) *% 8];
+        mut i: i64 = 0;
+        mut a: i64 = apply_args[n];
+        limit[a != 0] {
+            if[cte_expr[a] == 0] {
+                return 0;
+            };
+            mut ty: i64 = 0;
+            if[cv_kind[G_cte_v] == CV_TYPE] {
+                set ty = as_type_value[G_cte_v].ty;
+            };
+            set deref[bitcast[vals +% i *% 8, rawptr], i64] = G_cte_v;
+            set deref[bitcast[tys +% i *% 8, rawptr], i64]  = ty;
+            set i += 1;
+            set a = node_next[a];
+        };
+        if[G_cte_depth >= cte_max_depth[]] {
+            return cte_fail[
+                "S053",
+                n,
+                "Compile-time evaluation exceeded its recursion limit (1024; -Z cte-depth=N)",
+            ];
+        };
+        expr g  = node_e[n];
+        expr fn = gen_value_instance[g, vals, tys];
+        if[fn == 0] {
+            set G_cte_failed = 1;
+            return 0;
+        };
+        expr save_base = G_cte_base;
+        expr save_n    = G_cte_n;
+        expr save_mut  = G_cte_mut;
+        expr save_gen  = G_cte_gen;
+        set G_cte_base = G_cte_n;
+        set G_cte_depth += 1;
+        set G_cte_mut = 1;
+        set G_cte_gen = fn;
+        set i         = 0;
+        mut p: i64    = node_c[fn];
+        limit[p != 0] {
+            cte_bind[node_e[p], deref[bitcast[vals +% i *% 8, rawptr], i64]];
+            set i += 1;
+            set p = node_next[p];
+        };
+        set G_cte_sig = 0;
+        cte_stmts[node_a[node_e[fn]]];
+        mut ok: i64 = 1;
+        if[G_cte_failed == 1] {
+            set ok = 0;
+        } elif[G_cte_sig == 1] {
+            set G_cte_v = G_cte_ret;
+        } else {
+            set G_cte_v = cv_code[0, CODE_DECLS];
+        };
+        set G_cte_sig = 0;
+        set G_cte_depth -= 1;
+        set G_cte_n    = save_n;
+        set G_cte_base = save_base;
+        set G_cte_mut  = save_mut;
+        set G_cte_gen  = save_gen;
+        if[ok == 1 && cv_code_cat[G_cte_v] == 0] {
+            return cte_fail[
+                "S062",
+                n,
+                msg_name["Generator '", node_a[g], node_b[g], "' returned a value that is not code"],
+            ];
+        };
         return ok;
     };
 }
@@ -3678,7 +3768,30 @@ export func cte_type_value[n: i64] return[i64] {
     return 1;
 }
 
-// t.name / .kind / .family / .size / .align / .bits / .signed
+// T for the union ?T (T | null), else 0
+func optional_inner[t: i64] return[i64] {
+    expr a = as_ty[t].a;
+    if[a == 0] {
+        return 0;
+    };
+    expr b = as_variant[a].next;
+    if[b == 0 || as_variant[b].next != 0] {
+        return 0;
+    };
+    expr x = as_variant[a].payload;
+    expr y = as_variant[b].payload;
+    if[x != 0 && as_ty[x].kind == TY_NULL] {
+        return y;
+    };
+    if[y != 0 && as_ty[y].kind == TY_NULL] {
+        return x;
+    };
+    return 0;
+}
+
+// t.name / .kind / .family / .size / .align / .bits / .signed, and for an
+// array, slice or pointer .elem (a generic store: its first argument), and
+// an array's .len
 export func cte_type_field[n: i64] return[i64] {
     @unsafe {
         if[cte_expr[member_object[n]] == 0] {
@@ -3713,6 +3826,32 @@ export func cte_type_field[n: i64] return[i64] {
         };
         if[range_is[fp, fl, "align"] == 1] {
             set G_cte_v = bi_from[ty_align[t]];
+            return 1;
+        };
+        if[range_is[fp, fl, "len"] == 1] {
+            if[tk != TY_ARRAY] {
+                return cte_fail["S062", n, "Only an array type has a .len"];
+            };
+            set G_cte_v = bi_from[as_ty[t].b];
+            return 1;
+        };
+        if[range_is[fp, fl, "elem"] == 1] {
+            mut e: i64 = 0;
+            if[tk == TY_ARRAY || tk == TY_SLICE || tk == TY_PTR] {
+                set e = as_ty[t].a;
+            } elif[tk == TY_STORE] {
+                set e = inst_store_arg[t];
+            } elif[tk == TY_UNION && as_ty[t].c == 0] {
+                set e = optional_inner[t];
+            };
+            if[e == 0] {
+                return cte_fail["S062", n, "This type has no element type"];
+            };
+            expr v                    = fe_alloc[sizeof[type_value] as i64];
+            set as_type_value[v].kind = CV_TYPE;
+            set as_type_value[v].ty   = e;
+            set as_type_value[v].node = type_name_node[e, n];
+            set G_cte_v               = v;
             return 1;
         };
         if[range_is[fp, fl, "bits"] == 1] {

@@ -537,6 +537,22 @@ export func inst_find[d: i64, tyargs: i64] return[i64] {
     };
 }
 
+// the first type argument of the generic store instance t, or 0
+export func inst_store_arg[t: i64] return[i64] {
+    @unsafe {
+        mut r: i64 = G_insts;
+        limit[r != 0] {
+            expr clone = deref[bitcast[r +% 16, rawptr], i64];
+            expr args  = deref[bitcast[r +% 8, rawptr], i64];
+            if[node_kind[clone] == N_STORE && node_ty[clone] == t && args != 0] {
+                return as_ty[args].a;
+            };
+            set r = deref[bitcast[r +% 40, rawptr], i64];
+        };
+        return 0;
+    };
+}
+
 export func inst_new[d: i64, tyargs: i64, clone: i64, isym: ptr[symbol], owner: i64] return[i64] {
     @unsafe {
         expr r                                   = fe_alloc[48];

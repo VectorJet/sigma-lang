@@ -101,3 +101,35 @@ private effect[none] func vouches_call[x: i64] {
 private func said[x: i64] {
     io::print[x, "\n"];
 }
+
+// a binding read only through a hole of a generator's @ast names, and a
+// loop in quoted code (linted before it is ever checked)
+store holed {
+    id: i64;
+}
+
+// writes the id
+func show_holed[x: holed] {
+    io::out[x.id];
+}
+
+// a function that shows a value of T
+@comptime func Show[T] return[expr] {
+    expr sn = T.name;
+    mut loop_ = @ast {
+        over[j = 0 until x.id] {
+            io::out[j];
+        };
+    };
+    return @ast {
+        // shows x, three times over
+        func both[x: T] {
+            show_(sn)[x];
+            loop_;
+        }
+    };
+}
+
+@comptime {
+    Show[holed];
+};

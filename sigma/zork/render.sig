@@ -310,6 +310,41 @@ export func zork_gutter[pos: i64] return[i64] {
     return buf_len[digits] +% 2;
 }
 
+/*
+ * the place in the module's source that position pos of an interface text
+ * stands for, as line << 24 | column, or 0 when it is not known. Items
+ * whose bodies an interface keeps are laid out as written, below a `//#N`
+ * line giving the source line they start at (iface_item_exact); `//#0`
+ * ends them
+ */
+export func zork_iface_pos[src: i64, pos: i64] return[i64] {
+    expr data = zork_source_text[src];
+    if[data == 0 || pos == 0] {
+        return 0;
+    };
+    expr n          = zork_source_len[src];
+    mut line: i64   = 1;
+    mut anchor: i64 = 0;
+    mut at: i64     = 0;
+    mut k: i64      = 0;
+    limit[k < n && line < (pos >> 24)][k +%= 1] {
+        if[byte_of[data +% k] == CH_NL] {
+            set line += 1;
+        } elif[byte_of[data +% k] == '/' as i64 && k +% 3 < n && (k == 0 || byte_of[data +% k -% 1] == CH_NL) && byte_of[data +% k +% 1] == '/' as i64 && byte_of[data +% k +% 2] == '#' as i64] {
+            set anchor = 0;
+            set at     = line;
+            mut d: i64 = k +% 3;
+            limit[d < n && byte_of[data +% d] >= '0' as i64 && byte_of[data +% d] <= '9' as i64][d +%= 1] {
+                set anchor = anchor * 10 + byte_of[data +% d] - '0' as i64;
+            };
+        };
+    };
+    if[anchor == 0] {
+        return 0;
+    };
+    return ((anchor + line - at - 1) << 24) | (pos & 16777215);
+}
+
 // ` --> path:line:col`
 export func zork_render_arrow[b: i64, src: i64, pos: i64, gutter: i64] {
     zork_pad[b, gutter -% 2];
@@ -321,6 +356,12 @@ export func zork_render_arrow[b: i64, src: i64, pos: i64, gutter: i64] {
         buf_int[b, line];
         buf_byte[b, CH_COLON];
         buf_int[b, zork_display_col[src, line, pos & 16777215]];
+    } elif[pos != 0 && zork_iface_pos[src, pos] != 0] {
+        expr at = zork_iface_pos[src, pos];
+        buf_byte[b, CH_COLON];
+        buf_int[b, at >> 24];
+        buf_byte[b, CH_COLON];
+        buf_int[b, at & 16777215];
     };
     buf_byte[b, CH_NL];
 }
@@ -837,7 +878,15 @@ export func zork_render_json[b: i64, banner: i64, kind_text: cstr, code: i64, ms
         buf_cstr[b, "{\"physicalLocation\":{\"artifactLocation\":{\"uri\":"];
         zork_json_str[b, zork_shown_path[zork_source_path[src]]];
         buf_byte[b, 125];
-        if[pos != 0 && zork_source_iface[src] == 0] {
+        if[zork_source_iface[src] == 1 && zork_iface_pos[src, pos] != 0] {
+            expr at = zork_iface_pos[src, pos];
+            buf_cstr[b, ",\"region\":{\"startLine\":"];
+            buf_int[b, at >> 24];
+            buf_cstr[b, ",\"startColumn\":"];
+            buf_int[b, at & 16777215];
+            buf_byte[b, 125];
+            buf_cstr[b, "}}"];
+        } elif[pos != 0 && zork_source_iface[src] == 0] {
             buf_cstr[b, ",\"region\":{\"startLine\":"];
             buf_int[b, pos >> 24];
             buf_cstr[b, ",\"startColumn\":"];

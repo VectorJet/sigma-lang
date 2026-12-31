@@ -215,6 +215,20 @@ func check_walk[n: str] {
     test::check[r.code == 0, harness::cat[["walk: ", both[r]]]];
 }
 
+// a project's own nit.sig, outside the toolchain's tree: the runner it
+// builds embeds the toolchain's files, found in the toolchain's project
+func check_own_runner[n: str] {
+    expr w = harness::tmpdir[];
+    harness::write[harness::cat[[w, "/SIGMA.toml"]], "[package]\nname = \"own\"\n"];
+    harness::write[
+        harness::cat[[w, "/nit.sig"]],
+        "use[std::nit::runner];\n\nfunc main[] return[i64] {\n    return runner::run[];\n}\n",
+    ];
+    harness::write[harness::cat[[w, "/a.sig"]], "func main[] {\n}\n"];
+    expr r = sigc[["nit", "a.sig"], w];
+    test::check[r.code == 0, harness::cat[["own nit.sig: ", both[r]]]];
+}
+
 // the lints reach the program only through std::syntax (N2b): no
 // compiler or Zork module is imported by check.sig, lints.sig or the runner
 func check_facade_only[n: str] {
@@ -254,6 +268,7 @@ func main[] return[i64] {
     harness::case["explain", check_explain];
     harness::case["command line", check_cli];
     harness::case["walk", check_walk];
+    harness::case["a project's nit.sig", check_own_runner];
     harness::case["facade only", check_facade_only];
     return harness::finish[];
 }

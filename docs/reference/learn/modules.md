@@ -44,6 +44,29 @@ func main[] {
 - A declaration is visible to other modules unless it is marked `private`. A use of
   `words::is_space` in `main.sig` is C040.
 
+## A folder of modules
+
+A larger program often keeps its root module beside a folder of the same name:
+
+```text
+app.sig
+app/components/header.sig
+app/components/theme.sig
+```
+
+A module path is looked up from the folder of the importing file, then from the
+project root (the folder holding `SIGMA.toml`), the working directory, the
+installed library and each `-L` folder. So the root module imports the header by
+its whole path:
+
+```text
+use[app::components::header];     // in app.sig
+use[theme];                       // in header.sig: the file beside it
+```
+
+`use[components::header]` in `app.sig` would look for `components/header.sig`
+beside `app.sig`, find nothing and stop with D039, which lists the files tried.
+
 ## Import forms
 
 | Import | Reference |

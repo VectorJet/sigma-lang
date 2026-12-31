@@ -5,7 +5,8 @@
  * send blocks while the channel is full, recv while it is empty; close wakes
  * everyone, after which send fails and recv drains what is left, then fails.
  *
- *   use[channel_new from std::sync::channel];
+ * channel_new is internal: code outside std uses std::sync::shared's Chan[T].
+ *
  *   match channel_new[i64][a, 16] { Ok[ch] => ..., Err[e] => ... };
  *   share bitcast[addr[ch], i64]; in a thread:
  *       expr c = bitcast[ca, ptr[channel[i64]]];  c.send[7];  c.recv_into[dst];

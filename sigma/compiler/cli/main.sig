@@ -583,6 +583,18 @@ export func fe_main[argc: i64, argv: i64] return[i64] {
             return tool_cli[cli_argv_at[argv, 1], argc, argv];
         };
         if[cstr_eq[cstr_addr[cli_argv_at[argv, 1]], "test"] == 1] {
+            // a source file: its own tests, not the project's test program
+            if[argc > 2] {
+                expr tf = cli_argv_at[argv, 2];
+                if[(ends_with[cstr_addr[tf], ".sig"] == 1 || ends_with[cstr_addr[tf], ".sigs"] == 1) && path_exists[cstr_addr[tf]] == 1] {
+                    expr rest  = vec_new[];
+                    mut k: i64 = 2;
+                    limit[k < argc][k +%= 1] {
+                        vec_push[rest, cli_argv_at[argv, k]];
+                    };
+                    return run_program[tf, 2, rest];
+                };
+            };
             expr trc = tool_cli["test", argc, argv];
             // the module caches stay under SIGMA_CACHE_MAX (unit.sig)
             unit_cache_gc[];

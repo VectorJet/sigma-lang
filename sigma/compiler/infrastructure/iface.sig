@@ -104,6 +104,25 @@ use[unary_operand from sigma::compiler::features::expressions::ast];
 use[effect_canon_to from sigma::compiler::features::effects::sets];
 use[effect_to_write from sigma::compiler::features::effects::infer];
 
+// 1 while an item is written as laid out in its source: the line breaks and
+// columns are kept, so a diagnostic in it has a place (zork_iface_pos)
+mut G_if_exact: i64 = 0;
+
+/*
+ * an item whose whole body the interface keeps and the importer checks (a
+ * generator, a generic declaration): laid out as written, below a `//#N`
+ * line naming its first source line
+ */
+func iface_item_exact[b: i64, it: i64] {
+    buf_cstr[b, "//#"];
+    buf_int[b, tok_pos[node_spant[it] +% node_span0[it] *% TOK_SIZE] >> 24];
+    buf_byte[b, 10];
+    set G_if_exact = 1;
+    iface_item[b, it, 0];
+    set G_if_exact = 0;
+    buf_cstr[b, "//#0\n"];
+}
+
 export func iface_toks[b: i64, toks: i64, i: i64, j: i64] {
     mut k: i64    = i;
     mut prev: i64 = 0 -% 1;
@@ -113,7 +132,38 @@ export func iface_toks[b: i64, toks: i64, i: i64, j: i64] {
             break;
         };
         expr line = tok_pos[t] >> 24;
-        if[prev >= 0] {
+        if[G_if_exact == 1] {
+            // to the token's own line and column, from where the last one ended
+            mut col: i64 = 1;
+            if[prev >= 0] {
+                expr pt     = t -% TOK_SIZE;
+                mut pl: i64 = prev;
+                mut pe: i64 = (tok_pos[pt] & 16777215) +% as_tok[pt].len;
+                if[as_tok[pt].kind == T_RAWBLOCK] {
+                    set pe = 0;
+                };
+                mut m: i64 = 0;
+                limit[m < as_tok[pt].len][m +%= 1] {
+                    if[byte_at[tok_txt[pt], m] == 10] {
+                        set pl +%= 1;
+                        set pe = as_tok[pt].len -% m;
+                    };
+                };
+                if[line > pl] {
+                    limit[pl < line][pl +%= 1] {
+                        buf_byte[b, 10];
+                    };
+                } else {
+                    set col = pe;
+                    if[col < 1] {
+                        set col = 1;
+                    };
+                };
+            };
+            limit[col < (tok_pos[t] & 16777215)][col +%= 1] {
+                buf_byte[b, 32];
+            };
+        } elif[prev >= 0] {
             expr pt = t -% TOK_SIZE;
             if[line != prev] {
                 buf_byte[b, 10];
@@ -714,7 +764,10 @@ export func iface_write_body[prog: i64] return[i64] {
             iface_const[b, it];
         } elif[is_generic_decl[it] == 1] {
             iface_item_zork_attrs[b, it];
-            iface_item[b, it, 0];
+            iface_item_exact[b, it];
+        } elif[k == N_FUNC && (node_flags[it] & (F_COMPTIME | F_MACRO)) != 0 && effect_to_write[it] == 0] {
+            iface_item_zork_attrs[b, it];
+            iface_item_exact[b, it];
         } else {
             iface_item_zork_attrs[b, it];
             iface_item[b, it, item_fns[it]];

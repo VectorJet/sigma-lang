@@ -49,7 +49,7 @@ use[std::sync::atomic];
 use[std::time::clock];
 use[std::crypto::base64];
 use[term::input];
-use[Block, alloc, borrow, byte_at, bytes_of, none, put, put_byte, text_at, word from term::heapbuf];
+use[Block, alloc, borrow, byte_at, bytes_of, grow, next_cap, none, put, put_byte, text_at, word from term::heapbuf];
 
 // what enter turns on
 const MOUSE: i64  = 1;  // clicks, drags, motion and the wheel (SGR reporting)
@@ -63,8 +63,8 @@ const OUTPUT: i64 = 16; // output processing stays on ("\n" written as "\r\n"): 
 const KIND_RESIZE: i64 = 6;
 
 const QUEUE_MAX: i64 = 512;
-const TEXT_MAX: i64  = 262144;
-const E_WORDS: i64   = 10; // kind, action, mods, code, base, x, y, text offset, text length, flags
+const TEXT_CAP: i64  = 16384; // a poll's text starts here and grows (a large paste)
+const E_WORDS: i64   = 10;    // kind, action, mods, code, base, x, y, text offset, text length, flags
 
 store session {
     mut in_fd:  i64;
@@ -90,6 +90,7 @@ store session {
     mut count:             i64;
     mut text:              Block;
     mut text_len:          i64;
+    mut text_cap:          i64;
     mut readbuf:           Block;
     mut clipboard:         Block; // most recent OSC 52 response, UTF-8 bytes
     mut clipboard_len:     i64;
@@ -100,6 +101,55 @@ store session {
     mut fd_hit:            bool; // the last poll_with saw its descriptor readable
     mut headless:          bool; // synthetic events only; no tty is touched
     mut staged:            bool; // injected events are waiting for the next poll
+    // descriptors poll waits on besides the terminal, and which of them the
+    // last poll found readable (bit k for watched[k])
+    mut watched: array[i64, 32];
+    mut nwatch:  i64;
+    mut hits:    i64;
+
+    // Makes every later poll also return when fd is readable (or hung up):
+    // a socket, a pipe, a mailbox's fd[]. Drain or unwatch a descriptor that
+    // is ready, or each poll returns at once. False when 32 are watched.
+    op watch[self: noescape ptr[session], fd: i64] return[bool] {
+        if[fd < 0] {
+            return false;
+        };
+        mut k: i64 = 0;
+        limit[k < self.nwatch][k += 1] {
+            if[self.watched[k] == fd] {
+                return true;
+            };
+        };
+        if[self.nwatch >= 32] {
+            return false;
+        };
+        set self.watched[self.nwatch] = fd;
+        set self.nwatch += 1;
+        return true;
+    }
+
+    op unwatch[self: noescape ptr[session], fd: i64] {
+        mut k: i64 = 0;
+        limit[k < self.nwatch][k += 1] {
+            if[self.watched[k] == fd] {
+                set self.nwatch -= 1;
+                set self.watched[k] = self.watched[self.nwatch];
+                set self.hits       = 0;
+                return;
+            };
+        };
+    }
+
+    // whether the last poll found the watched descriptor fd readable
+    op readable[self: noescape ptr[session], fd: i64] return[bool] {
+        mut k: i64 = 0;
+        limit[k < self.nwatch][k += 1] {
+            if[self.watched[k] == fd] {
+                return (self.hits & (1 << k)) != 0;
+            };
+        };
+        return false;
+    }
 
     // Takes over the terminal (MOUSE / PASTE / FOCUS as asked). False when
     // input is not a terminal.
@@ -328,7 +378,8 @@ func session_new[] return[session] {
         rows = 24,
         queue = alloc[QUEUE_MAX * E_WORDS * 8],
         count = 0,
-        text = alloc[TEXT_MAX],
+        text = alloc[TEXT_CAP],
+        text_cap = TEXT_CAP,
         text_len = 0,
         readbuf = alloc[4096],
         clipboard = alloc[3000],
@@ -340,6 +391,9 @@ func session_new[] return[session] {
         fd_hit = false,
         headless = false,
         staged = false,
+        watched = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        nwatch = 0,
+        hits = 0,
     ];
 }
 
@@ -562,18 +616,46 @@ private func read_some_with[s: noescape ptr[session], extra: i64, timeout_ms: i6
             set wait = until;
         };
     };
-    expr ready = terminal::wait_readable[s.in_fd, extra, wait];
-    expr now   = clock::nanos[];
-    if[(ready & terminal::READY_A) != 0] {
+    expr extra_ready = wait_input[s, s.in_fd, extra, wait];
+    expr now         = clock::nanos[];
+    if[(extra_ready & terminal::READY_A) != 0] {
         expr n = terminal::read_fd[s.in_fd, bytes_of[s.readbuf, 4096]];
         if[n > 0] {
             feed[s, s.readbuf, n, now];
         };
     };
-    mut extra_ready = (ready & terminal::READY_B) != 0;
     // expire a pending unit
     feed[s, s.readbuf, 0, now];
-    return extra_ready;
+    return (extra_ready & terminal::READY_B) != 0;
+}
+
+// wait on a, b and the watched descriptors (negative ones are skipped):
+// READY_A | READY_B as wait_readable says, the watched ones into s.hits
+private func wait_input[s: noescape ptr[session], a: i64, b: i64, timeout_ms: i64] return[i64] {
+    mut words: array[i64, 34];
+    set words[0] = terminal::poll_word[a];
+    set words[1] = terminal::poll_word[b];
+    mut k: i64   = 0;
+    limit[k < s.nwatch][k += 1] {
+        set words[2 + k] = terminal::poll_word[s.watched[k]];
+    };
+    if[terminal::wait_many[words[..], 2 + s.nwatch, timeout_ms] <= 0] {
+        return 0;
+    };
+    set k = 0;
+    limit[k < s.nwatch][k += 1] {
+        if[terminal::poll_ready[words[2 + k]]] {
+            set s.hits = s.hits | (1 << k);
+        };
+    };
+    mut ready: i64 = 0;
+    if[terminal::poll_ready[words[0]]] {
+        set ready = terminal::READY_A;
+    };
+    if[terminal::poll_ready[words[1]]] {
+        set ready = ready | terminal::READY_B;
+    };
+    return ready;
 }
 
 private func feed[s: noescape ptr[session], a: Block, n: i64, now: i64] {
@@ -639,9 +721,11 @@ private func take[s: noescape ptr[session], sp: noescape ptr[input::sink]] {
 }
 
 private func copy_text[s: noescape ptr[session], a: Block, n: i64] return[i64] {
-    mut k = n;
-    if[s.text_len + k > TEXT_MAX] {
-        set k = TEXT_MAX - s.text_len;
+    expr k = n;
+    if[s.text_len + k > s.text_cap] {
+        expr more      = next_cap[s.text_cap, s.text_len + k];
+        set s.text     = grow[s.text, s.text_len, more];
+        set s.text_cap = more;
     };
     mut i: i64 = 0;
     limit[i < k][i += 1] {
@@ -805,8 +889,9 @@ private func query_cursor_position[s: noescape ptr[session], timeout_ms: i64] re
 }
 
 func poll_events_with[s: noescape ptr[session], fd: i64, timeout_ms: i64] return[i64] {
+    set s.hits = 0;
     if[s.headless] {
-        return poll_headless[s];
+        return poll_headless[s, timeout_ms];
     };
     set s.count    = 0;
     set s.text_len = 0;
@@ -816,7 +901,7 @@ func poll_events_with[s: noescape ptr[session], fd: i64, timeout_ms: i64] return
         return s.count;
     };
     expr start = clock::nanos[];
-    limit[s.count == 0 && !s.fd_hit] {
+    limit[s.count == 0 && !s.fd_hit && s.hits == 0] {
         mut left = timeout_ms;
         if[timeout_ms >= 0] {
             set left = timeout_ms - (clock::nanos[] - start) / 1000000;
@@ -839,10 +924,14 @@ func poll_events_with[s: noescape ptr[session], fd: i64, timeout_ms: i64] return
 }
 
 // a headless poll returns the events injected since the last poll, then none
-private func poll_headless[s: noescape ptr[session]] return[i64] {
+private func poll_headless[s: noescape ptr[session], timeout_ms: i64] return[i64] {
     if[s.staged] {
         set s.staged = false;
+        wait_input[s, 0 - 1, 0 - 1, 0];
         return s.count;
+    };
+    if[s.nwatch > 0] {
+        wait_input[s, 0 - 1, 0 - 1, timeout_ms];
     };
     set s.count    = 0;
     set s.text_len = 0;
@@ -850,8 +939,9 @@ private func poll_headless[s: noescape ptr[session]] return[i64] {
 }
 
 func poll_events[s: noescape ptr[session], timeout_ms: i64] return[i64] {
+    set s.hits = 0;
     if[s.headless] {
-        return poll_headless[s];
+        return poll_headless[s, timeout_ms];
     };
     set s.count    = 0;
     set s.text_len = 0;
@@ -861,7 +951,7 @@ func poll_events[s: noescape ptr[session], timeout_ms: i64] return[i64] {
         return s.count;
     };
     expr start = clock::nanos[];
-    limit[s.count == 0] {
+    limit[s.count == 0 && s.hits == 0] {
         mut left = timeout_ms;
         if[timeout_ms >= 0] {
             set left = timeout_ms - (clock::nanos[] - start) / 1000000;

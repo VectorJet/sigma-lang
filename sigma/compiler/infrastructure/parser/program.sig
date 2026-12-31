@@ -240,7 +240,7 @@ use[
     decl_tests,
     from sigma::compiler::features::decl::english
 ];
-use[parse_expr from sigma::compiler::features::expressions::parse];
+use[parse_args, parse_expr from sigma::compiler::features::expressions::parse];
 use[parse_limit, parse_over from sigma::compiler::features::loops::parse];
 use[parse_block, parse_guard, parse_if from sigma::compiler::features::controlflow::parse];
 use[parse_bind from sigma::compiler::features::bindings::parse];
@@ -682,8 +682,8 @@ export func parse_item[] return[i64] {
             expr dt = advance[];
             set n   = node_text[N_ATTR, dt];
             expect[T_LBRACK, "'['"];
-            node_set_d[n, ident_list[]];
-            expect[T_RBRACK, "']'"];
+            // G or m::G, as a generator is named where it is called
+            node_set_d[n, parse_args[T_RBRACK]];
         } elif[(at_id[W_PRED] == 1 || at_id[W_PREDICATE] == 1) && peek_kind[1] == T_IDENT && G_frag == 0] {
             set n = parse_pred[];
         } elif[(at_id[W_CONSTRAINT] == 1 || at_id[W_INTERFACE] == 1) && peek_kind[1] == T_IDENT && G_frag == 0] {

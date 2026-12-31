@@ -13,6 +13,7 @@ use[
     AK_CONSTREF,
     AK_FIELD,
     AK_FUNCREF,
+    AK_INSERT,
     AK_INSTANCE,
     AK_LEN,
     AK_MODREF,
@@ -205,6 +206,7 @@ use[as_sym, as_ty, as_variant, sym_h, sym_some, symbol, ty_h from records];
 use[zork_source_path from sigma::zork::sources];
 use[
     zork_edit,
+    zork_fix,
     zork_line,
     zork_module,
     zork_note,
@@ -2257,9 +2259,26 @@ export func check_type_name[n: i64, args: i64, want: i64] return[i64] {
         sem_err["S007", args, "@typeName takes one value: @typeName[v]"];
         return set_ty[n, ty_error[]];
     };
-    expr t = check_value[args, 0];
+    mut t: i64 = 0;
+    if[node_kind[args] == N_IDENT && gbind_find[ident_name[args], ident_name_len[args]] != 0] {
+        set t = gbind_find[ident_name[args], ident_name_len[args]];
+    } elif[is_type_expr[args] == 1] {
+        set t = resolve_type[args];
+    } else {
+        set t = check_value[args, 0];
+    };
     if[as_ty[t].kind == TY_ERROR] {
         return set_ty[n, ty_error[]];
+    };
+    if[as_ty[t].kind == TY_TYPE && gen_checking[] == 1] {
+        // a type value a generator holds: its name is known when it runs
+        @unsafe {
+            set deref[bitcast[n, rawptr], i64] = N_MEMBER;
+        };
+        member_set_object[n, args];
+        member_set_name[n, cstr_addr["name"]];
+        member_set_name_len[n, 4];
+        return check_expr[n, want];
     };
     expr tn = ty_name[t];
     make_str_lit[n, tn, cstr_len[tn]];
@@ -2443,6 +2462,7 @@ export func check_intrinsic[n: i64, want: i64] return[i64] {
             expr inx = node_next[n];
             node_copy[n, args];
             node_set_next[n, inx];
+            node_set_f[n, AK_INSERT];
             return check_expr[n, want];
         };
         if[range_is[cn, cl, "@decls"] == 1 && args == 0] {
@@ -2618,6 +2638,8 @@ export func compare_err[n: i64, lt: i64, rt: i64] {
     } elif[as_ty[lt].kind == TY_INT && as_ty[rt].kind == TY_INT && as_ty[lt].b != as_ty[rt].b] {
         zork_ref["3.3.2"];
         set hint = cstr_addr[": signedness never changes implicitly, so convert one side with `as`"];
+    } elif[(as_ty[lt].kind == TY_UNION && as_ty[rt].kind == TY_NULL) || (as_ty[lt].kind == TY_NULL && as_ty[rt].kind == TY_UNION)] {
+        zork_fix["Test for presence with match: match x { null => {}, _ => {}, };"];
     };
     sem_types[lt, rt];
     sem_err["S004", n, msg_types["Cannot compare ", lt, " with ", rt, cstr_at[hint]]];

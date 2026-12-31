@@ -216,6 +216,41 @@ func showcase_case[n: str] {
 }
 
 
+// a program under tests/term: built, run, its output compared with name.out
+func golden_run[name: str] {
+    if[!build[harness::cat[["tests/term/", name, ".sig"]], name]] {
+        return;
+    };
+    mut c = cmd::new[];
+    c.arg[exe[name]];
+    expr r = harness::run[c];
+    if[r.code != 0] {
+        test::fail[harness::cat[[name, " exit ", harness::itoa[r.code], ": ", r.err]]];
+        return;
+    };
+    harness::golden[harness::cat[["tests/term/", name, ".out"]], r.out];
+}
+
+func widgets_case[n: str] {
+    golden_run["widgets_headless"];
+}
+
+func views_case[n: str] {
+    golden_run["views_headless"];
+}
+
+func composer_case[n: str] {
+    golden_run["composer_headless"];
+}
+
+func vlist_case[n: str] {
+    golden_run["vlist_headless"];
+}
+
+func events_case[n: str] {
+    golden_run["events_headless"];
+}
+
 func headless_case[n: str] {
     if[!build["tests/term/headless_snapshot.sig", "headless_snapshot"]] {
         return;
@@ -240,5 +275,10 @@ func main[] return[i64] {
     harness::case["tui showcase", showcase_case];
     harness::case["tea program demo", tea_case];
     harness::case["headless snapshot", headless_case];
+    harness::case["headless widgets", widgets_case];
+    harness::case["headless events", events_case];
+    harness::case["vlist", vlist_case];
+    harness::case["composer", composer_case];
+    harness::case["headless views", views_case];
     return harness::finish[];
 }

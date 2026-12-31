@@ -2063,15 +2063,17 @@ func collect_quote[n: i64] {
     expr k = nk[n];
     if[k == syntax::Kind.Ident] {
         add_use[name_p[n], name_n[n]];
-    } elif[name_n[n] > 0] {
-        expr p     = name_p[n];
-        expr len   = name_n[n];
-        mut l: i64 = 0;
-        limit[l < len && byte_of[p +% l] != 40][l +%= 1] {};
-        if[l < len] {
+    };
+    // the holes of a template name, an identifier or not: a_(x)_(y)
+    expr p     = name_p[n];
+    expr len   = name_n[n];
+    mut l: i64 = 0;
+    limit[l < len][l +%= 1] {
+        if[byte_of[p +% l] == 40] {
             mut r: i64 = l +% 1;
             limit[r < len && byte_of[p +% r] != 41][r +%= 1] {};
             add_use[p +% l +% 1, r -% l -% 1];
+            set l = r;
         };
     };
     expr kids = nd[n].children[];

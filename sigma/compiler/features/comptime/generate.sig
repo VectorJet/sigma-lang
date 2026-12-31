@@ -155,6 +155,70 @@ export func gen_check[fn: i64] {
     set G_gen_checking = save;
 }
 
+/*
+ * the instance for a call of generator g that runs while another one does
+ * (book 22.15.4): its arguments are values by now, so a parameter given a
+ * type (tys[i] != 0) is bound to it as a generic, and the other values
+ * move down vals in the order of the value parameters left. 0 when it
+ * failed (already reported)
+ */
+export func gen_value_instance[g: i64, vals: i64, tys: i64] return[i64] {
+    @unsafe {
+        expr before = zork_error_count[];
+        expr clone  = quote_clone[g, 0, 0, 0];
+        // gen[T] with only generics: the arguments are theirs
+        if[node_f[clone] != 0 && node_c[clone] == 0] {
+            mut gp: i64 = node_f[clone];
+            mut gi: i64 = 0;
+            limit[gp != 0] {
+                node_set_ty[gp, deref[bitcast[tys +% gi *% 8, rawptr], i64]];
+                set gi += 1;
+                set gp = node_next[gp];
+            };
+        } else {
+            expr ghead                             = fe_alloc[8];
+            expr vhead                             = fe_alloc[8];
+            set deref[bitcast[ghead, rawptr], i64] = node_f[clone];
+            mut p: i64                             = node_c[clone];
+            mut i: i64                             = 0;
+            mut j: i64                             = 0;
+            limit[p != 0] {
+                expr pn = node_next[p];
+                expr ty = deref[bitcast[tys +% i *% 8, rawptr], i64];
+                node_set_next[p, 0];
+                if[ty != 0 && gen_is_type_param[p] == 1] {
+                    node_set_ty[p, ty];
+                    list_append[ghead, p];
+                } else {
+                    expr v                                          = deref[bitcast[vals +% i *% 8, rawptr], i64];
+                    set deref[bitcast[vals +% j *% 8, rawptr], i64] = v;
+                    set j += 1;
+                    list_append[vhead, p];
+                };
+                set p = pn;
+                set i += 1;
+            };
+            node_set_f[clone, deref[bitcast[ghead, rawptr], i64]];
+            node_set_c[clone, deref[bitcast[vhead, rawptr], i64]];
+        };
+        expr gs   = node_symbol[g];
+        expr isym = sym_new[SK_FUNC, node_a[clone], node_b[clone], 0, clone];
+        if[sym_some[gs]] {
+            set isym.module = gs.module;
+        };
+        node_set_symbol[clone, isym];
+        expr save_binds = gget_G_gbinds[];
+        gset_G_gbinds[node_f[clone]];
+        set isym.ty = as_ty[func_signature[clone, 0]];
+        gset_G_gbinds[save_binds];
+        gen_check[clone];
+        if[zork_error_count[] != before] {
+            return 0;
+        };
+        return clone;
+    };
+}
+
 // may parameter p of a generator be a type parameter (`: type`, or
 // untyped when its argument names a type)?
 export func gen_is_type_param[p: i64] return[i64] {
@@ -755,14 +819,18 @@ export func check_type_value[n: i64] return[i64] {
     return set_ty[n, ty_named[TN_TYPE]];
 }
 
-// t.name / .kind / .family (str), .size / .align / .bits (i64), .signed
+// t.name / .kind / .family (str), .size / .align / .bits / .len (i64),
+// .signed, .elem (a type)
 export func check_type_field[n: i64, name: i64, nlen: i64] return[i64] {
     node_set_f[n, AK_CODE];
     if[range_is[name, nlen, "name"] == 1 || range_is[name, nlen, "kind"] == 1 || range_is[name, nlen, "family"] == 1] {
         return set_ty[n, ty_named[TN_STR]];
     };
-    if[range_is[name, nlen, "size"] == 1 || range_is[name, nlen, "align"] == 1 || range_is[name, nlen, "bits"] == 1] {
+    if[range_is[name, nlen, "size"] == 1 || range_is[name, nlen, "align"] == 1 || range_is[name, nlen, "bits"] == 1 || range_is[name, nlen, "len"] == 1] {
         return set_ty[n, ty_named[TN_I64]];
+    };
+    if[range_is[name, nlen, "elem"] == 1] {
+        return set_ty[n, ty_named[TN_TYPE]];
     };
     if[range_is[name, nlen, "signed"] == 1] {
         return set_ty[n, ty_named[TN_BOOL]];
@@ -775,7 +843,7 @@ export func check_type_field[n: i64, name: i64, nlen: i64] return[i64] {
             "A type value has no field '",
             name,
             nlen,
-            "' (it has name, kind, family, size, align, bits, signed)",
+            "' (it has name, kind, family, size, align, bits, signed, elem, len)",
         ],
     ];
     return set_ty[n, ty_error[]];

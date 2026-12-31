@@ -30,7 +30,9 @@ use[
     T_EQ,
     from defs
 ];
-use[N_APPLY, N_DEREF, N_IDENT, N_MEMBER from syntax];
+use[KW_INOUT, N_APPLY, N_DEREF, N_IDENT, N_MEMBER, N_PARAM, N_UNARY from syntax];
+use[zork_fix from sigma::zork::context];
+use[node_a, node_c, node_d from node];
 use[cstr_addr, cstr_at from rt];
 use[
     node_binding,
@@ -172,6 +174,19 @@ export func place_is_mut[n: i64] return[i64] {
     };
 }
 
+// is s a parameter written inout whose value is not a pointer?
+func is_inout_param[s: ptr[symbol]] return[i64] {
+    expr p = s.decl;
+    if[s.kind != SK_PARAM || p == 0 || node_kind[p] != N_PARAM || ty_h[s.ty] == 0 || s.ty.kind == TY_PTR] {
+        return 0;
+    };
+    expr tn = node_c[p];
+    if[node_d[p] == KW_INOUT || (tn != 0 && node_kind[tn] == N_UNARY && node_a[tn] == KW_INOUT)] {
+        return 1;
+    };
+    return 0;
+}
+
 // is the place mutable? (book 15.3) reports S009 when not
 export func check_mutable[n: i64] {
     expr k = node_kind[n];
@@ -192,6 +207,15 @@ export func check_mutable[n: i64] {
             expr sd = s.decl;
             if[sd != 0 && node_pos[sd] != 0] {
                 zork_line[node_pos[sd] >> 24];
+            };
+            if[is_inout_param[s] == 1] {
+                // declaring it mut would only let the copy change
+                zork_fix[msg_name[
+                    "inout lends what a pointer points at, and a value is passed as a copy: declare '",
+                    ident_name[n],
+                    ident_name_len[n],
+                    "' as inout ptr[T] and write through deref.",
+                ]];
             };
             sem_err["S009", n, "Cannot mutate an immutable binding"];
         };

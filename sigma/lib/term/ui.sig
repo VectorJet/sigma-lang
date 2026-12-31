@@ -26,6 +26,9 @@
 mode[functional];
 
 use[max, min from std::core::order];
+use[std::core::errors];
+use[std::sync::mailbox];
+use[std::sync::thread];
 use[std::time::clock];
 use[term::input];
 use[term::layout];
@@ -36,12 +39,20 @@ use[term::text];
 use[term::mouse];
 use[term::event];
 use[term::program];
-use[Block, alloc, byte_at, put, put_byte, text_at, word from term::heapbuf];
+use[Block, alloc, byte_at, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
 
-const HIT_MAX: i64           = 4096;
-const FOCUS_MAX: i64         = 512;
-const SCROLL_MAX: i64        = 64;
+const HIT_CAP: i64           = 512; // room to start with; all three grow
+const FOCUS_CAP: i64         = 64;
+const SCROLL_CAP: i64        = 16;
 const PROGRAM_DRAIN_MAX: i64 = 4096;
+const WORKERS_MAX: i64       = 16;
+const MAIL_MAX: i64          = 256;
+
+// what a background command's thread sends back
+private store Done {
+    msg:  program::Message;
+    slot: i64;
+}
 
 // ---- ids --------------------------------------------------------------------------------------------------
 
@@ -165,14 +176,17 @@ store app {
     mut program_handle:  i64;
     mut program_last_ms: i64;
     // hit rectangles of the frame on screen: id, x, y, w, h
-    mut hits:  Block;
-    mut nhits: i64;
+    mut hits:    Block;
+    mut nhits:   i64;
+    mut hit_cap: i64;
     // focusable ids, in order: last frame's and this frame's
     mut fprev:  Block;
     mut nfprev: i64;
     mut fcur:   Block;
     mut nfcur:  i64;
     mut focus:  i64;
+    mut cprev:  i64; // the ids fprev and fcur hold
+    mut ccur:   i64;
     // the pointer
     mut mouse_x:          i64;
     mut mouse_y:          i64;
@@ -188,9 +202,69 @@ store app {
     // the text cursor: a node and a column in it
     mut cur_node: i64;
     mut cur_col:  i64;
+    mut cur_cell: i64; // or the address of a painted element's caret cell
     // scrolling elements: the offset's address and the node
-    mut scrolls: Block;
-    mut nscroll: i64;
+    mut scrolls:    Block;
+    mut nscroll:    i64;
+    mut scroll_cap: i64;
+    // messages from other threads, and background commands' results
+    mut inbox:   mailbox::Mailbox[program::Message]; // blk 0 until asked for
+    mut done:    mailbox::Mailbox[Done];
+    mut workers: array[thread::thread, 16];
+    mut busy:    i64; // a bit for each worker slot in use
+
+    // ---- other input ----
+
+    // Makes frame[] also wake when fd is readable (a socket, a child's pipe,
+    // a file watch); ready[fd] then says so. Read it or unwatch it, or every
+    // frame returns at once.
+    op watch[self: noescape ptr[app], fd: i64] return[bool] {
+        expr sp = addr[self.sess];
+        return sp.watch[fd];
+    }
+
+    op unwatch[self: noescape ptr[app], fd: i64] {
+        expr sp = addr[self.sess];
+        sp.unwatch[fd];
+    }
+
+    op ready[self: noescape ptr[app], fd: i64] return[bool] {
+        expr sp = addr[self.sess];
+        return sp.readable[fd];
+    }
+
+    // The app's mailbox, to hand to other threads: a post from one wakes
+    // frame[]. An attached program gets the messages; else take them with
+    // take_message. An Err: out of memory or descriptors.
+    op mailbox[self: noescape ptr[app]] return[mailbox::Mailbox[program::Message]!errors::CoreError] {
+        if[self.inbox.blk == 0] {
+            expr box       = mailbox::new[program::Message][MAIL_MAX]?;
+            set self.inbox = box;
+            expr sp        = addr[self.sess];
+            sp.watch[box.fd[]];
+        };
+        return Ok[self.inbox];
+    }
+
+    // the oldest posted message, for apps without an attached program
+    op take_message[self: noescape ptr[app], dst: noescape ptr[program::Message]] return[bool] {
+        if[self.inbox.blk == 0] {
+            return false;
+        };
+        return self.inbox.take[dst];
+    }
+
+    // background commands still running
+    op working[self: noescape ptr[app]] return[i64] {
+        mut n: i64 = 0;
+        mut k: i64 = 0;
+        limit[k < WORKERS_MAX][k += 1] {
+            if[(self.busy & (1 << k)) != 0] {
+                set n += 1;
+            };
+        };
+        return n;
+    }
 
     // ---- the loop ----
 
@@ -213,8 +287,8 @@ store app {
             set self.program_handle  = bitcast[p, i64];
             set self.program_last_ms = clock::nanos[] / 1000000;
             expr cmd                 = p.start[];
-            if[cmd.enabled] { p.dispatch[cmd]; };
-            drain_program[p];
+            if[cmd.enabled] { run_command[self, p, cmd]; };
+            drain_program[self, p];
             return true;
         };
     }
@@ -238,7 +312,7 @@ store app {
         @unsafe {
             if[self.program_handle == 0] { return 0; };
             expr pp = bitcast[self.program_handle, ptr[program::Program]];
-            return drain_program[pp];
+            return drain_program[self, pp];
         };
     }
 
@@ -258,7 +332,7 @@ store app {
             if[!self.quitting && self.program_handle != 0] {
                 expr pp = bitcast[self.program_handle, ptr[program::Program]];
                 pp.send[program::quit[]];
-                drain_program[pp];
+                drain_program[self, pp];
             };
             set self.quitting = true;
         };
@@ -418,6 +492,48 @@ store app {
         return self.pressed == i && i != 0;
     }
 
+    // Gives a component's own element a place in the Tab order: call it every
+    // frame the element shows, where it comes among the widgets. focused[i]
+    // then says whether it has the focus, and a click on it focuses it.
+    op add_focus[self: noescape ptr[app], i: i64] {
+        focusable[self, i];
+    }
+
+    // move the focus as Tab / Shift+Tab do, in the last frame's order
+    op focus_next[self: noescape ptr[app]] {
+        move_focus[self, false];
+    }
+
+    op focus_prev[self: noescape ptr[app]] {
+        move_focus[self, true];
+    }
+
+    // show the terminal cursor `col` cells into element `node` (what open or
+    // label returned this frame)
+    op set_caret[self: noescape ptr[app], node: i64, col: i64] {
+        set self.cur_node = node;
+        set self.cur_col  = col;
+    }
+
+    // show the terminal cursor where a custom element's paint puts it: *cell
+    // is (y << 32) | x on the screen, or -1 for none, and is read after
+    // painting, so cell must live until the next frame
+    op set_caret_cell[self: noescape ptr[app], cell: noescape ptr[i64]] {
+        @unsafe {
+            set self.cur_cell = bitcast[cell, i64];
+        };
+    }
+
+    // for components that read events themselves (session[] has them, events[]
+    // counts them): whether event k is taken, and taking it
+    op taken[self: noescape ptr[app], k: i64] return[bool] {
+        return is_used[self, k];
+    }
+
+    op take_event[self: noescape ptr[app], k: i64] {
+        set_used[self, k, true];
+    }
+
     // a press of key `code` with exactly modifiers `mods` (input::MOD_*) this
     // frame that no widget took; it is taken now
     op key[self: noescape ptr[app], code: i64, mods: i64] return[bool] {
@@ -451,6 +567,11 @@ store app {
         return widget_input[self, i, tb, width];
     }
 
+    // input, showing `hint` dimmed while it is empty
+    op input_hint[self: noescape ptr[app], i: i64, tb: noescape ptr[textbox], width: i64, hint: str] return[bool] {
+        return widget_input_hint[self, i, tb, width, hint];
+    }
+
     // items, `rows` tall (0: grow), one selected; true when Enter or a click
     // chooses lv.selected
     op list[self: noescape ptr[app], i: i64, items: slice[str], lv: noescape ptr[listview], rows: i64] return[bool] {
@@ -478,6 +599,49 @@ store app {
     // a multi-line text field `rows` tall (0: grow); true when the text changed
     op textarea[self: noescape ptr[app], i: i64, tb: noescape ptr[textbox], rows: i64] return[bool] {
         return widget_textarea[self, i, tb, rows];
+    }
+
+    // textarea, showing `hint` dimmed while it is empty
+    op textarea_hint[
+        self: noescape ptr[app],
+        i: i64,
+        tb: noescape ptr[textbox],
+        rows: i64,
+        hint: str,
+    ] return[bool] {
+        return widget_textarea_hint[self, i, tb, rows, hint];
+    }
+
+    // a chat prompt: a textarea where Enter submits (true, the text left for
+    // you to take and clear) and Shift+Enter, Alt+Enter or Ctrl+J start a line
+    op prompt[self: noescape ptr[app], i: i64, tb: noescape ptr[textbox], rows: i64, hint: str] return[bool] {
+        return widget_prompt[self, i, tb, rows, hint];
+    }
+
+    // An element the program draws (layout's custom): focusable, so clicked[i],
+    // focused[i], wheeled[i] and key[] drive it.
+    op custom[
+        self: noescape ptr[app],
+        i: i64,
+        s: layout::Style,
+        state: i64,
+        paint: func[i64, i64, i64, i64, i64, i64] return[void],
+        measure: func[i64, i64] return[i64],
+    ] return[i64] {
+        if[i != 0] {
+            focusable[self, i];
+        };
+        expr tp = addr[self.tree];
+        return tp.custom[i, s, state, paint, measure];
+    }
+
+    // the wheel rows turned over element i (or something inside it) this
+    // frame, down positive
+    op wheeled[self: noescape ptr[app], i: i64] return[i64] {
+        if[self.wheel_id != 0 && inside[self, i, self.wheel_id]] {
+            return self.wheel;
+        };
+        return 0;
     }
 
     // an image cols x rows cells big (a real image where the terminal shows
@@ -551,11 +715,14 @@ func app_new[modes: i64] return[app] {
         ctrl_c = true,
         frames = 0,
         t0 = clock::nanos[],
-        hits = alloc[HIT_MAX * 5 * 8],
+        hits = alloc[HIT_CAP * 5 * 8],
+        hit_cap = HIT_CAP,
         nhits = 0,
-        fprev = alloc[FOCUS_MAX * 8],
+        fprev = alloc[FOCUS_CAP * 8],
+        cprev = FOCUS_CAP,
         nfprev = 0,
-        fcur = alloc[FOCUS_MAX * 8],
+        fcur = alloc[FOCUS_CAP * 8],
+        ccur = FOCUS_CAP,
         nfcur = 0,
         focus = 0,
         mouse_x = 0 - 1,
@@ -570,8 +737,31 @@ func app_new[modes: i64] return[app] {
         used = alloc[session::QUEUE_MAX],
         cur_node = 0 - 1,
         cur_col = 0,
-        scrolls = alloc[SCROLL_MAX * 16],
+        cur_cell = 0,
+        scrolls = alloc[SCROLL_CAP * 16],
+        scroll_cap = SCROLL_CAP,
         nscroll = 0,
+        inbox = mailbox::Mailbox[program::Message][blk = 0],
+        done = mailbox::Mailbox[Done][blk = 0],
+        workers = [
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+            thread::idle[],
+        ],
+        busy = 0,
     ];
     return a;
 }
@@ -609,9 +799,10 @@ func next_frame[a: noescape ptr[app], timeout_ms: i64] return[bool] {
         };
         if[a.program_handle != 0] {
             expr pp = bitcast[a.program_handle, ptr[program::Program]];
-            drain_program[pp];
+            drain_program[a, pp];
         };
-        expr n     = sp.poll[wait];
+        expr n = sp.poll[wait];
+        collect_mail[a];
         mut i: i64 = 0;
         limit[i < n][i += 1] {
             set_used[a, i, false];
@@ -687,6 +878,7 @@ func next_frame[a: noescape ptr[app], timeout_ms: i64] return[bool] {
         tp.begin[sp.width[], sp.height[]];
         set a.nfcur    = 0;
         set a.cur_node = 0 - 1;
+        set a.cur_cell = 0;
         set a.nscroll  = 0;
         set a.in_frame = true;
         set a.frames += 1;
@@ -694,17 +886,91 @@ func next_frame[a: noescape ptr[app], timeout_ms: i64] return[bool] {
     };
 }
 
-// Drain messages and synchronously execute any commands they return. A
-// bounded number protects the UI frame from a command that endlessly emits
-// another command; any remainder is drained before the next terminal poll.
-private func drain_program[p: noescape ptr[program::Program]] return[i64] {
+/*
+ * Drain messages and execute the commands they return (background ones on
+ * their own threads). A bounded number protects the UI frame from a command
+ * that endlessly emits another command; any remainder is drained before the
+ * next terminal poll.
+ */
+private func drain_program[a: noescape ptr[app], p: noescape ptr[program::Program]] return[i64] {
     mut steps: i64 = 0;
     limit[steps < PROGRAM_DRAIN_MAX && p.pending[] > 0] {
         expr cmd = p.step[];
-        if[cmd.enabled] { p.dispatch[cmd]; };
+        if[cmd.enabled] { run_command[a, p, cmd]; };
         set steps += 1;
     };
     return steps;
+}
+
+// Run a command: a background one on a free worker thread, anything else (and
+// a background one when no worker or thread can be had) here.
+private func run_command[a: noescape ptr[app], p: noescape ptr[program::Program], cmd: program::Command] {
+    if[cmd.in_background && start_worker[a, cmd]] {
+        return;
+    };
+    p.dispatch[cmd];
+}
+
+private func start_worker[a: noescape ptr[app], cmd: program::Command] return[bool] {
+    mut slot: i64 = 0;
+    limit[slot < WORKERS_MAX && (a.busy & (1 << slot)) != 0][slot += 1] {};
+    if[slot >= WORKERS_MAX] {
+        return false;
+    };
+    if[a.done.blk == 0] {
+        match mailbox::new[Done][WORKERS_MAX] {
+            Ok[box] => {
+                set a.done = box;
+                expr sp    = addr[a.sess];
+                sp.watch[box.fd[]];
+            },
+            Err[e] => { return false; },
+        };
+    };
+    expr box     = a.done;
+    expr f       = cmd.background_fn;
+    expr context = cmd.context;
+    expr t = thread::spawn[closure[value[box], move[f], value[context], value[slot]][] {
+        box.post[Done[msg = f[context], slot = slot]];
+    }];
+    if[!thread::started[t]] {
+        return false;
+    };
+    set a.workers[slot] = t;
+    set a.busy          = a.busy | (1 << slot);
+    return true;
+}
+
+// Move finished commands' results, and posted messages when a program is
+// attached, into the program's queue.
+private func collect_mail[a: noescape ptr[app]] {
+    @unsafe {
+        mut pp: i64 = a.program_handle;
+        if[a.done.blk != 0] {
+            mut got: Done;
+            limit[a.done.take[addr[got]]] {
+                thread::join[a.workers[got.slot]];
+                set a.busy = a.busy & ~(1 << got.slot);
+                if[pp != 0 && got.msg.kind != program::MSG_NONE] {
+                    expr p = bitcast[pp, ptr[program::Program]];
+                    if[!p.send[got.msg]] {
+                        drain_program[a, p];
+                        p.send[got.msg];
+                    };
+                };
+            };
+        };
+        if[pp != 0 && a.inbox.blk != 0] {
+            expr p = bitcast[pp, ptr[program::Program]];
+            mut m: program::Message;
+            limit[a.inbox.take[addr[m]]] {
+                if[!p.send[m]] {
+                    drain_program[a, p];
+                    p.send[m];
+                };
+            };
+        };
+    };
 }
 
 // Translate one already-polled term::session queue into Program messages.
@@ -735,7 +1001,7 @@ private func pump_program_events[a: noescape ptr[app]] {
         if[delta < 0] { set delta = 0; };
         set a.program_last_ms = now;
         pp.send[program::tick[delta]];
-        drain_program[pp];
+        drain_program[a, pp];
     };
 }
 
@@ -751,25 +1017,33 @@ func end_frame[a: noescape ptr[app]] {
             expr node                           = word[a.scrolls, k * 2 + 1];
             set deref[bitcast[at, rawptr], i64] = tp.get[node, layout::N_SCROLL];
         };
-        // the hit rectangles of what is on screen, in painting order
+        // the hit rectangles of what is on screen, in painting order: the
+        // flow, then each floating layer
         set a.nhits = 0;
         mut n: i64  = 0;
         limit[n < tp.count][n += 1] {
-            expr i = tp.get[n, layout::N_ID];
-            if[i != 0 && a.nhits < HIT_MAX] {
-                expr h = a.hits.from[a.nhits * 40];
-                put[h, 0, i];
-                put[h, 1, tp.x[n]];
-                put[h, 2, tp.y[n]];
-                put[h, 3, tp.w[n]];
-                put[h, 4, tp.h[n]];
-                set a.nhits += 1;
+            if[tp.get[n, layout::N_LAYER] == 0] {
+                add_hit[a, tp, n];
             };
+        };
+        mut f = tp.next_float[0];
+        limit[f >= 0] {
+            expr layer = tp.get[f, layout::N_LAYER];
+            set n      = f;
+            limit[n < tp.count][n += 1] {
+                if[tp.get[n, layout::N_LAYER] == layer] {
+                    add_hit[a, tp, n];
+                };
+            };
+            set f = tp.next_float[layer];
         };
         // this frame's focus order is the next one's
         expr fp      = a.fprev;
         set a.fprev  = a.fcur;
         set a.fcur   = fp;
+        expr room    = a.cprev;
+        set a.cprev  = a.ccur;
+        set a.ccur   = room;
         set a.nfprev = a.nfcur;
         if[!is_focusable[a, a.focus]] {
             set a.focus = 0;
@@ -781,10 +1055,16 @@ func end_frame[a: noescape ptr[app]] {
             expr pp = bitcast[a.program_handle, ptr[program::Program]];
             pp.draw[np];
         };
-        if[a.cur_node >= 0] {
+        mut cell: i64 = 0 - 1;
+        if[a.cur_cell != 0] {
+            set cell = deref[bitcast[a.cur_cell, rawptr], i64];
+        };
+        if[cell >= 0] {
+            rp.set_cursor[true, cell & 4294967295, cell >> 32, render::CURSOR_LINE, false];
+        } elif[a.cur_node >= 0] {
             expr cn = a.cur_node;
-            expr cx = tp.x[cn] + tp.get[cn, layout::N_PADL] + a.cur_col;
-            rp.set_cursor[true, cx, tp.y[cn] + tp.get[cn, layout::N_PADT], render::CURSOR_LINE, false];
+            expr cx = tp.x[cn] + layout::lead_x[tp, cn] + a.cur_col;
+            rp.set_cursor[true, cx, tp.y[cn] + layout::lead_y[tp, cn], render::CURSOR_LINE, false];
         } else {
             rp.set_cursor[false, 0, 0, render::CURSOR_DEFAULT, false];
         };
@@ -792,6 +1072,24 @@ func end_frame[a: noescape ptr[app]] {
         if[rp.frame[] > 0 && !sp.headless_mode[]] {
             rp.write_to[1];
         };
+    };
+}
+
+private func add_hit[a: noescape ptr[app], tp: noescape ptr[layout::tree], n: i64] {
+    expr i = tp.get[n, layout::N_ID];
+    if[i != 0] {
+        if[a.nhits >= a.hit_cap] {
+            expr more     = next_cap[a.hit_cap, a.nhits + 1];
+            set a.hits    = grow[a.hits, a.nhits * 40, more * 40];
+            set a.hit_cap = more;
+        };
+        expr h = a.hits.from[a.nhits * 40];
+        put[h, 0, i];
+        put[h, 1, tp.x[n]];
+        put[h, 2, tp.y[n]];
+        put[h, 3, tp.w[n]];
+        put[h, 4, tp.h[n]];
+        set a.nhits += 1;
     };
 }
 
@@ -854,10 +1152,13 @@ private func move_focus[a: noescape ptr[app], back: bool] {
 
 // i takes part in focus order this frame
 private func focusable[a: noescape ptr[app], i: i64] {
-    if[a.nfcur < FOCUS_MAX] {
-        put[a.fcur, a.nfcur, i];
-        set a.nfcur += 1;
+    if[a.nfcur >= a.ccur] {
+        expr more  = next_cap[a.ccur, a.nfcur + 1];
+        set a.fcur = grow[a.fcur, a.nfcur * 8, more * 8];
+        set a.ccur = more;
     };
+    put[a.fcur, a.nfcur, i];
+    set a.nfcur += 1;
     // the first focusable widget takes focus when nothing has it
     if[a.focus == 0 && a.nfprev == 0 && a.nfcur == 1] {
         set a.focus = i;
@@ -945,6 +1246,22 @@ private func next_char[s: str, at: i64] return[i64] {
 // Enter is a newline and Up / Down move between lines; else Enter submits.
 // True when it was submitted.
 func edit_keys[a: noescape ptr[app], tb: noescape ptr[textbox], multi: bool] return[bool] {
+    return edit_text[a, tb, multi, !multi];
+}
+
+// edit_keys for a chat prompt: several lines, Enter submits, and Shift+Enter,
+// Alt+Enter or Ctrl+J start a line. Shift+Enter is told from Enter only by
+// terminals with the Kitty keyboard protocol; the other two work anywhere.
+func edit_prompt[a: noescape ptr[app], tb: noescape ptr[textbox]] return[bool] {
+    return edit_text[a, tb, true, true];
+}
+
+private func edit_text[
+    a: noescape ptr[app],
+    tb: noescape ptr[textbox],
+    multi: bool,
+    enter_submits: bool,
+] return[bool] {
     mut submitted = false;
     expr sp       = addr[a.sess];
     mut k: i64    = 0;
@@ -992,7 +1309,9 @@ func edit_keys[a: noescape ptr[app], tb: noescape ptr[textbox], multi: bool] ret
             set tb.cursor = vertical[s, cur, false];
         } elif[multi && code == input::KEY_DOWN] {
             set tb.cursor = vertical[s, cur, true];
-        } elif[code == input::KEY_ENTER && multi] {
+        } elif[multi && enter_submits && code == 106 && mods == input::MOD_CTRL] {
+            tb.insert["\n"];
+        } elif[code == input::KEY_ENTER && multi && (!enter_submits || (mods & (input::MOD_SHIFT | input::MOD_ALT)) != 0)] {
             tb.insert["\n"];
         } elif[code == input::KEY_ENTER] {
             set submitted = true;
@@ -1063,6 +1382,16 @@ private func vertical[s: str, at: i64, down: bool] return[i64] {
 }
 
 func widget_input[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], width: i64] return[bool] {
+    return widget_input_hint[a, i, tb, width, ""];
+}
+
+func widget_input_hint[
+    a: noescape ptr[app],
+    i: i64,
+    tb: noescape ptr[textbox],
+    width: i64,
+    hint: str,
+] return[bool] {
     focusable[a, i];
     mut submitted = false;
     if[a.focused[i]] {
@@ -1095,8 +1424,12 @@ func widget_input[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], width
             set start = nx;
         };
     };
-    expr shown = all[(start as u64) until (tb.len as u64)];
-    expr n     = tp.leaf_text[i, s, shown];
+    mut n: i64 = 0;
+    if[tb.len == 0 && hint.len > 0] {
+        set n = tp.leaf_text[i, s.dim[], hint];
+    } else {
+        set n = tp.leaf_text[i, s, all[(start as u64) until (tb.len as u64)]];
+    };
     if[a.focused[i]] {
         set a.cur_node = n;
         set a.cur_col  = text::width[all[(start as u64) until (tb.cursor as u64)]];
@@ -1243,7 +1576,12 @@ func widget_scroll[a: noescape ptr[app], i: i64, offset: noescape ptr[i64], s: l
         expr tp           = tree_of[a];
         expr n            = tp.open[i, s];
         tp.scroll[n, deref[offset]];
-        if[a.nscroll < SCROLL_MAX] {
+        if[n >= 0] {
+            if[a.nscroll >= a.scroll_cap] {
+                expr more        = next_cap[a.scroll_cap, a.nscroll + 1];
+                set a.scrolls    = grow[a.scrolls, a.nscroll * 16, more * 16];
+                set a.scroll_cap = more;
+            };
             put[a.scrolls, a.nscroll * 2, bitcast[offset, i64]];
             put[a.scrolls, a.nscroll * 2 + 1, n];
             set a.nscroll += 1;
@@ -1398,11 +1736,48 @@ func widget_table[
 // A multi-line text field, `rows` tall (0: grow): Enter makes a new line,
 // arrows move, the view follows the cursor. True when the text changed.
 func widget_textarea[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], rows: i64] return[bool] {
+    return widget_textarea_hint[a, i, tb, rows, ""];
+}
+
+func widget_textarea_hint[
+    a: noescape ptr[app],
+    i: i64,
+    tb: noescape ptr[textbox],
+    rows: i64,
+    hint: str,
+] return[bool] {
     focusable[a, i];
     expr before_len = tb.len;
     if[a.focused[i]] {
         edit_keys[a, tb, true];
     };
+    draw_textarea[a, i, tb, rows, hint];
+    return tb.len != before_len;
+}
+
+func widget_prompt[
+    a: noescape ptr[app],
+    i: i64,
+    tb: noescape ptr[textbox],
+    rows: i64,
+    hint: str,
+] return[bool] {
+    focusable[a, i];
+    mut submitted = false;
+    if[a.focused[i]] {
+        set submitted = edit_prompt[a, tb];
+    };
+    draw_textarea[a, i, tb, rows, hint];
+    return submitted;
+}
+
+private func draw_textarea[
+    a: noescape ptr[app],
+    i: i64,
+    tb: noescape ptr[textbox],
+    rows: i64,
+    hint: str,
+] {
     expr all = tb.text[];
     expr n   = all.len as i64;
     // the cursor's line and column
@@ -1454,6 +1829,14 @@ func widget_textarea[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], ro
         set at += 1;
     };
     mut shown: i64 = 0;
+    if[n == 0 && hint.len > 0] {
+        expr ln = tp.leaf_text[0, layout::style[].grow_x[1].dim[], hint];
+        if[a.focused[i]] {
+            set a.cur_node = ln;
+            set a.cur_col  = 0;
+        };
+        set shown = visible;
+    };
     limit[shown < visible][shown += 1] {
         expr e  = line_stop[all, at, true];
         expr ln = tp.leaf_text[0, layout::style[].grow_x[1], all[(at as u64) until (e as u64)]];
@@ -1467,5 +1850,4 @@ func widget_textarea[a: noescape ptr[app], i: i64, tb: noescape ptr[textbox], ro
         set at = e + 1;
     };
     tp.close[];
-    return tb.len != before_len;
 }

@@ -161,15 +161,8 @@ func interface_case[n: str] {
     has[o, "a.sig", "source path"];
     lacks[o, ".sigi", "the cache interface path"];
     lacks[o, "return x + 1", "the interface text as a snippet"];
-    // no "--> ...a.sig:LINE": an interface line is not a source line
-    expr ls = harness::lines[o];
-    over[i = 0 until ls.count[]] {
-        expr l  = ls.get[i];
-        expr at = strings::find[l, "a.sig:"];
-        if[strings::contains[l, "-->"] && at >= 0 && at + 6 < l.len as i64 && strings::is_digit[l[at + 6]]] {
-            test::fail[harness::cat[["a canonical interface line shown as a source line: ", l]]];
-        };
-    };
+    // the place in a.sig itself (the `+`), never a line of the interface's text
+    has[o, "a.sig:2:14", "the source line and column"];
 }
 
 func hint_case[n: str] {

@@ -21,152 +21,60 @@
  * minimum (a text's longest word), and below it when even that does not fit.
  * Children are clipped to their parent's content box; a scrolling element
  * also lets its content keep its height and offsets it.
+ *
+ * A border can be limited to some sides (border_sides) and drawn with other
+ * characters (border_char). A floating element (float_at, float_above,
+ * float_below) is out of the flow: it takes no room, is placed against its
+ * parent, is not clipped by it, and is painted over everything else.
  */
 
 mode[functional];
 
 use[max, min from std::core::order];
+use[term::border];
+use[term::paint];
 use[term::screen];
 use[term::text];
-use[Block, alloc, put, put_byte, text_at, word from term::heapbuf];
-
-// sizing modes
-const FIT: i64     = 0;
-const GROW: i64    = 1;
-const FIXED: i64   = 2;
-const PERCENT: i64 = 3;
-
-// directions
-const ROW: i64    = 0;
-const COLUMN: i64 = 1;
-
-// alignment
-const START: i64  = 0;
-const CENTER: i64 = 1;
-const END: i64    = 2;
-
-const NO_BORDER: i64 = 0 - 1;
-
-// How an element looks and sizes. A plain value: each op returns a changed copy.
-store Style {
-    mut dir:         i64;
-    mut wmode:       i64;
-    mut wval:        i64;
-    mut hmode:       i64;
-    mut hval:        i64;
-    mut pad_l:       i64;
-    mut pad_t:       i64;
-    mut pad_r:       i64;
-    mut pad_b:       i64;
-    mut gap_n:       i64;
-    mut align_x:     i64;
-    mut align_y:     i64;
-    mut bg_c:        i64;
-    mut fg_c:        i64;
-    mut attrs:       i64;
-    mut border_kind: i64;
-    mut border_fg:   i64;
-    mut wraps:       bool;
-    mut talign:      i64;
-    mut clips:       bool;
-
-    op row[self: Style] return[Style] { mut s = self; set s.dir = ROW; return s; }
-    op column[self: Style] return[Style] { mut s = self; set s.dir = COLUMN; return s; }
-
-    op width[self: Style, n: i64] return[Style] { mut s = self; set s.wmode = FIXED; set s.wval = n; return s; }
-    op height[self: Style, n: i64] return[Style] { mut s = self; set s.hmode = FIXED; set s.hval = n; return s; }
-    op grow_x[
-        self: Style,
-        weight: i64,
-    ] return[Style] { mut s = self; set s.wmode = GROW; set s.wval = weight; return s; }
-    op grow_y[
-        self: Style,
-        weight: i64,
-    ] return[Style] { mut s = self; set s.hmode = GROW; set s.hval = weight; return s; }
-    op grow[self: Style] return[Style] { return self.grow_x[1].grow_y[1]; }
-    op pct_x[self: Style, p: i64] return[Style] { mut s = self; set s.wmode = PERCENT; set s.wval = p; return s; }
-    op pct_y[self: Style, p: i64] return[Style] { mut s = self; set s.hmode = PERCENT; set s.hval = p; return s; }
-
-    op pad[self: Style, n: i64] return[Style] { return self.pad_x[n].pad_y[n]; }
-    op pad_x[self: Style, n: i64] return[Style] { mut s = self; set s.pad_l = n; set s.pad_r = n; return s; }
-    op pad_y[self: Style, n: i64] return[Style] { mut s = self; set s.pad_t = n; set s.pad_b = n; return s; }
-    op pad4[self: Style, l: i64, t: i64, r: i64, b: i64] return[Style] {
-        mut s       = self;
-        set s.pad_l = l;
-        set s.pad_t = t;
-        set s.pad_r = r;
-        set s.pad_b = b;
-        return s;
-    }
-    op gap[self: Style, n: i64] return[Style] { mut s = self; set s.gap_n = n; return s; }
-
-    // where leftover space goes: START, CENTER or END on each axis
-    op align[
-        self: Style,
-        x: i64,
-        y: i64,
-    ] return[Style] { mut s = self; set s.align_x = x; set s.align_y = y; return s; }
-    op center[self: Style] return[Style] { return self.align[CENTER, CENTER]; }
-
-    op bg[self: Style, c: i64] return[Style] { mut s = self; set s.bg_c = c; return s; }
-    op fg[self: Style, c: i64] return[Style] { mut s = self; set s.fg_c = c; return s; }
-    op attr[self: Style, a: i64] return[Style] { mut s = self; set s.attrs = s.attrs | a; return s; }
-    op bold[self: Style] return[Style] { return self.attr[screen::ATTR_BOLD]; }
-    op dim[self: Style] return[Style] { return self.attr[screen::ATTR_DIM]; }
-    op italic[self: Style] return[Style] { return self.attr[screen::ATTR_ITALIC]; }
-    op underline[self: Style] return[Style] { return self.attr[screen::ATTR_UNDERLINE]; }
-    op reverse[self: Style] return[Style] { return self.attr[screen::ATTR_INVERSE]; }
-    // a hyperlink (screen::link[url]) on the element's text
-    op link[self: Style, id: i64] return[Style] {
-        mut s       = self;
-        set s.attrs = screen::with_link[s.attrs, id];
-        return s;
-    }
-
-    // a box-drawing border (screen::BORDER_*) in color c
-    op border[
-        self: Style,
-        kind: i64,
-        c: i64,
-    ] return[Style] { mut s = self; set s.border_kind = kind; set s.border_fg = c; return s; }
-    // text: wrap at word boundaries to the element's width
-    op wrap[self: Style] return[Style] { mut s = self; set s.wraps = true; return s; }
-    // text: alignment of each line (START, CENTER, END)
-    op text_align[self: Style, a: i64] return[Style] { mut s = self; set s.talign = a; return s; }
-    // hide what overflows the content box
-    op clip[self: Style] return[Style] { mut s = self; set s.clips = true; return s; }
-}
-
-// fit on both axes, a row, no padding, transparent, the default foreground
-func style[] return[Style] {
-    return Style[
-        dir = ROW,
-        wmode = FIT,
-        wval = 0,
-        hmode = FIT,
-        hval = 0,
-        pad_l = 0,
-        pad_t = 0,
-        pad_r = 0,
-        pad_b = 0,
-        gap_n = 0,
-        align_x = START,
-        align_y = START,
-        bg_c = screen::TRANSPARENT,
-        fg_c = screen::default_fg[],
-        attrs = 0,
-        border_kind = NO_BORDER,
-        border_fg = screen::default_fg[],
-        wraps = false,
-        talign = START,
-        clips = false,
-    ];
-}
+use[widest_line, widest_word from term::wrap];
+export use[line_count from term::wrap];
+export use[
+    CENTER,
+    CHAR_BOTTOM,
+    CHAR_BOTTOM_LEFT,
+    CHAR_BOTTOM_RIGHT,
+    CHAR_LEFT,
+    CHAR_RIGHT,
+    CHAR_TOP,
+    CHAR_TOP_LEFT,
+    CHAR_TOP_RIGHT,
+    COLUMN,
+    END,
+    FIT,
+    FIXED,
+    FLOAT_ABOVE,
+    FLOAT_AT,
+    FLOAT_BELOW,
+    GROW,
+    NO_BORDER,
+    NO_FLOAT,
+    PERCENT,
+    ROW,
+    SIDE_ALL,
+    SIDE_BOTTOM,
+    SIDE_LEFT,
+    SIDE_RIGHT,
+    SIDE_TOP,
+    START,
+    Style,
+    style,
+    from term::boxstyle
+];
+use[Block, alloc, grow, next_cap, put, put_byte, text_at, word from term::heapbuf];
 
 // ---- the tree --------------------------------------------------------------------------------------------
 
-const NODE_MAX: i64  = 4096;
-const TEXT_MAX: i64  = 262144;
+const NODE_CAP: i64  = 512; // room to start with; both grow as needed
+const TEXT_CAP: i64  = 16384;
 const STACK_MAX: i64 = 128;
 
 // node words
@@ -211,7 +119,20 @@ const N_CLIP: i64    = 37;
 const N_CONTENT: i64 = 38; // a scrolling element: its content's height
 const N_BAR: i64     = 39; // a bar: its fill in thousandths (+1), or 0: not a bar
 const N_IMAGE: i64   = 40; // an image's address, or 0
-const N_WORDS: i64   = 42;
+const N_SIDES: i64   = 41;
+const N_FLOAT: i64   = 42; // NO_FLOAT or FLOAT_*
+const N_FLOATX: i64  = 43;
+const N_FLOATY: i64  = 44;
+const N_LAYER: i64   = 45; // 0 in the flow; else the paint layer of its float
+const N_CHARS: i64   = 46; // eight words: the border characters
+const N_STATE: i64   = 54; // a custom element: its state,
+const N_PAINT: i64   = 55; // how to paint it (0: not custom)
+const N_MEASURE: i64 = 56; // and how tall it is at a width
+const N_ANCHOR: i64  = 57; // a scrolling element: the child it scrolls to (+1),
+const N_ASHIFT: i64  = 58; // and how many rows past that child's top
+const N_WORDS: i64   = 59;
+
+const LAYER_SHIFT: i64 = 4294967296;
 
 store tree {
     mut nodes:    Block;
@@ -222,6 +143,8 @@ store tree {
     mut text_len: i64;
     mut width:    i64;
     mut height:   i64;
+    mut node_cap: i64; // nodes and bytes the blocks hold
+    mut text_cap: i64;
 
     // a new frame on a w x h screen; node 0 is the root, a column filling it
     op begin[self: noescape ptr[tree], w: i64, h: i64] {
@@ -244,8 +167,10 @@ store tree {
 
     // the node index of an element opened now, as a child of the open one
     op add[self: noescape ptr[tree], id: i64, s: Style] return[i64] {
-        if[self.count >= NODE_MAX] {
-            return 0 - 1;
+        if[self.count >= self.node_cap] {
+            expr more         = next_cap[self.node_cap, self.count + 1];
+            set self.nodes    = grow[self.nodes, self.count * N_WORDS * 8, more * N_WORDS * 8];
+            set self.node_cap = more;
         };
         expr n = self.count;
         set self.count += 1;
@@ -292,6 +217,20 @@ store tree {
         self.put[n, N_WRAP, s.wraps as i64];
         self.put[n, N_TALIGN, s.talign];
         self.put[n, N_CLIP, s.clips as i64];
+        self.put[n, N_SIDES, s.sides];
+        self.put[n, N_FLOAT, s.float_mode];
+        self.put[n, N_FLOATX, s.float_x];
+        self.put[n, N_FLOATY, s.float_y];
+        set i = 0;
+        limit[i < 8][i += 1] {
+            self.put[n, N_CHARS + i, s.chars[i]];
+        };
+        // a float starts a layer; its descendants are in it
+        if[s.float_mode != NO_FLOAT] {
+            self.put[n, N_LAYER, (s.z_index + 1) * LAYER_SHIFT + n];
+        } elif[parent >= 0] {
+            self.put[n, N_LAYER, self.get[parent, N_LAYER]];
+        };
         return n;
     }
 
@@ -322,7 +261,7 @@ store tree {
         if[n >= 0] {
             expr off = self.keep[t];
             self.put[n, N_TOFF, off];
-            self.put[n, N_TLEN, min[t.len as i64, TEXT_MAX - off]];
+            self.put[n, N_TLEN, t.len as i64];
         };
         return n;
     }
@@ -348,12 +287,41 @@ store tree {
         };
     }
 
+    /*
+     * An element the program draws itself. paint[state, buffer, x, y, w, h]
+     * gets the cell buffer's address (bitcast it to ptr[screen::buffer]) and
+     * the content box, already clipped; measure[state, width] says how many
+     * rows it wants when its height is FIT. A FIT width grows instead.
+     */
+    op custom[
+        self: noescape ptr[tree],
+        id: i64,
+        s: Style,
+        state: i64,
+        paint: func[i64, i64, i64, i64, i64, i64] return[void],
+        measure: func[i64, i64] return[i64],
+    ] return[i64] {
+        mut style = s;
+        if[style.wmode == FIT] {
+            set style = style.grow_x[1];
+        };
+        expr n = self.add[id, style];
+        if[n >= 0] {
+            self.put[n, N_STATE, state];
+            @unsafe {
+                self.put[n, N_PAINT, bitcast[paint, i64]];
+                self.put[n, N_MEASURE, bitcast[measure, i64]];
+            };
+        };
+        return n;
+    }
+
     // a title on node n's top border
     op title[self: noescape ptr[tree], n: i64, t: str] {
         if[n >= 0] {
             expr off = self.keep[t];
             self.put[n, N_TITOFF, off];
-            self.put[n, N_TITLEN, min[t.len as i64, TEXT_MAX - off]];
+            self.put[n, N_TITLEN, t.len as i64];
         };
     }
 
@@ -365,10 +333,25 @@ store tree {
         };
     }
 
+    // Scrolling node n puts its child `child` `shift` rows above the top
+    // edge (negative: below it), whatever the rows before the child come to;
+    // the content still does not leave a gap at either end.
+    op scroll_to_child[self: noescape ptr[tree], n: i64, child: i64, shift: i64] {
+        if[n >= 0 && child >= 0] {
+            self.put[n, N_ANCHOR, child + 1];
+            self.put[n, N_ASHIFT, shift];
+        };
+    }
+
     // copy t into this frame's text; its offset
     op keep[self: noescape ptr[tree], t: str] return[i64] {
-        expr off   = self.text_len;
-        expr n     = min[t.len as i64, TEXT_MAX - off];
+        expr off = self.text_len;
+        expr n   = t.len as i64;
+        if[off + n > self.text_cap] {
+            expr more         = next_cap[self.text_cap, off + n];
+            set self.text     = grow[self.text, off, more];
+            set self.text_cap = more;
+        };
         mut i: i64 = 0;
         limit[i < n][i += 1] {
             put_byte[self.text, off + i, t[i] as i64];
@@ -390,8 +373,36 @@ store tree {
         lay_out[self];
     }
 
+    // the flow first, then the floating elements, lowest layer first
     op paint[self: noescape ptr[tree], b: noescape ptr[screen::buffer]] {
         paint_node[self, 0, b];
+        mut n = self.next_float[0];
+        limit[n >= 0] {
+            paint_node[self, n, b];
+            set n = self.next_float[self.get[n, N_LAYER]];
+        };
+    }
+
+    // the floating element with the lowest layer above `layer`, or -1
+    op next_float[self: noescape ptr[tree], layer: i64] return[i64] {
+        mut best: i64 = 0 - 1;
+        mut low: i64  = 0;
+        mut n: i64    = 0;
+        limit[n < self.count][n += 1] {
+            expr l = self.get[n, N_LAYER];
+            if[self.get[n, N_FLOAT] != NO_FLOAT && l > layer && (best < 0 || l < low)] {
+                set best = n;
+                set low  = l;
+            };
+        };
+        return best;
+    }
+
+    // whether node n is painted over node m
+    op above[self: noescape ptr[tree], n: i64, m: i64] return[bool] {
+        expr a = self.get[n, N_LAYER];
+        expr c = self.get[m, N_LAYER];
+        return a > c || (a == c && n > m);
     }
 
     // where node n ended up
@@ -407,132 +418,53 @@ store tree {
 
 func tree_new[] return[tree] {
     return tree[
-        nodes = alloc[NODE_MAX * N_WORDS * 8],
+        nodes = alloc[NODE_CAP * N_WORDS * 8],
         count = 0,
         stack = alloc[STACK_MAX * 8],
         depth = 0,
-        text = alloc[TEXT_MAX],
+        text = alloc[TEXT_CAP],
         text_len = 0,
         width = 0,
         height = 0,
+        node_cap = NODE_CAP,
+        text_cap = TEXT_CAP,
     ];
-}
-
-// ---- text wrapping ---------------------------------------------------------------------------------------
-
-// The end of the line that starts at byte `at` of s when lines are `width`
-// columns (width < 0: no wrapping; lines end only at newlines). Packed as
-// end | next << 32: the line is s[at until end], the next starts at next.
-func line_end[s: str, at: i64, width: i64] return[i64] {
-    expr n       = s.len as i64;
-    mut i        = at;
-    mut col: i64 = 0;
-    mut brk: i64 = 0 - 1; // the last space that could end the line
-    limit[i < n] {
-        expr c = s[i] as i64;
-        if[c == 10] {
-            return i | ((i + 1) << 32);
-        };
-        expr len = text::cluster_end[s, i] - i;
-        expr cw  = text::cluster_width[s, i, i + len];
-        if[width >= 0 && col + cw > width && c != 32] {
-            if[brk > at] {
-                // break at the last space; the next line starts after the spaces
-                mut nx = brk;
-                limit[nx < n && s[nx] == 32][nx += 1] {
-                };
-                return brk | (nx << 32);
-            };
-            if[i == at] {
-                // a character wider than the line: take it anyway
-                return (i + len) | ((i + len) << 32);
-            };
-            return i | (i << 32);
-        };
-        if[c == 32 && i > at] {
-            set brk = i;
-        };
-        set col += cw;
-        set i += len;
-    };
-    return n | (n << 32);
-}
-
-// lines of s at width (width < 0: unwrapped)
-func line_count[s: str, width: i64] return[i64] {
-    expr n = s.len as i64;
-    if[n == 0] {
-        return 1;
-    };
-    mut lines: i64 = 0;
-    mut at: i64    = 0;
-    limit[at < n] {
-        set lines += 1;
-        expr e = line_end[s, at, width];
-        set at = e >> 32;
-        if[at >= n && n > 0 && s[n - 1] == 10 && (e & 4294967295) == n - 1] {
-            set lines += 1;
-        };
-    };
-    return lines;
-}
-
-// the widest line of s, unwrapped
-private func widest_line[s: str] return[i64] {
-    expr n      = s.len as i64;
-    mut best    = 0;
-    mut at: i64 = 0;
-    limit[at < n] {
-        expr e   = line_end[s, at, 0 - 1];
-        set best = max[best, text::width[s[(at as u64) until ((e & 4294967295) as u64)]]];
-        set at   = e >> 32;
-    };
-    return best;
-}
-
-// the widest word of s
-private func widest_word[s: str] return[i64] {
-    expr n     = s.len as i64;
-    mut best   = 0;
-    mut col    = 0;
-    mut i: i64 = 0;
-    limit[i < n] {
-        expr c = s[i] as i64;
-        if[c == 32 || c == 10] {
-            set col = 0;
-            set i += 1;
-            continue;
-        };
-        expr e = text::cluster_end[s, i];
-        set col += text::cluster_width[s, i, e];
-        set best = max[best, col];
-        set i    = e;
-    };
-    return best;
 }
 
 // ---- layout ----------------------------------------------------------------------------------------------
 
-private func has_border[t: noescape ptr[tree], n: i64] return[i64] {
-    if[t.get[n, N_BORDER] >= 0] {
+// the cells (0 or 1) node n's border takes on one side (SIDE_*)
+func border_on[t: noescape ptr[tree], n: i64, side: i64] return[i64] {
+    if[t.get[n, N_BORDER] >= 0 && (t.get[n, N_SIDES] & side) != 0] {
         return 1;
     };
     return 0;
 }
 
+// where the content box starts, from the node's left and top edges
+func lead_x[t: noescape ptr[tree], n: i64] return[i64] {
+    return t.get[n, N_PADL] + border_on[t, n, SIDE_LEFT];
+}
+
+func lead_y[t: noescape ptr[tree], n: i64] return[i64] {
+    return t.get[n, N_PADT] + border_on[t, n, SIDE_TOP];
+}
+
 func inset_x[t: noescape ptr[tree], n: i64] return[i64] {
-    return t.get[n, N_PADL] + t.get[n, N_PADR] + 2 * has_border[t, n];
+    return lead_x[t, n] + t.get[n, N_PADR] + border_on[t, n, SIDE_RIGHT];
 }
 
 func inset_y[t: noescape ptr[tree], n: i64] return[i64] {
-    return t.get[n, N_PADT] + t.get[n, N_PADB] + 2 * has_border[t, n];
+    return lead_y[t, n] + t.get[n, N_PADB] + border_on[t, n, SIDE_BOTTOM];
 }
 
 private func child_count[t: noescape ptr[tree], n: i64] return[i64] {
     mut k: i64 = 0;
     mut c      = t.get[n, N_FIRST];
     limit[c >= 0] {
-        set k += 1;
+        if[t.get[c, N_FLOAT] == NO_FLOAT] {
+            set k += 1;
+        };
         set c = t.get[c, N_NEXT];
     };
     return k;
@@ -575,6 +507,10 @@ private func fit_width[t: noescape ptr[tree], n: i64] {
         expr k   = child_count[t, n];
         set c    = t.get[n, N_FIRST];
         limit[c >= 0] {
+            if[t.get[c, N_FLOAT] != NO_FLOAT] {
+                set c = t.get[c, N_NEXT];
+                continue;
+            };
             mut cf = t.get[c, N_FITW];
             mut cm = t.get[c, N_MINW];
             if[t.get[c, N_WMODE] == PERCENT] {
@@ -622,11 +558,20 @@ private func fit_height[t: noescape ptr[tree], n: i64] {
         };
         set fit = line_count[t.text_of[n], wrap_w];
         set mn  = fit;
+    } elif[t.get[n, N_PAINT] != 0] {
+        @unsafe {
+            expr measure = bitcast[t.get[n, N_MEASURE], func[i64, i64] return[i64]];
+            set fit      = max[measure[t.get[n, N_STATE], max[t.get[n, N_W] - inset_x[t, n], 0]], 0];
+        };
     } else {
         expr col = t.get[n, N_DIR] == COLUMN;
         expr k   = child_count[t, n];
         set c    = t.get[n, N_FIRST];
         limit[c >= 0] {
+            if[t.get[c, N_FLOAT] != NO_FLOAT] {
+                set c = t.get[c, N_NEXT];
+                continue;
+            };
             mut cf = t.get[c, N_FITH];
             mut cm = t.get[c, N_MINH];
             if[t.get[c, N_HMODE] == PERCENT] {
@@ -686,14 +631,16 @@ private func size_children[t: noescape ptr[tree], n: i64, x: bool] {
     };
     set inner = max[inner, 0];
     expr k    = child_count[t, n];
-    if[k == 0] {
-        return;
-    };
     // first sizes
     mut used: i64    = 0;
     mut weights: i64 = 0;
     mut c            = t.get[n, N_FIRST];
     limit[c >= 0] {
+        if[t.get[c, N_FLOAT] != NO_FLOAT] {
+            size_float[t, n, c, x];
+            set c = t.get[c, N_NEXT];
+            continue;
+        };
         expr mode = t.get[c, mode_f];
         mut s     = t.get[c, fit_f];
         if[mode == FIXED] {
@@ -712,7 +659,7 @@ private func size_children[t: noescape ptr[tree], n: i64, x: bool] {
         set used += max[s, 0];
         set c = t.get[c, N_NEXT];
     };
-    if[main] {
+    if[main && k > 0] {
         set used += (k - 1) * t.get[n, N_GAP];
         mut left = inner - used;
         if[left > 0 && weights > 0] {
@@ -720,7 +667,7 @@ private func size_children[t: noescape ptr[tree], n: i64, x: bool] {
             expr total = left;
             set c      = t.get[n, N_FIRST];
             limit[c >= 0] {
-                if[t.get[c, mode_f] == GROW] {
+                if[t.get[c, N_FLOAT] == NO_FLOAT && t.get[c, mode_f] == GROW] {
                     expr share = total * max[t.get[c, val_f], 1] / weights;
                     t.put[c, size_f, t.get[c, size_f] + share];
                     set left -= share;
@@ -729,7 +676,7 @@ private func size_children[t: noescape ptr[tree], n: i64, x: bool] {
             };
             set c = t.get[n, N_FIRST];
             limit[c >= 0 && left > 0] {
-                if[t.get[c, mode_f] == GROW] {
+                if[t.get[c, N_FLOAT] == NO_FLOAT && t.get[c, mode_f] == GROW] {
                     t.put[c, size_f, t.get[c, size_f] + 1];
                     set left -= 1;
                 };
@@ -754,7 +701,7 @@ private func size_children[t: noescape ptr[tree], n: i64, x: bool] {
                 if[floor] {
                     set lowest = t.get[c, min_f];
                 };
-                if[t.get[c, mode_f] != FIXED && t.get[c, size_f] > lowest && t.get[c, size_f] > best_s] {
+                if[t.get[c, N_FLOAT] == NO_FLOAT && t.get[c, mode_f] != FIXED && t.get[c, size_f] > lowest && t.get[c, size_f] > best_s] {
                     set best   = c;
                     set best_s = t.get[c, size_f];
                 };
@@ -778,11 +725,50 @@ private func size_children[t: noescape ptr[tree], n: i64, x: bool] {
     };
 }
 
+// a floating child's size on one axis: against its parent's whole box, a FIT
+// one no larger than the screen
+private func size_float[t: noescape ptr[tree], n: i64, c: i64, x: bool] {
+    mut mode   = t.get[c, N_HMODE];
+    mut value  = t.get[c, N_HVAL];
+    mut fit    = t.get[c, N_FITH];
+    mut outer  = t.get[n, N_H];
+    mut most   = t.height;
+    mut size_f = N_H;
+    if[x] {
+        set mode   = t.get[c, N_WMODE];
+        set value  = t.get[c, N_WVAL];
+        set fit    = t.get[c, N_FITW];
+        set outer  = t.get[n, N_W];
+        set most   = t.width;
+        set size_f = N_W;
+    };
+    mut s = min[fit, most];
+    if[mode == FIXED] {
+        set s = value;
+    } elif[mode == PERCENT] {
+        set s = outer * value / 100;
+    } elif[mode == GROW] {
+        set s = outer;
+    };
+    t.put[c, size_f, max[s, 0]];
+}
+
+private func place_float[t: noescape ptr[tree], n: i64, c: i64] {
+    expr mode = t.get[c, N_FLOAT];
+    mut y     = t.get[n, N_Y] + t.get[c, N_FLOATY];
+    if[mode == FLOAT_ABOVE] {
+        set y = t.get[n, N_Y] - t.get[c, N_H];
+    } elif[mode == FLOAT_BELOW] {
+        set y = t.get[n, N_Y] + t.get[n, N_H];
+    };
+    t.put[c, N_X, t.get[n, N_X] + t.get[c, N_FLOATX]];
+    t.put[c, N_Y, y];
+}
+
 // positions, top down
 private func place[t: noescape ptr[tree], n: i64] {
-    expr b   = has_border[t, n];
-    expr ix  = t.get[n, N_X] + t.get[n, N_PADL] + b;
-    mut iy   = t.get[n, N_Y] + t.get[n, N_PADT] + b;
+    expr ix  = t.get[n, N_X] + lead_x[t, n];
+    mut iy   = t.get[n, N_Y] + lead_y[t, n];
     expr iw  = max[t.get[n, N_W] - inset_x[t, n], 0];
     expr ih  = max[t.get[n, N_H] - inset_y[t, n], 0];
     expr row = t.get[n, N_DIR] == ROW;
@@ -792,6 +778,10 @@ private func place[t: noescape ptr[tree], n: i64] {
     mut k: i64    = 0;
     mut c         = t.get[n, N_FIRST];
     limit[c >= 0] {
+        if[t.get[c, N_FLOAT] != NO_FLOAT] {
+            set c = t.get[c, N_NEXT];
+            continue;
+        };
         if[row] {
             set used += t.get[c, N_W];
         } else {
@@ -802,6 +792,18 @@ private func place[t: noescape ptr[tree], n: i64] {
     };
     if[k > 1] {
         set used += (k - 1) * gap;
+    };
+    if[t.get[n, N_SCROLL] >= 0 && t.get[n, N_ANCHOR] > 0] {
+        expr anchor = t.get[n, N_ANCHOR] - 1;
+        mut before  = t.get[n, N_ASHIFT];
+        mut a       = t.get[n, N_FIRST];
+        limit[a >= 0 && a != anchor] {
+            if[t.get[a, N_FLOAT] == NO_FLOAT] {
+                set before += t.get[a, N_H] + gap;
+            };
+            set a = t.get[a, N_NEXT];
+        };
+        t.put[n, N_SCROLL, max[before, 0]];
     };
     if[t.get[n, N_SCROLL] >= 0] {
         // clamp the offset to the content
@@ -823,6 +825,12 @@ private func place[t: noescape ptr[tree], n: i64] {
     };
     set c = t.get[n, N_FIRST];
     limit[c >= 0] {
+        if[t.get[c, N_FLOAT] != NO_FLOAT] {
+            place_float[t, n, c];
+            place[t, c];
+            set c = t.get[c, N_NEXT];
+            continue;
+        };
         if[row] {
             t.put[c, N_X, ix + pos];
             expr room    = ih - t.get[c, N_H];
@@ -867,11 +875,10 @@ func paint_node[t: noescape ptr[tree], n: i64, b: noescape ptr[screen::buffer]] 
     };
     expr border = t.get[n, N_BORDER];
     if[border >= 0] {
-        b.draw_box[x, y, w, h, border, t.get[n, N_BFG], bg, false, t.str_at[t.get[n, N_TITOFF], t.get[n, N_TITLEN]]];
+        paint_border[t, n, b];
     };
-    expr bw = has_border[t, n];
-    expr ix = x + t.get[n, N_PADL] + bw;
-    expr iy = y + t.get[n, N_PADT] + bw;
+    expr ix = x + lead_x[t, n];
+    expr iy = y + lead_y[t, n];
     expr iw = w - inset_x[t, n];
     expr ih = h - inset_y[t, n];
     if[t.get[n, N_IMAGE] != 0] {
@@ -881,12 +888,41 @@ func paint_node[t: noescape ptr[tree], n: i64, b: noescape ptr[screen::buffer]] 
         return;
     };
     if[t.get[n, N_BAR] > 0] {
-        paint_bar[t, n, b, ix, iy, iw, ih];
+        paint::bar[
+            b,
+            ix,
+            iy,
+            iw,
+            ih,
+            t.get[n, N_BAR] - 1,
+            t.get[n, N_FG],
+            t.get[n, N_BG],
+        ];
+        return;
+    };
+    if[t.get[n, N_PAINT] != 0] {
+        @unsafe {
+            expr paint = bitcast[t.get[n, N_PAINT], func[i64, i64, i64, i64, i64, i64] return[void]];
+            b.push_scissor[ix, iy, max[iw, 0], max[ih, 0]];
+            paint[t.get[n, N_STATE], bitcast[b, i64], ix, iy, iw, ih];
+            b.pop_scissor[];
+        };
         return;
     };
     if[t.get[n, N_TOFF] >= 0] {
         b.push_scissor[ix, iy, max[iw, 0], max[ih, 0]];
-        paint_text[t, n, b, ix, iy, iw, ih];
+        paint::wrapped[
+            b,
+            t.text_of[n],
+            ix,
+            iy,
+            iw,
+            ih,
+            t.get[n, N_WRAP] != 0,
+            t.get[n, N_TALIGN],
+            t.get[n, N_FG],
+            t.get[n, N_ATTR],
+        ];
         b.pop_scissor[];
         return;
     };
@@ -897,7 +933,10 @@ func paint_node[t: noescape ptr[tree], n: i64, b: noescape ptr[screen::buffer]] 
     };
     mut c = t.get[n, N_FIRST];
     limit[c >= 0] {
-        paint_node[t, c, b];
+        // floats are painted after the flow (tree.paint)
+        if[t.get[c, N_FLOAT] == NO_FLOAT] {
+            paint_node[t, c, b];
+        };
         set c = t.get[c, N_NEXT];
     };
     if[clip] {
@@ -905,67 +944,23 @@ func paint_node[t: noescape ptr[tree], n: i64, b: noescape ptr[screen::buffer]] 
     };
 }
 
-private func paint_text[
-    t: noescape ptr[tree],
-    n: i64,
-    b: noescape ptr[screen::buffer],
-    ix: i64,
-    iy: i64,
-    iw: i64,
-    ih: i64,
-] {
-    expr s          = t.text_of[n];
-    expr len        = s.len as i64;
-    mut wrap_w: i64 = 0 - 1;
-    if[t.get[n, N_WRAP] != 0] {
-        set wrap_w = max[iw, 1];
+private func paint_border[t: noescape ptr[tree], n: i64, b: noescape ptr[screen::buffer]] {
+    mut chars: array[i64, 8];
+    mut i: i64 = 0;
+    limit[i < 8][i += 1] {
+        set chars[i] = t.get[n, N_CHARS + i];
     };
-    expr fg      = t.get[n, N_FG];
-    expr attr    = t.get[n, N_ATTR];
-    expr ta      = t.get[n, N_TALIGN];
-    mut at: i64  = 0;
-    mut row: i64 = 0;
-    limit[at < len && row < ih] {
-        expr e       = line_end[s, at, wrap_w];
-        expr line    = s[(at as u64) until ((e & 4294967295) as u64)];
-        expr lw      = text::width[line];
-        mut off: i64 = 0;
-        if[ta == CENTER && iw > lw] {
-            set off = (iw - lw) / 2;
-        } elif[ta == END && iw > lw] {
-            set off = iw - lw;
-        };
-        b.draw_text[ix + off, iy + row, line, fg, screen::TRANSPARENT, attr];
-        set row += 1;
-        set at = e >> 32;
-    };
-}
-
-// eighths of a cell, left-aligned: ▏▎▍▌▋▊▉█
-expr EIGHTHS: array[i64, 8] = [9615, 9614, 9613, 9612, 9611, 9610, 9609, 9608];
-
-private func paint_bar[
-    t: noescape ptr[tree],
-    n: i64,
-    b: noescape ptr[screen::buffer],
-    ix: i64,
-    iy: i64,
-    iw: i64,
-    ih: i64,
-] {
-    expr fill  = (t.get[n, N_BAR] - 1) * iw * 8 / 1000;
-    expr fg    = t.get[n, N_FG];
-    expr bg    = t.get[n, N_BG];
-    mut r: i64 = 0;
-    limit[r < ih][r += 1] {
-        mut k: i64 = 0;
-        limit[k < iw][k += 1] {
-            expr e = fill - k * 8;
-            if[e >= 8] {
-                b.cell[ix + k, iy + r, EIGHTHS[7], fg, bg, 0];
-            } elif[e > 0] {
-                b.cell[ix + k, iy + r, EIGHTHS[e - 1], fg, bg, 0];
-            };
-        };
-    };
+    border::draw[
+        b,
+        t.get[n, N_X],
+        t.get[n, N_Y],
+        t.get[n, N_W],
+        t.get[n, N_H],
+        t.get[n, N_BORDER],
+        t.get[n, N_SIDES],
+        chars,
+        t.get[n, N_BFG],
+        t.get[n, N_BG],
+        t.str_at[t.get[n, N_TITOFF], t.get[n, N_TITLEN]],
+    ];
 }

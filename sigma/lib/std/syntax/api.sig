@@ -454,9 +454,10 @@ store Node {
         if[s == 0] {
             return "";
         };
-        if[k == N_OVER && !G_parsed && node_b[self.id] != 0] {
+        if[k == N_OVER && !G_parsed && node_b[self.id] > 65535] {
             // after checking, an over's b slot holds the loop variable's
-            // symbol, not the name's length (loops/check.sig over_set_sym)
+            // symbol, not the name's length (loops/check.sig over_set_sym);
+            // code never checked (a generator's @ast) keeps the length
             expr vs = node_b[self.id];
             return view_of[as_sym[vs].name, as_sym[vs].len];
         };

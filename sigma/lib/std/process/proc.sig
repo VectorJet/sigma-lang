@@ -33,6 +33,38 @@ const WEXITED: i64 = 4;
 const WNOWAIT: i64 = 16777216;
 
 // how many CPUs this process may run on (sched_getaffinity), at least 1
+/*
+ * keep this process, and every program it starts from now on, to n of the
+ * CPUs it may use (sched_setaffinity, which children inherit). A job count
+ * handed down a tree of tools multiplies; a CPU set cannot. Nothing
+ * changes when n < 1 or it may already use no more than n.
+ */
+func limit_cpus[n: i64] {
+    mut mask: array[u64, 16];
+    mut r: i64 = 0;
+    @unsafe {
+        set r = calls::sys_sched_getaffinity[0, 128, bitcast[addr[mask[0]], i64]];
+    };
+    if[n < 1 || r <= 0 || nprocs[] <= n] {
+        return;
+    };
+    mut left: i64 = n;
+    limit[w = 0][w < 16][w += 1] {
+        mut x    = mask[w];
+        mut keep = 0 as u64;
+        limit[x != 0 as u64 && left > 0] {
+            expr rest = x & (x - 1 as u64);
+            set keep  = keep | (x - rest);
+            set x     = rest;
+            set left -= 1;
+        };
+        set mask[w] = keep;
+    };
+    @unsafe {
+        calls::sys_sched_setaffinity[0, 128, bitcast[addr[mask[0]], i64]];
+    };
+}
+
 func nprocs[] return[i64] {
     mut mask: array[u64, 16];
     mut r: i64 = 0;
@@ -62,11 +94,17 @@ store Procs {
     mut max:      i64;
     mut failed:   i64; // children that failed since the last wait_all
     mut ended:    i64; // children that have ended, in all
+    mut crashed:  i64; // of them, those a signal killed, in all
     mut last_err: cmd::ProcError;
 
     // how many children have ended since the pool was made (a progress count)
     op finished[self: Procs] return[i64] {
         return self.ended;
+    }
+
+    // how many children a signal has killed since the pool was made
+    op signaled[self: Procs] return[i64] {
+        return self.crashed;
     }
 
     op count[self: Procs] return[i64] {
@@ -82,6 +120,10 @@ store Procs {
             Err[e] => {
                 set self.failed += 1;
                 set self.last_err = e;
+                match e {
+                    cmd::ProcError.Signaled => { set self.crashed += 1; },
+                    _ => {},
+                };
             },
         };
     }
@@ -172,6 +214,7 @@ func procs_new[max: i64] return[Procs] {
         pids = vector_new[i64][heap::default_allocator[]],
         max = m,
         failed = 0,
+        crashed = 0,
         ended = 0,
         last_err = cmd::ProcError.Failed,
     ];

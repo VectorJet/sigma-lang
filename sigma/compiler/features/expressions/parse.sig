@@ -554,6 +554,14 @@ export func parse_postfix[e0: i64] return[i64] {
             apply_set_args[n, parse_args[T_RBRACK]];
             ctx_leave[cd];
             set e = at_eval[n, t];
+        } elif[k == T_LPAREN && node_kind[e] == N_IDENT && G_ast_expr_depth > 0 && node_a[e] +% node_b[e] == tok_txt[t] && peek_kind[1] == T_IDENT && peek_kind[2] == T_RPAREN] {
+            // get_(f) in an @ast { statements }: one template name, its parts
+            // adjacent, as in quoted declarations (comptime/quote)
+            advance[];
+            advance[];
+            expr rp = cur_tok[];
+            advance[];
+            node_set_b[e, cstr_at[tok_txt[rp] +% as_tok[rp].len -% node_a[e]]];
         } elif[k == T_LPAREN && node_kind[e] == N_IDENT] {
             /*
              * `f(x)`: C's call syntax. Sigma calls with brackets, so this

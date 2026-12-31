@@ -881,6 +881,11 @@ private func spawn_cmd[c: Cmd] return[i64!ProcError] {
 // are >= 0 (they win over the Cmd's redirect paths; the caller keeps and
 // closes them). Chains are built on this.
 func spawn_io[c: Cmd, in_fd: i64, out_fd: i64] return[i64!ProcError] {
+    return spawn_fds[c, in_fd, out_fd, 0 - 1];
+}
+
+// spawn_io with the child's stderr too (std::process::child pipes all three)
+func spawn_fds[c: Cmd, in_fd: i64, out_fd: i64, err_fd: i64] return[i64!ProcError] {
     if[c.args.count[] == 0] {
         return Err[ProcError.Empty];
     };
@@ -903,6 +908,7 @@ func spawn_io[c: Cmd, in_fd: i64, out_fd: i64] return[i64!ProcError] {
         set opened[0] = fds[0]; set opened[1] = fds[1]; set opened[2] = fds[2];
         if[in_fd >= 0] { set fds[0] = in_fd; };
         if[out_fd >= 0] { set fds[1] = out_fd; };
+        if[err_fd >= 0] { set fds[2] = err_fd; };
         // the child reports an exec failure through this close-on-exec pipe
         mut ep: array[i32, 2];
         if[calls::sys_pipe2[bitcast[addr[ep[0]], i64], O_CLOEXEC] < 0] {

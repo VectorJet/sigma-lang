@@ -78,7 +78,7 @@ func fe_module[t: plan::Target, m: str] {
 }
 
 expr STD_COUNT: i64 = 156;
-expr std_sources: array[str, 159] = [
+expr std_sources: array[str, 165] = [
     "sigma/lib/std/alloc/allocator.sig",
     "sigma/lib/std/alloc/arena.sig",
     "sigma/lib/std/alloc/fixed.sig",
@@ -166,6 +166,8 @@ expr std_sources: array[str, 159] = [
     "sigma/lib/std/encoding/document.sig",
     "sigma/lib/std/encoding/ini.sig",
     "sigma/lib/std/encoding/json.sig",
+    "sigma/lib/std/encoding/jsonschema.sig",
+    "sigma/lib/std/encoding/typed.sig",
     "sigma/lib/std/encoding/toml.sig",
     "sigma/lib/std/encoding/xml.sig",
     "sigma/lib/std/encoding/yaml.sig",
@@ -219,6 +221,7 @@ expr std_sources: array[str, 159] = [
     "sigma/lib/std/process/args.sig",
     "sigma/lib/std/process/env.sig",
     "sigma/lib/std/process/cmd.sig",
+    "sigma/lib/std/process/child.sig",
     "sigma/lib/std/process/proc.sig",
     "sigma/lib/std/process/chain.sig",
     "sigma/lib/std/build/stale.sig",
@@ -228,6 +231,7 @@ expr std_sources: array[str, 159] = [
     "sigma/lib/std/build/plan.sig",
     "sigma/lib/std/sync/atomic.sig",
     "sigma/lib/std/sync/channel.sig",
+    "sigma/lib/std/sync/mailbox.sig",
     "sigma/lib/std/sync/mutex.sig",
     "sigma/lib/std/sync/rwlock.sig",
     "sigma/lib/std/sync/semaphore.sig",
@@ -235,6 +239,8 @@ expr std_sources: array[str, 159] = [
     "sigma/lib/std/sync/thread.sig",
     "sigma/lib/std/text/idna.sig",
     "sigma/lib/std/text/idna_tables.sig",
+    "sigma/lib/std/text/fuzzy.sig",
+    "sigma/lib/std/text/patch.sig",
     "sigma/lib/std/thread.sig",
     "sigma/lib/std/time.sig",
     "sigma/lib/std/time/clock.sig",

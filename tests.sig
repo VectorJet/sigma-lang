@@ -6,7 +6,7 @@
  *   sigc test                    every suite, one after another
  *   sigc test --filter fmt       one suite
  *   sigc test --list             the suite names
- *   sigc test -j 3               three suites at once
+ *   sigc test -j 3               three suites at once, on three CPUs
  *
  * A directory argument runs the repository's fixture harness on that
  * directory instead: tests/harness/fixtures.sig for the expect-* files (one

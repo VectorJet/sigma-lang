@@ -520,6 +520,8 @@ public const AK_DROP: i64     = 31; // drop[c] (book 31.1.1): free an owned clos
 public const AK_CODE: i64     = 32; // a field or method of a code value (book 22.7), run at compile time
 public const AK_PERFORM: i64  = 34; // E.op[args]: an operation of an effect (book 17.9.5), NE = the op
 public const AK_CLOG: i64     = 33; // @compileLog[...] in a comptime function: printed when evaluated (book 22.10)
+public const AK_GENCALL: i64  = 35; // a generator called for its code inside a generator: it runs when that one does (book 22.15.4)
+public const AK_INSERT: i64   = 36; // @insert[g[...]], until the call is checked: its code takes the call's place
 
 // ── Fixed types ─────────────────────────────────────────────────────────
 // ty_named[TN_*]: the fixed types by number (one extern for sema)

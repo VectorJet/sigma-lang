@@ -685,6 +685,43 @@ func js_fd[] return[i64] {
     return G_jsfd;
 }
 
+// a pool of its own for a run capped at n CPUs, unless one is set already:
+// a pipe holding a byte for each slot beyond this process's own. Children
+// find it through SIGMA_JOBSERVER; the result is its path ("" without one)
+func open_pool[n: i64] return[str] {
+    expr p = env::get["SIGMA_JOBSERVER"];
+    if[p.len > 0] {
+        return p;
+    };
+    mut fds: array[i32, 2];
+    mut ok: bool = false;
+    @unsafe {
+        set ok = calls::sys_pipe2[bitcast[addr[fds[0]], i64], 0] == 0;
+    };
+    if[!ok] {
+        return "";
+    };
+    // openat takes the bytes: the path ends in a NUL
+    expr path = cat_s[["/proc/", int_s[calls::sys_getpid[]], "/fd/", int_s[fds[1] as i64], "\0"]];
+    if[path.len == 0] {
+        return "";
+    };
+    mut b: array[u8, 1] = [43];
+    over[i = 1 until n] {
+        @unsafe {
+            calls::sys_write[fds[1] as i64, bitcast[addr[b[0]], i64], 1];
+        };
+    };
+    @unsafe {
+        expr fd = calls::sys_openat[0 - 100, bitcast[path.data, i64], 2 | 2048, 0]; // O_RDWR | O_NONBLOCK
+        if[fd < 0] {
+            return "";
+        };
+        set G_jsfd = fd;
+    };
+    return path[0 until path.len - 1] as str;
+}
+
 // true when one more child may start now
 func js_take[] return[bool] {
     expr fd = js_fd[];

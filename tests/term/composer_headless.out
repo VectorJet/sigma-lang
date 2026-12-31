@@ -1,0 +1,65 @@
+--- empty
+top
+Ask anything
+end
+--- wrapped
+top
+the quick
+brown fox
+jumps over
+end
+--- two rows up
+top
+the quick^
+brown fox
+jumps over
+end
+--- word killed
+top
+the quick^
+brown fox
+jumps
+end
+--- yanked twice
+top
+the quick^
+brown fox
+jumps
+overover
+end
+--- undone
+top
+the quick^
+brown fox
+jumps over
+end
+--- selection replaced
+top
+the quick^
+brown fox
+jumps cat
+end
+--- scrolled to the cursor
+top
+    second
+third
+fourth
+fifth
+end
+--- clicked and typed
+top
+  *  second
+third
+fourth
+fifth
+end
+sent <the quick^ brown fox jumps cat
+  *  second
+third
+fourth
+fifth>
+--- after submit
+top
+Ask anything
+end
+length 3000

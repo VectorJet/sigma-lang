@@ -1,0 +1,40 @@
+--- fit
+Title
+
+• one
+• two
+
+Some bold text that wraps to a
+ 1 func main[] {
+ 2     return;
+ 3 }
+ 4
+..........
+..........
+--- three rows
+Title
+
+• one
+end
+--- wheeled
+• two
+
+Some bold text that wraps to a
+end
+--- home
+Title
+
+• one
+--- diff and table
+    --- a/x
+    +++ b/x
+    @@ -1,2 +1,2 @@           
+ 1  one
+ 2- two                       
+ 2+ three                     
+┌───────┬───────┐
+│ name  │ value │
+├───────┼───────┤
+│ alpha │ 1     │
+└───────┴───────┘
+--- large frame: button at row 0

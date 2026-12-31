@@ -1,0 +1,56 @@
+--- borders
+┃left rail
+┃
+╹
+╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+right rail         │
+two rows           │
+╭─ Top ─────────────
+│top and left
+--- floats
+row 0 ..................
+r╭──────────╮.[at]......
+r│above     │...........
+r╰──────────╯...........
+┌──────────────────────┐
+│prompt                │
+└──────────────────────┘
+after the box
+popup clicked true, box clicked false
+--- hints
+ name               
+ notes                  
+                        
+--- typed
+ ab                 
+ notes                  
+                        
+--- prompt
+ Ask anything           
+                        
+                        
+                        
+--- four lines
+ a                      
+ b                      
+ c                      
+ d                      
+submitted <a
+b
+c
+d>
+--- sent
+ a                      
+ b                      
+ c                      
+ d                      
+--- focus
+ first 
+mine
+--- tab
+ first
+MINE
+--- trailing spaces
+ab    |
+       X
+       XXXXX

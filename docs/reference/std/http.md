@@ -102,3 +102,11 @@ time limit in milliseconds.
 
 `std::http::codec` parses and writes messages for programs that manage their own
 connections.
+
+## Proxies
+
+The client honours `HTTPS_PROXY` for `https://` URLs and `HTTP_PROXY` for
+`http://` URLs (or their lower-case names). Only `http://` proxies are
+supported, with an optional `user:password@`. `NO_PROXY` is a comma-separated
+list of hosts and domains, each with an optional `:port`, or `*`. Loopback
+hosts are always reached directly.

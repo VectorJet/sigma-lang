@@ -303,6 +303,41 @@ func wait_readable[a: i64, b: i64, timeout_ms: i64] return[i64] {
     };
 }
 
+// a word of the set wait_many takes: wait for fd to be readable (a negative
+// fd is skipped)
+pure func poll_word[fd: i64] return[i64] {
+    return (fd & 4294967295) | (1 << 32);
+}
+
+// after wait_many: was this word's descriptor readable or hung up?
+pure func poll_ready[word: i64] return[bool] {
+    return ((word >> 48) & 65535) != 0;
+}
+
+// wait_readable for any number of descriptors: wait until one of the first n
+// words (poll_word) is ready or timeout_ms passes (-1: forever). How many
+// are; 0 on a timeout or when a signal cut the wait short.
+func wait_many[words: mut slice[i64], n: i64, timeout_ms: i64] return[i64] {
+    @unsafe {
+        mut count = n;
+        if[count > (words.len as i64)] {
+            set count = words.len as i64;
+        };
+        mut ts: array[i64, 2] = [0, 0];
+        mut tsp: i64          = 0;
+        if[timeout_ms >= 0] {
+            set ts[0] = timeout_ms / 1000;
+            set ts[1] = (timeout_ms % 1000) * 1000000;
+            set tsp   = bitcast[addr[ts[0]], i64];
+        };
+        expr r = calls::sys_ppoll[bitcast[addr[words[0]], i64], count, tsp, 0, 8];
+        if[r < 0] {
+            return 0;
+        };
+        return r;
+    };
+}
+
 // For a fatal-signal handler: turn back on the line-discipline bits raw mode
 // cleared on tty_in, then write reset to tty_out. Isolated: it uses no saved
 // state.

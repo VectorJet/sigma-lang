@@ -166,7 +166,8 @@ export func run_cli[argc: i64, argv: i64] return[i64] {
 }
 
 // compile FILE (a program) and run it with the arguments in rest, whose first
-// entry is the file itself (sigc run, and sigc build's build.sigs)
+// entry is the file itself (sigc run, and sigc build's build.sigs). interp:
+// 1 runs it in the interpreter, 2 is a test build of it (sigc test FILE)
 export func run_program[file: cstr, interp: i64, rest: i64] return[i64] {
     @unsafe {
         expr abs       = path_abs[file];
@@ -176,6 +177,8 @@ export func run_program[file: cstr, interp: i64, rest: i64] return[i64] {
         buf_cstr[ob, key];
         if[interp == 1] {
             buf_cstr[ob, ".sigil"];
+        } elif[interp == 2] {
+            buf_cstr[ob, ".test"];
         };
         expr out = buf_cstr_copy[ob];
         mkdir_parents[out];
@@ -185,6 +188,8 @@ export func run_program[file: cstr, interp: i64, rest: i64] return[i64] {
         vec_push[av, file];
         if[interp == 1] {
             vec_push[av, "-S"];
+        } elif[interp == 2] {
+            vec_push[av, "--test"];
         };
         // into a file of its own, renamed over out when done: a run racing
         // this one never execs a half-written program

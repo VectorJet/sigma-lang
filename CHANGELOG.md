@@ -1,5 +1,76 @@
 # Changelog
 
+## Unreleased
+
+### Compiler and tools
+
+- A generator called for its value inside another generator runs when that
+  one does, on its values, so generators can share helpers that build code.
+- `derive[G]` finds an imported generator, also as `derive[m::G]`, and
+  generators can reflect on stores whose field types are imported.
+- `@typeName` works on types in generic and generator bodies.
+- Diagnostics in an imported generator or generic name the line and column.
+- `sigc test file.sig` runs that file's tests.
+- `sigc test -j N` also keeps the run on N CPUs, with one pool of N job slots
+  for all its suites and tests.
+- A project's own `nit.sig` compiles outside the toolchain's tree:
+  `@embedFile` looks in the project of the file that uses it.
+- `sigc nit` no longer crashes on an `over` in a generator's `@ast`, counts a
+  name used in a template name's hole as read, and says when it crashes.
+- Better advice for assigning an `inout` value and for comparing `T | null`
+  with `null`.
+
+### Terminal UI
+
+- `term::layout`: borders on chosen sides (`border_sides`) with your own
+  characters (`border_char`), and floating elements (`float_at`, `float_above`,
+  `float_below`, `z`) that take no room and are painted over the rest.
+- `term::ui`: `input_hint` and `textarea_hint` placeholders, a `prompt` widget
+  and `edit_prompt` (Enter submits; Shift+Enter, Alt+Enter or Ctrl+J start a
+  line), and `add_focus`, `focus_next`, `focus_prev` and `set_caret` for
+  components that draw their own fields.
+- The UI loop can wake on other input: `session.watch[fd]`, `app.watch[fd]`,
+  and `app.mailbox[]`, which other threads post to.
+- `term::composer`, a prompt editor that soft-wraps and grows with its text;
+  `editor::buffer_growable` is a buffer without a size limit.
+- `term::vlist`, a virtualized scrolling list that follows its end, for long
+  transcripts.
+- `ui.app.custom` is an element the program paints itself, and `term::views`
+  puts markdown, code, diffs, rich text and tables on screen with it.
+- A frame is no longer capped at 4096 elements, 256 KiB of text, 64 scroll
+  areas and 512 focusables, nor a paste at 256 KiB.
+- `program::background` makes a command that `term::ui` runs on its own
+  thread, so slow work does not freeze the screen.
+
+### Library
+
+- The HTTP client goes through `HTTPS_PROXY` or `HTTP_PROXY` unless
+  `NO_PROXY` covers the host; `std::net::tls` can connect through a `CONNECT`
+  tunnel (`tls_connect_via`).
+
+- `std::text::fuzzy` scores and ranks subsequence matches, for pickers.
+
+- `std::text::patch` applies unified diffs, the `apply_patch` format and
+  search-and-replace, forgiving drifted line numbers, blanks and typographic
+  punctuation.
+
+- `std::encoding::typed`: `@comptime { typed::Codec[T]; };` makes a store's
+  JSON encoder, decoder and JSON Schema from its fields.
+- `std::encoding::jsonschema` checks a JSON value against a JSON Schema.
+- Compile-time type values have `.elem` (arrays, slices, pointers, `?T` and
+  generic stores) and an array's `.len`, and an `@ast` statement block can
+  call a computed name (`show_(t)[x]`).
+
+- `std::sync::mailbox`: a queue other threads post to, with a descriptor to
+  poll. `std::io::terminal::wait_many` waits on any number of descriptors.
+- `std::process::child`: run a command with all three streams piped, send
+  input while reading output, give it a deadline and kill its process group.
+
+### Diagnostics
+
+- A `)` typed for the `]` that closes an `if` or `guard` condition is one error,
+  not four.
+
 ## 0.2.0 (2026-12-28)
 
 ### Changes that can break your code

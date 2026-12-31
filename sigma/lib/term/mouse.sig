@@ -79,30 +79,36 @@ private func rect_of[t: noescape ptr[layout::tree], id: i64, field: i64] return[
     return 0 - 1;
 }
 
+// whether (x, y) is inside every content box that clips node n; a floating
+// element is not clipped by what it floats over
 private func visible_at[t: noescape ptr[layout::tree], n: i64, x: i64, y: i64] return[bool] {
+    mut c = n;
     mut p = t.get[n, layout::N_PARENT];
-    limit[p >= 0] {
-        expr border = (t.get[p, layout::N_BORDER] >= 0) as i64;
-        expr px     = t.x[p] + t.get[p, layout::N_PADL] + border;
-        expr py     = t.y[p] + t.get[p, layout::N_PADT] + border;
-        expr pw     = t.w[p] - t.get[p, layout::N_PADL] - t.get[p, layout::N_PADR] - 2 * border;
-        expr ph     = t.h[p] - t.get[p, layout::N_PADT] - t.get[p, layout::N_PADB] - 2 * border;
+    limit[p >= 0 && t.get[c, layout::N_FLOAT] == layout::NO_FLOAT] {
+        expr px = t.x[p] + layout::lead_x[t, p];
+        expr py = t.y[p] + layout::lead_y[t, p];
+        expr pw = t.w[p] - layout::inset_x[t, p];
+        expr ph = t.h[p] - layout::inset_y[t, p];
         if[x < px || y < py || x >= px + pw || y >= py + ph] { return false; };
+        set c = p;
         set p = t.get[p, layout::N_PARENT];
     };
     return true;
 }
 
+// the id of the topmost element at (x, y), or 0
 func hit_test[t: noescape ptr[layout::tree], x: i64, y: i64] return[i64] {
-    mut n = t.count - 1;
+    mut found: i64 = 0 - 1;
+    mut n          = t.count - 1;
     limit[n >= 0][n -= 1] {
-        expr id = t.get[n, layout::N_ID];
-        if[id == 0] { continue; };
+        if[t.get[n, layout::N_ID] == 0] { continue; };
+        if[found >= 0 && !t.above[n, found]] { continue; };
         if[x >= t.x[n] && y >= t.y[n] && x < t.x[n] + t.w[n] && y < t.y[n] + t.h[n] && visible_at[t, n, x, y]] {
-            return id;
+            set found = n;
         };
     };
-    return 0;
+    if[found < 0] { return 0; };
+    return t.get[found, layout::N_ID];
 }
 
 func state_new[] return[MouseState] {
